@@ -297,6 +297,7 @@ Each phase has an exit test. Update the status and notes as phases finish, so th
 
 ### Notes for the next phase
 
+- **The agent redesign is in `06-agent-design.md`** (November 29, 2026), with its own phases A to G. In short: the foreman in section 3 was built with whole-job tools only, so the judgment ended up in code and a model decides about once every 14 minutes. The redesign gives the foreman model skills of a few minutes each, a one-page briefing with the land in sight, and a call whenever something needs deciding, with today's rules as the default answer. Building goes through blueprints, and machines are tested in the game. Phase 5 here (the castle) is phase G there, after its phases D to F. Nothing is built yet. Start with its phase A.
 - **Phases 1 to 3 are replaced by the MVP in `04-mvp-plan.md`.** Updated October 10, 2026: Apex switches from vanilla to Paper 26.3, online mode stays on, and the helper is a Paper plugin. No second account, no ViaProxy. Vanilla launchers still join, including a newer client once ViaVersion is installed or the server is updated. Mine AI MCP's action list is the spec for the plugin, not code we run.
 - Corrections found while planning the MVP: Mine Labs is now public. The Astra + Jev repo has no license, so we can borrow its ideas but not its code.
 - The body ideas in this doc still hold (receipts, reflexes, protected zones, no operator rights). The Mineflayer process in the diagram is the retired shape. The body now lives inside Paper. See `04-mvp-plan.md`.
