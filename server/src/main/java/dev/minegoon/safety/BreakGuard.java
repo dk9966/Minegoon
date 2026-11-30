@@ -3,11 +3,15 @@ package dev.minegoon.safety;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.world.BlockReader;
 import java.util.logging.Logger;
+import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 
 /**
  * The last line of defence: if the helper ever tries to break a block the
@@ -35,6 +39,16 @@ public final class BreakGuard implements Listener {
             event.setCancelled(true);
             onCatch.run();
             log.warning("Guard stopped the helper breaking " + block.getType() + " at " + block.getLocation());
+        }
+    }
+
+    /** Landing on farmland turns it back to dirt. A step down a ledge is enough, so the helper never may. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onTrample(PlayerInteractEvent event) {
+        Block block = event.getClickedBlock();
+        if (event.getAction() == Action.PHYSICAL && block != null && block.getType() == Material.FARMLAND
+            && helper.is(event.getPlayer())) {
+            event.setUseInteractedBlock(Event.Result.DENY);
         }
     }
 }

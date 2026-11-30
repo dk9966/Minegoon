@@ -20,9 +20,16 @@ public final class BreakPolicy {
     /** As far up a trunk as the leaves are looked for. Giant jungle trunks run about 30 logs. */
     private static final int TRUNK = 32;
 
+    /** Ends a stretch of gentle work. */
+    public interface Scope extends AutoCloseable {
+        @Override
+        void close();
+    }
+
     private final Database db;
     private final Zones zones;
     private final Set<String> placed = ConcurrentHashMap.newKeySet();
+    private volatile boolean gentle;
 
     public BreakPolicy(Database db, Zones zones) {
         this.db = db;
@@ -39,6 +46,9 @@ public final class BreakPolicy {
         if (zones.protects(world.world(), x, z)) {
             return false;
         }
+        if (gentle) {
+            return Blocks.crop(material) && Blocks.ripe(world.data(x, y, z));
+        }
         if (placed.contains(key(world.world(), x, y, z)) || zones.allows(world.world(), x, z)) {
             return true;
         }
@@ -52,6 +62,20 @@ public final class BreakPolicy {
             return partOfTree(world, x, y, z);
         }
         return true;
+    }
+
+    /**
+     * For work in someone's farm: until closed, no block may be broken but a
+     * ripe crop, and walks bridge and pillar nothing, so they go around what
+     * is there.
+     */
+    public Scope gentle() {
+        gentle = true;
+        return () -> gentle = false;
+    }
+
+    public boolean isGentle() {
+        return gentle;
     }
 
     /** Remembers blocks the helper put down itself, such as its crafting table, so it may take them back. */

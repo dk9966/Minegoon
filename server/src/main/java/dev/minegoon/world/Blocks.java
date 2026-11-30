@@ -1,9 +1,12 @@
 package dev.minegoon.world;
 
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 import org.bukkit.Material;
 import org.bukkit.Tag;
+import org.bukkit.block.data.Ageable;
+import org.bukkit.block.data.BlockData;
 
 /** How the helper's body relates to a block: can it stand in it, stand on it, or must it keep away. */
 public final class Blocks {
@@ -18,7 +21,34 @@ public final class Blocks {
         Material.WATER, Material.BUBBLE_COLUMN, Material.KELP, Material.KELP_PLANT,
         Material.SEAGRASS, Material.TALL_SEAGRASS);
 
+    /** Crops a farm replants from their own drops, and the item that plants each. */
+    private static final Map<Material, Material> SEEDS = Map.of(
+        Material.WHEAT, Material.WHEAT_SEEDS,
+        Material.CARROTS, Material.CARROT,
+        Material.POTATOES, Material.POTATO,
+        Material.BEETROOTS, Material.BEETROOT_SEEDS,
+        Material.NETHER_WART, Material.NETHER_WART);
+
     private Blocks() {
+    }
+
+    public static boolean crop(Material material) {
+        return SEEDS.containsKey(material);
+    }
+
+    /** The item that plants this crop. */
+    public static Material seed(Material crop) {
+        return SEEDS.get(crop);
+    }
+
+    /** The block a crop grows from: soul sand for nether wart, farmland for the rest. */
+    public static Material soil(Material crop) {
+        return crop == Material.NETHER_WART ? Material.SOUL_SAND : Material.FARMLAND;
+    }
+
+    /** Fully grown, so picking it gives a full harvest. */
+    public static boolean ripe(BlockData data) {
+        return data instanceof Ageable age && age.getAge() >= age.getMaximumAge();
     }
 
     /**
