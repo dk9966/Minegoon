@@ -328,11 +328,27 @@ Next:
 - Moving the task-status writes off the server thread.
 - Then **M0** (the panel switch, yours to do) and the M1 to M4 checks in the table.
 
+### Phase: farm chores
+
+Written November 30, 2026. Built, unit tested, and checked on a local Paper 26.3 server (build 270).
+
+The short story: you can now ask the helper to look after a farm you already have. `farm` picks every ripe crop around you and plants it again, and also plants empty soil in the field. `feed` feeds the grown animals around you two of a kind at a time, so they breed. While either one runs, the helper is in a gentle mode: the only block it may break is a ripe crop, and its walks never dig, bridge, pillar, or pour water. So it walks around your fences and paths instead of through them. When the chore is done it says what it did and stands still.
+
+- **Chat:** `farm`, `harvest`, `replant`, or `tend`, and `feed` or `breed`, with an optional radius (default 16, at most 32). Plain wording works: `replant the crops`, `feed the animals`, `harvest my wheat 20`. The area is centered on whoever asked. From the console, `/minegoon farm 12` and `/minegoon feed 12` use the helper's own spot.
+- **Crops:** wheat, carrots, potatoes, beetroots, and nether wart. Only fully grown ones are picked. An empty plot gets the same crop as the nearest one growing beside it. Ripe crops come first, because their drops are the seeds for the empty plots. Protected areas (`protect`) are skipped.
+- **Animals:** any grown animal that can breed now and is not already in love. A kind is only fed in pairs. Food is whatever the helper carries that the animal eats. When it has nothing for a kind, it says so ("Drop me some food and say feed again"). It can feed over a fence when an animal stands close enough to it.
+- **Never trampling:** the break guard now also stops the helper from turning farmland back into dirt by landing on it. This holds for all work, not just chores.
+- **Code:** `trips/Farmhand.java` for both chores, `BreakPolicy.gentle()` for the gentle mode, `FakePlayer.useOn(player, entity)` for the right-click on an animal (the only new use of server internals), and `Foreman.harvest` and `Foreman.feed`, which run like `come` and `give`: they pause any task, do one thing, and leave the helper idle.
+
+Checked locally on a 5 by 5 field with a fence and a chest beside it: 17 ripe crops picked and 23 plots planted, an unripe carrot left alone, no farmland trampled, and the fence and chest untouched. With three cows and a calf, two sheep, and two pigs penned behind a fence: 6 animals fed (2 of each kind), and each pair bred. The calf was skipped. `stop` ends a chore part way through.
+
+Next for this phase: run both chores on the real Apex farm with you watching. Afterwards, `feed` could also grow babies, and `farm` could handle melons, pumpkins, sugar cane, and cocoa, which are picked without being replanted.
+
 ### How to run it
 
 - Build: `cd server && ./gradlew build`. The jar is `server/build/libs/minegoon-0.1.0.jar`. Gradle fetches Java 25 itself if needed.
 - Practice: `scripts/practice.sh 10 5 diamond` builds, boots the Docker server on `127.0.0.1:25565`, runs 10 trips, and saves one line per trip under `scripts/results/`. `FRESH=1` regenerates the world from the fixed seed. The script sets the time to day before each trip so runs are comparable.
-- Console: `/minegoon get|status|inventory|stop|pause|resume|come|give|protect|allow` mirror the chat commands, including the plain wording (`/minegoon get me a few diamonds`). `inventory` from the console prints the contents instead of opening a window. `/minegoon plan 5 diamond` prints the plan without doing it. `/minegoon ask <sentence>` sends a sentence to the front desk as if said in chat. `/minegoon results` lists recent missions and tasks. `/minegoon reset` (practice only, `lab: true`) sends the helper back to spawn empty-handed.
+- Console: `/minegoon get|status|inventory|stop|pause|resume|come|give|farm|feed|protect|allow` mirror the chat commands, including the plain wording (`/minegoon get me a few diamonds`). `inventory` from the console prints the contents instead of opening a window. `/minegoon plan 5 diamond` prints the plan without doing it. `/minegoon ask <sentence>` sends a sentence to the front desk as if said in chat. `/minegoon results` lists recent missions and tasks. `/minegoon reset` (practice only, `lab: true`) sends the helper back to spawn empty-handed.
 - Model calls: put the OpenRouter key in `plugins/Minegoon/config.yml` on the server. Without it, direct commands still work (with or without `!`), other sentences are ignored, there are no missions, searches walk without asking, and a failed step retries once and then replans.
 
 ### What changed from the plan while building
@@ -373,5 +389,6 @@ Still not scripted, because they are a judgment or a different kind of action: b
 
 - Follow the panel steps in "Server software" above. Backup to your Mac first. Decline any new-world or reset prompt. Do not select Paper 26.2.
 - After you and your girlfriend have both joined, write the result in the M0 status cell, including the Paper build number the panel installed.
+- Checked from outside on November 30, 2026: the Apex server answers as 26.3 in online mode, as planned. A status ping can't show whether it runs Paper yet; the panel's Game File menu does.
 - The plugin is already built; after M0, upload `minegoon-0.1.0.jar` to `plugins/` on Apex only once the M1 to M4 checks pass locally. Back up the world first.
 - The planner translates item names into block names. Ask for `stone`, not `cobblestone`. In Mine AI MCP's client, asking for cobblestone sent the bot to a dungeon. `server/planner/Sources.java` keeps that translation.
