@@ -35,6 +35,7 @@ import dev.minegoon.safety.Zones;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
 import dev.minegoon.trips.Farmer;
+import dev.minegoon.trips.Farmhand;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
 import dev.minegoon.trips.Gatherer;
@@ -381,6 +382,7 @@ public final class Session {
             new Homecoming(body, mover, tunneler, pickup, fighter, retreat.homeward()),
             retreat,
             new Farmer(body, mover, miner, pickup, retreat, vision, prospector),
+            new Farmhand(body, mover, pickup, retreat),
             new Filler(body, mover, retreat, vision, prospector),
             new Sleeper(body, miner, mover, placer, pickup),
             fighter,

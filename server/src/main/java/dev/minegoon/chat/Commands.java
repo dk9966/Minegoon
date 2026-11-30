@@ -6,6 +6,7 @@ import dev.minegoon.jobs.Request;
 import dev.minegoon.safety.Zones;
 import dev.minegoon.spawn.Helper;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import org.bukkit.Location;
 import org.bukkit.Material;
 
@@ -17,9 +18,11 @@ public final class Commands {
 
     private static final int DEFAULT_RADIUS = 16;
     private static final int MAX_RADIUS = 128;
+    /** Chores look at every block of their circle, so it stays the size of a farm. */
+    private static final int MAX_CHORE_RADIUS = 32;
     public static final int MAX_COUNT = 64 * 9;
-    private static final String HELP = "Say get 5 diamond, come, give, status, plan, inventory, stop, pause, "
-        + "resume, protect 20, allow 10, watch, chase, free, or back.";
+    private static final String HELP = "Say get 5 diamond, come, give, farm, feed, status, plan, inventory, stop, "
+        + "pause, resume, protect 20, allow 10, watch, chase, free, or back.";
 
     /** Who asked, and where they were standing. Console requests have no id. */
     public record Speaker(UUID id, String name, Location location) {
@@ -65,6 +68,8 @@ public final class Commands {
             case "get" -> get(speaker, order.number(), order.item());
             case "come" -> foreman.come(speaker.id());
             case "give" -> foreman.give(speaker.id());
+            case "farm" -> chore(speaker, order.number(), foreman::harvest);
+            case "feed" -> chore(speaker, order.number(), foreman::feed);
             case "status" -> foreman.status().forEach(helper::say);
             case "plan" -> foreman.plan().forEach(helper::say);
             case "inventory" -> peek.open(speaker.id());
@@ -93,6 +98,16 @@ public final class Commands {
             return;
         }
         foreman.get(Request.of(speaker.id(), speaker.name(), speaker.location(), goal, count));
+    }
+
+    /** A chore is done around where the speaker stands, so the helper has to be in the same world. */
+    private void chore(Speaker speaker, int given, BiConsumer<Location, Integer> work) {
+        Location at = speaker.location();
+        if (!helper.online() || !helper.player().getWorld().equals(at.getWorld())) {
+            helper.say("I'm not in your world, so I can't reach that.");
+            return;
+        }
+        work.accept(at, Math.min(radius(given), MAX_CHORE_RADIUS));
     }
 
     private void protect(Speaker speaker, int given) {

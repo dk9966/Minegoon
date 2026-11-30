@@ -35,6 +35,17 @@ class PlainTest {
     }
 
     @Test
+    void readsAChore() {
+        assertEquals(order("farm", 0, ""), Plain.read("!farm", "Builder", true));
+        assertEquals(order("farm", 20, ""), Plain.read("!farm 20", "Builder", true));
+        assertEquals(order("farm", 0, ""), Plain.read("Builder, replant the crops", "Builder", false));
+        assertEquals(order("farm", 0, ""), Plain.read("harvest my wheat please", "Builder", false));
+        assertEquals(order("feed", 0, ""), Plain.read("can you feed the animals", "Builder", false));
+        assertEquals(order("feed", 10, ""), Plain.read("breed the cows 10", "Builder", false));
+        assertEquals(Optional.empty(), Plain.read("feed the dog before dinner", "Builder", false));
+    }
+
+    @Test
     void onlyTheBrakesAreControls() {
         assertEquals(true, Plain.isControl("stop", "Builder"));
         assertEquals(true, Plain.isControl("Builder, come here", "Builder"));

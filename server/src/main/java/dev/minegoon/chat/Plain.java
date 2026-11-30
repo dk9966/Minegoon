@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Turns a chat line into one command. "get me a few diamonds" and "!get 5 diamond"
@@ -30,6 +32,12 @@ final class Plain {
 
     private static final Set<String> ZONE_SKIP = Set.of(
         "please", "me", "the", "this", "area", "nearby", "around", "here", "blocks", "block", "radius", "of");
+
+    /** What a chore may name besides its area: "feed the cows", "replant my wheat". */
+    private static final Set<String> CHORE_SKIP = Stream.concat(ZONE_SKIP.stream(), Stream.of(
+        "my", "our", "your", "all", "farm", "field", "crops", "crop", "plants", "wheat", "carrots", "potatoes",
+        "beetroots", "wart", "nether", "animals", "animal", "them", "cows", "sheep", "pigs", "chickens"))
+        .collect(Collectors.toUnmodifiableSet());
 
     /** The brakes: they act at once and every time, never waiting on a model. */
     private static final Set<String> CONTROLS = Set.of("stop", "pause", "resume", "come");
@@ -60,7 +68,8 @@ final class Plain {
         }
         return switch (verb) {
             case "get" -> readGet(rest, strict);
-            case "protect", "allow" -> readZone(verb, rest, strict);
+            case "protect", "allow" -> readArea(verb, rest, strict, ZONE_SKIP);
+            case "farm", "feed" -> readArea(verb, rest, strict, CHORE_SKIP);
             default -> readSimple(verb, rest, strict);
         };
     }
@@ -97,12 +106,13 @@ final class Plain {
         return Optional.of(new Order("get", count, String.join(" ", item)));
     }
 
-    private static Optional<Order> readZone(String verb, List<String> rest, boolean strict) {
+    /** An order for a circle around the speaker, with an optional radius. */
+    private static Optional<Order> readArea(String verb, List<String> rest, boolean strict, Set<String> skip) {
         int radius = 0;
         for (String word : rest) {
             if (radius == 0 && isNumber(word)) {
                 radius = Integer.parseInt(word);
-            } else if (!strict && !ZONE_SKIP.contains(word)) {
+            } else if (!strict && !skip.contains(word)) {
                 return Optional.empty();
             }
         }
@@ -116,10 +126,12 @@ final class Plain {
         return Optional.of(new Order(verb, 0, ""));
     }
 
-    /** grab, fetch, and bring are get. Everything else keeps its own word. */
+    /** grab, fetch, and bring are get; harvest, replant, and tend are farm; breed is feed. Everything else keeps its own word. */
     private static String canonical(String word) {
         return switch (word) {
             case "get", "grab", "fetch", "bring" -> "get";
+            case "farm", "harvest", "replant", "tend" -> "farm";
+            case "feed", "breed" -> "feed";
             case "come", "give", "status", "inventory", "stop", "pause", "resume", "protect", "allow", "watch",
                 "chase", "free", "back", "help", "plan" -> word;
             case "inv" -> "inventory";

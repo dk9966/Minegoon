@@ -28,7 +28,9 @@ import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
 /**
@@ -203,6 +205,20 @@ public final class FakePlayer {
         ServerPlayer handle = handle(player);
         var stack = handle.getItemInHand(InteractionHand.MAIN_HAND);
         return handle.gameMode.useItem(handle, handle.level(), stack, InteractionHand.MAIN_HAND).consumesAction();
+    }
+
+    /**
+     * Uses the main-hand item on a creature, the way a right-click does: food
+     * offered to an animal is eaten. False when it is out of reach or nothing happened.
+     */
+    public static boolean useOn(Player player, Entity entity) {
+        ServerPlayer handle = handle(player);
+        net.minecraft.world.entity.Entity target = ((CraftEntity) entity).getHandle();
+        if (!handle.isWithinEntityInteractionRange(target, 0)) {
+            return false;
+        }
+        Vec3 hit = target.getBoundingBox().getCenter().subtract(target.position());
+        return handle.interactOn(target, InteractionHand.MAIN_HAND, hit).consumesAction();
     }
 
     public static UUID offlineUuid(String name) {

@@ -17,8 +17,8 @@ import java.util.stream.Collectors;
  */
 public final class DeskTools {
 
-    static final List<String> COMMANDS = List.of("come", "give", "stop", "pause", "resume", "protect", "allow",
-        "watch", "chase", "free", "back");
+    static final List<String> COMMANDS = List.of("come", "give", "farm", "feed", "stop", "pause", "resume", "protect",
+        "allow", "watch", "chase", "free", "back");
 
     private final Commands commands;
     private final Foreman foreman;
@@ -53,6 +53,8 @@ public final class DeskTools {
         String names = COMMANDS.stream().map(name -> "\"" + name + "\"").collect(Collectors.joining(", "));
         return Tool.of("command", """
             Does one of the instant commands. come: walk to the speaker. give: hand over what the last task got. \
+            farm: pick the ripe crops within radius of the speaker and plant them again, breaking nothing else. \
+            feed: feed the grown animals within radius of the speaker in pairs so they breed. \
             stop: drop all work. pause and resume. protect: never dig within radius blocks of the speaker. \
             allow: may dig player-made blocks within radius for the current task. watch: let the speaker see \
             through the helper's eyes. chase: carry the speaker's camera behind and above the helper, in third \
@@ -60,7 +62,7 @@ public final class DeskTools {
             return the speaker to where they started.""", """
             {"type": "object", "properties": {
               "name": {"type": "string", "enum": [%s]},
-              "radius": {"type": "integer", "minimum": 1, "maximum": 128, "description": "For protect and allow"}
+              "radius": {"type": "integer", "minimum": 1, "maximum": 128, "description": "For protect, allow, farm, and feed"}
             }, "required": ["name"]}""".formatted(names), (args, speaker) -> {
                 String name = args.text("name");
                 if (!COMMANDS.contains(name)) {

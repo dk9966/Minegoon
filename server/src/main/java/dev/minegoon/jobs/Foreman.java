@@ -14,6 +14,7 @@ import dev.minegoon.planner.Planner;
 import dev.minegoon.safety.Zones;
 import dev.minegoon.trips.Bestiary;
 import dev.minegoon.trips.Farmer;
+import dev.minegoon.trips.Farmhand;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
 import dev.minegoon.trips.Gatherer;
@@ -21,6 +22,7 @@ import dev.minegoon.trips.Homecoming;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -63,7 +65,7 @@ public final class Foreman {
 
     /** The trips and actions the foreman hands work to. */
     public record Crew(Gatherer gatherer, Crafter crafter, Homecoming homecoming, Retreat retreat, Farmer farmer,
-                       Filler filler, Sleeper sleeper, Fighter fighter, Prospector prospector) {
+                       Farmhand farmhand, Filler filler, Sleeper sleeper, Fighter fighter, Prospector prospector) {
     }
 
     private static final int SETTLE_AFTER = 4;
@@ -346,6 +348,38 @@ public final class Foreman {
         launch("give", () -> {
             int handed = goal.map(items -> crew.homecoming().deliver(player, null, items, Integer.MAX_VALUE)).orElse(0);
             say(handed == 0 ? "I have nothing to hand over." : "Here you go: " + handed + " " + goal.get().name() + ".");
+        });
+    }
+
+    /** Picks the ripe crops around a spot and plants them again, then waits there. */
+    public synchronized void harvest(Location around, int radius) {
+        pauseActive("tending the crops");
+        launch("harvest", () -> {
+            Farmhand.Harvest done = crew.farmhand().harvest(Pos.of(around), radius);
+            say(done.picked() + done.planted() == 0
+                ? "Nothing here needed picking or planting. I'll wait here."
+                : "Done: picked " + done.picked() + " and planted " + done.planted() + ". I'll wait here.");
+        });
+    }
+
+    /** Feeds the animals around a spot so they breed, then waits there. */
+    public synchronized void feed(Location around, int radius) {
+        pauseActive("feeding the animals");
+        launch("feed", () -> {
+            Farmhand.Feeding done = crew.farmhand().feed(Pos.of(around), radius);
+            List<String> lines = new ArrayList<>();
+            if (done.fed() > 0) {
+                lines.add("Fed " + done.fed() + " animals.");
+            } else if (done.unfed().isEmpty()) {
+                lines.add("No pairs of grown animals here are ready to breed.");
+            }
+            if (!done.unfed().isEmpty()) {
+                lines.add("I have nothing to feed these with: " + done.unfed().stream()
+                    .map(kind -> kind.getKey().getKey().replace('_', ' '))
+                    .collect(Collectors.joining(", ")) + ". Drop me some food and say feed again.");
+            }
+            lines.add("I'll wait here.");
+            say(String.join(" ", lines));
         });
     }
 
