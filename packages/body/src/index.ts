@@ -8,6 +8,7 @@ const { pathfinder, Movements, goals } = pathfinderPlugin
 const RECONNECT_BASE_MS = 5_000
 const RECONNECT_MAX_MS = 5 * 60_000
 const STABLE_MS = 60_000
+const ARRIVED = 2
 
 let failures = 0
 let current: Bot | undefined
@@ -42,7 +43,8 @@ function connect(): void {
 
   bot.on('chat', (username, message) => {
     if (username === bot.username) return
-    if (message.trim() === '!come') void come(bot, username)
+    const [command, ...args] = message.trim().split(/\s+/)
+    if (command === '!come') void come(bot, username, args)
   })
 
   bot.on('kicked', (reason) => log('kicked:', typeof reason === 'string' ? reason : JSON.stringify(reason)))
@@ -59,20 +61,44 @@ function connect(): void {
   })
 }
 
-async function come(bot: Bot, username: string): Promise<void> {
-  const target = bot.players[username]?.entity
-  if (!target) {
-    bot.chat(`I can't see you, ${username}. Come closer and try again.`)
+/**
+ * Walks to whoever said !come, or to the coordinates they gave: !come x y z,
+ * or !come x z when the height is unknown. The bot only sees players within
+ * its view distance, so coordinates are how a player further away calls it.
+ * A newer !come takes over the walk from an older one.
+ */
+async function come(bot: Bot, username: string, args: string[]): Promise<void> {
+  const goal = args.length > 0 ? goalAt(args) : goalAtPlayer(bot, username)
+  if (!goal) {
+    bot.chat(args.length > 0
+      ? 'Coordinates go like !come <x> <y> <z>, or !come <x> <z>.'
+      : `I can't see you, ${username}. Tell me where you are: !come <x> <y> <z>.`)
     return
   }
-  const { x, y, z } = target.position
   bot.chat('On my way.')
   try {
-    await bot.pathfinder.goto(new goals.GoalNear(x, y, z, 2))
+    await bot.pathfinder.goto(goal)
     bot.chat('Here.')
   } catch (err) {
+    if ((err as Error).name === 'GoalChanged') return
     bot.chat(`I couldn't get there: ${(err as Error).message}`)
   }
+}
+
+function goalAtPlayer(bot: Bot, username: string) {
+  const target = bot.players[username]?.entity
+  if (!target) return undefined
+  const { x, y, z } = target.position
+  return new goals.GoalNear(x, y, z, ARRIVED)
+}
+
+function goalAt(args: string[]) {
+  const coords = args.map(Number)
+  if (!coords.every(Number.isFinite)) return undefined
+  const [a, b, c] = coords
+  if (coords.length === 3) return new goals.GoalNear(a, b, c, ARRIVED)
+  if (coords.length === 2) return new goals.GoalNearXZ(a, b, ARRIVED)
+  return undefined
 }
 
 function shutdown(): void {
