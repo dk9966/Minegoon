@@ -20,8 +20,8 @@ class LessonsTest {
     @Test
     void aNewerLessonReplacesTheOlderOne() {
         Lessons lessons = new Lessons(folder.resolve("lessons.json"));
-        lessons.learn("cow", advice("look in plains"));
-        lessons.learn("cow", advice("look in meadows"));
+        lessons.learn("cow", lesson("look in plains"));
+        lessons.learn("cow", lesson("look in meadows"));
         assertEquals(1, lessons.size());
         assertEquals("look in meadows", lessons.get("cow").orElseThrow().note());
     }
@@ -29,7 +29,7 @@ class LessonsTest {
     @Test
     void lessonsSurviveARestart() {
         Path file = folder.resolve("lessons.json");
-        new Lessons(file).learn("cow", advice("look in plains"));
+        new Lessons(file).learn("cow", lesson("look in plains"));
         Lesson saved = new Lessons(file).get("cow").orElseThrow();
         assertEquals(List.of(Way.ROAM), saved.ways());
         assertEquals("look in plains", saved.note());
@@ -38,7 +38,7 @@ class LessonsTest {
     @Test
     void theLessonGoesBeforeTheKnowledge() {
         Lessons lessons = new Lessons(folder.resolve("lessons.json"));
-        lessons.learn("cow", advice("look in plains"));
+        lessons.learn("cow", lesson("look in plains"));
         Find base = new Find(List.of(Way.CAVE), 0, 10, 5, List.of("desert"), List.of(), null);
         Find applied = lessons.apply("cow", base);
         assertEquals(List.of(Way.ROAM, Way.CAVE), applied.ways());
@@ -50,9 +50,9 @@ class LessonsTest {
     void aFullFileDropsTheOldestLesson() {
         Lessons lessons = new Lessons(folder.resolve("lessons.json"));
         for (int i = 0; i < Lessons.CAP; i++) {
-            lessons.learn("thing" + i, advice("maybe"));
+            lessons.learn("thing" + i, lesson("maybe"));
         }
-        lessons.learn("new", advice("newest"));
+        lessons.learn("new", lesson("newest"));
         assertEquals(Lessons.CAP, lessons.size());
         assertTrue(lessons.get("thing0").isEmpty());
         assertTrue(lessons.get("new").isPresent());
@@ -65,7 +65,7 @@ class LessonsTest {
         assertEquals(0, lessons.size());
     }
 
-    private static Lesson advice(String note) {
+    private static Lesson lesson(String note) {
         return new Lesson(List.of(Way.ROAM), List.of("plains"), List.of(), note);
     }
 }
