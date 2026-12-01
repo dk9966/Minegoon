@@ -12,7 +12,7 @@ You type `get 5 diamonds` (a `!` in front still works). It works out what that n
 
 It plays fair. It follows survival rules, never gets operator rights, and can't use commands. It's careful with your builds: by default it won't break blocks that look player-made, and it never touches areas you've marked.
 
-Most of the work is done by code: a Paper plugin that mines, crafts, and walks, plus our own code that walks the recipe tree and checks every job against the game. Mine AI MCP's action list is the spec for those hands, not a program we run. A model (through OpenRouter) reads free-text chat and works through requests that are more than one command, one tool at a time. It also chooses the next move whenever the helper is about to head out, a search comes up empty, or a step fails.
+The hands are code: a Paper plugin that mines, crafts, walks, and fights back on the spot, plus our own code that walks the recipe tree and checks results against the game. Mine AI MCP's action list is the spec for those hands, not a program we run. The decisions are a model's, through OpenRouter. It reads the request, writes a plan, and then picks the helper's next tool, one at a time, until the game confirms the request is done.
 
 On the technical side: Apex stays your world, switched from vanilla to **Paper 26.3**. Paper is the same game with a place to load your own server code. Your girlfriend keeps the normal launcher and joins the same address. The helper will live inside that server, so it never logs into Microsoft and never needs its own account. Online mode stays on, so real players still do.
 
@@ -22,7 +22,7 @@ On the technical side: Apex stays your world, switched from vanilla to **Paper 2
 
 | Command | What happens |
 |---|---|
-| `get <count> <item>` | Gets any survival item, gathering, crafting, and smelting everything needed. Example: `get 5 diamond`, `get 64 oak_log`, `get 1 bucket`. A `!` in front is optional. `get me 5 diamonds`, `grab some oak logs`, and `fetch a stack of torches` are the same command. "a few" is 3, "a couple" is 2, "some" is 8, "a stack" is 64. No model. |
+| `get <count> <item>` | Gets any survival item, gathering, crafting, and smelting everything needed. Example: `get 5 diamond`, `get 64 oak_log`, `get 1 bucket`. A `!` in front is optional. `get me 5 diamonds`, `grab some oak logs`, and `fetch a stack of torches` are the same command. "a few" is 3, "a couple" is 2, "some" is 8, "a stack" is 64. Starts a mission, so it needs an OpenRouter key. |
 | Plain chat with its name | `Builder, I need a bucket` is turned into a command by a small model, when the line is not already a command like the row above |
 | `come` | Walks to you. `come here` is the same |
 | `give` | Comes to you and drops what it gathered |
@@ -86,8 +86,8 @@ flowchart LR
     server[Paper 26.3, online mode, same world]
     subgraph plugin [Minegoon plugin]
       helper[Helper: no Microsoft login]
-      brain[Planner, jobs, chat]
-      db[(SQLite: jobs, zones, placed blocks)]
+      brain[Planner, missions, chat]
+      db[(SQLite: missions, zones, placed blocks)]
     end
   end
   or[OpenRouter]
@@ -103,13 +103,13 @@ Everything runs inside the plugin on the server. Your Mac is only needed for the
 
 One `!get` goes like this:
 
-1. **Chat.** The bot sees `get 5 diamond`, or a sentence such as `get me a few diamonds`. If you name the helper and the line is not already a command, a small model turns it into one.
-2. **Plan.** Our code works out the steps backwards from diamonds. It needs an iron pickaxe, which needs 3 iron ingots and sticks; the ingots need raw iron smelted with fuel; the raw iron needs a stone pickaxe; and so on. It drops anything already in the inventory and writes the remaining jobs to the job board in SQLite.
-3. **Do.** Each job runs on one server action: collect, craft, smelt, place, equip. The plugin performs it and returns a receipt of what the world actually did.
-4. **Survive.** Reflexes in the plugin fight, run away, and eat without being asked. Our retreat rules end the trip early if the bot is badly hurt, running out of food, or about to break its last pickaxe.
-5. **Check.** After each job, the inspector confirms the result in the game, such as the inventory count. Only then is the job marked done.
-6. **Recover.** A search follows a short list of moves from the knowledge file (for iron: rock faces, then peaks, then caves, then stairs down to y=14). A failed step is retried, then replanned, then planned around the source that failed. The task is never given up on its own. When a search has come up dry, or a step has failed six times, a model is asked for one new idea, and an idea that works is kept as a lesson.
-7. **Return.** The bot walks back to you and drops the items.
+1. **Chat.** The bot sees `get 5 diamond`, or a sentence such as `get me a few diamonds`. Either way it becomes a mission: a row in SQLite holding the request.
+2. **Plan.** The strong model calls `plan_preview`, which is our code working backwards from diamonds. They need an iron pickaxe, which needs 3 iron ingots and sticks; the ingots need raw iron smelted with fuel; the raw iron needs a stone pickaxe; and so on. It skips anything already in the inventory and says where each raw thing is found. The model then writes a plan in stages, and the checks that say when the request is done.
+3. **Do.** Each turn, a model picks one tool: `explore`, `mine`, `make`, `eat`, and so on. The plugin runs it and returns a receipt of what the world actually did, and why the tool stopped.
+4. **Survive.** Reflexes in the plugin fight, run away, and heal without being asked, also while the model is thinking. Everything slower, such as eating, sleeping, worn tools, and packing for a deep trip, is the model's call, guided by rules of thumb in its instructions.
+5. **Check.** `finish` is refused until the game confirms the plan's checks, such as the inventory count.
+6. **Recover.** When a tool stops (nothing in sight, a pickaxe about to break, a death), the strong model reads why and picks what to do next. A mission stops on its own only at its limits (turns, strong-model calls, minutes), or when one tool fails the same way three times in a row.
+7. **Return.** `bring_back` walks back to you and drops the items.
 
 ---
 
@@ -127,9 +127,9 @@ One `!get` goes like this:
 - Paper's API for block, inventory, and player data. Spawning the helper itself is the one piece that has to touch server internals, and that code stays in one file so a Minecraft update only breaks that file.
 
 **Built by us:**
-- **The Paper plugin.** It spawns the helper, listens to chat, runs actions, and holds the job board in the plugin data folder. A trip keeps going when your Mac is asleep, because the plugin is on Apex.
+- **The Paper plugin.** It spawns the helper, listens to chat, runs actions, and keeps its missions in the plugin data folder. A trip keeps going when your Mac is asleep, because the plugin is on Apex.
 - **The "get anything" planner:** working backwards from the item you asked for to raw materials. Recipes come from the running server itself, and tool tiers from the server's own block data, so they always match the game version. A short hand-written table says which blocks and passive mobs drop what.
-- **The job board and inspector.**
+- **Missions, and the game checks that end them.**
 - **Trips:** finding a block it can see, the retreat rules, and walking back to you.
 - **Build safety:** the navigator refuses to break protected blocks.
 - **Chat commands and model calls** through OpenRouter. The key lives in the plugin config on the server, not in git.
@@ -159,22 +159,23 @@ One `!get` goes like this:
 
 **Why code and not a model:** recipes have one right answer, and code gets it right every time for free.
 
-### 3. Job board and inspector
+### 3. Missions and checks
 
-- Each job is a SQLite row: what to do, its "done when" check, status, attempts, and the last failure reason.
-- Checks only use game facts: an inventory count, an equipped item, a position, or a block state.
-- If the program restarts, it re-checks the job it was on and continues.
-- Deaths: the bot logs where it died, and a "go back for my items" job jumps to the front of the queue using `pick_up_items` with `recover_death_items`. That only works within 5 minutes, because dropped items disappear.
+- Each request is a SQLite row: the request, the plan, its "done when" checks, and a log line for every tool call with its receipt.
+- Checks only use game facts: an inventory count, or how close the helper stands to a player.
+- If the program restarts, the mission carries on from its log.
+- Deaths: the log gets a note with where the helper died and how long its items last, and the model calls `recover_items`. That only works within 5 minutes, because dropped items disappear.
 
 ### 4. Trips and coming back
 
-- **Going down.** The bot looks through everything within the server's render distance for blocks it can see from where it stands, and walks to the nearest one. A block counts when a face is open to air or water and a straight look from its eyes reaches that opening without crossing a solid block. Buried ore is invisible to it, and so is the inside of a dark cave when it stands in daylight. Its route digs a staircase rather than a straight drop, so it can walk back up. If nothing is in sight, it works through the moves the knowledge file lists for that thing, then heads toward ground it has not seen and starts the list again.
-- **Retreat rules (code, not model).** The bot ends the trip and comes back when any of these happens:
-  - health stays below 10 after the reflexes have finished
-  - it runs out of food
-  - its last pickaxe of the needed tier is nearly broken
+- **Going down.** The bot looks through everything within the server's render distance for blocks it can see from where it stands, and walks to the nearest one. A block counts when a face is open to air or water and a straight look from its eyes reaches that opening without crossing a solid block. Buried ore is invisible to it, and so is the inside of a dark cave when it stands in daylight. Its route digs a staircase rather than a straight drop, so it can walk back up. If nothing is in sight, the tool stops and says so. The model then picks an `explore` move from the ones the knowledge file lists for that thing (`plan_preview` shows them), or heads toward ground it has not seen.
+- **Stopping to think (code stops, the model decides).** A tool stops and says why when any of these happens, and the model picks what to do next:
+  - it is hurt and has nothing to eat
+  - it is hungry and has nothing to eat
+  - its last tool for the work is about to break
   - its inventory is full
-  - you type `!stop`
+  - it is getting dark, it is under the open sky, and it has no armor
+  - you type `!stop`, which ends the mission
 - **Finding you.** The plugin asks the server where every online player is, so it is not limited to what a client could see. It walks to you. If you are offline or in another dimension, it goes to the spot where you gave the task and drops the items there, marked as yours.
 - **Handing over.** The drop action walks to you and tosses the items.
 
@@ -194,12 +195,11 @@ All model calls go through OpenRouter, so swapping models is a config change.
 | Use | Model | When |
 |---|---|---|
 | Reading a sentence aimed at the helper: answer it, act on it, or start a mission | `desk-model` in the config, small and fast | When you talk to the bot instead of typing a command |
-| Writing a mission's plan and handling surprises | `planner-model` in the config, a strong model | At the start of a mission, after a failed step, or after news such as a death |
+| Writing a mission's plan and handling surprises | `planner-model` in the config, a strong model | At the start of a mission, after a tool stopped short, or after news such as a death |
 | A mission's turns that go to plan | `desk-model` | Every other mission turn |
-| A new idea when the knowledge falls short | `advice-model` in the config | A search came up dry, or a step failed six times |
-| Everything else | No model | Recipes, crafting, smelting, searching, fighting, reflexes, checks, retreats, handing items over |
+| Nothing | No model | Recipes, the steps of a craft or smelt, walking, fighting back, reflexes, healing, the checks that end a mission |
 
-A trip that goes well makes no model calls at all. The advice call gets a short briefing: the thing, the moves already listed for it, the biome, and what went wrong. Its answer is a list of moves. If that list finds the thing, it is saved in `lessons.json` and tried first next time; one that misses twice is dropped, so the file stays short.
+Every step of a mission is a model turn, so a long trip makes hundreds of calls, most of them to the cheap desk model. When the model finds something where the knowledge file did not say, or a way of looking keeps failing, it saves a lesson with `learn`. A lesson is kept in `lessons.json`, one per thing, the newest replacing the old, and `plan_preview` shows it next time.
 
 ### 7. Practice before the real world
 
@@ -221,9 +221,9 @@ minegoon/
     world/        block snapshots, positions, and the route finder
     actions/      mine, craft, smelt, place, move, each returns a receipt
     planner/      "get anything" recipe planner
-    jobs/         job board and inspector
+    jobs/         the worker thread, mission storage, and result lines
     knowledge/    where things are, how to look for them, and lessons kept
-    trips/        searching, going down, fighting, retreat rules, returning to you
+    trips/        one skill each: explore, gather, farm, fill, fight, retreat, return to you
     safety/       protected blocks and zones
     chat/         commands, chat, and the console command
     agent/        the front desk, missions, and the tools a model can call
@@ -320,20 +320,61 @@ Changed from the plan while building:
 
 Next for this phase: the first agent lab pass. After that, new abilities come in as new tools: opening chests, placing a block at a spot, following a player. Each one is added only after it passes its own lab test. The loop itself does not change.
 
+### Phase: the model decides
+
+Started December 1, 2026.
+
+The short story: in the agent loop, the model only chose the big steps. Its main tool, `get_items`, handed a whole job to the foreman code, and the foreman made every choice after that. It planned the recipes, chose where to search, ate when it was hungry, dug in at night, packed for deep trips, made better tools, replaced worn ones, and decided what to do after a failure: retry, plan again, try another way, or ask the advice model. The model saw none of that. It only read the result minutes later.
+
+Now the model makes all of those choices. Every script the helper has becomes a tool that does one thing and then stops: walk to a better place to look, mine what is in sight, hunt, make an item from what is held, eat, sleep, dig in, and so on. When a tool stops, its receipt says why: it got the amount, nothing more is in sight, it is out of food, its last pickaxe is nearly broken, its inventory is full, or night has fallen in the open. The model reads that and picks the next tool. The foreman's rules become advice in the model's instructions instead of code.
+
+Code keeps only what has to happen inside a game tick, because the model takes seconds to answer: running from or fighting what attacks, the water-bucket and lava reflexes, and stopping to heal when badly hurt. These also run while the model is thinking, so the helper is never left standing still with no guard. Code also keeps the facts: the recipes, the knowledge file, and the checks the game makes before a mission can finish.
+
+The tools a mission gets:
+
+| Group | Tools |
+|---|---|
+| Looking (does not move) | `inventory` (with uses left on tools), `look_around`, `plan_preview` (the recipe chain from what is held, and where each raw thing is found and what to carry for that trip) |
+| Getting things | `explore` (one move toward a better place to look: cliff, peak, cave, cavern, roam, visit, dig, new_ground), `mine`, `hunt`, `farm`, `fill`, `make` (craft and smelt from what is held, with the parts in between) |
+| Staying alive | `eat`, `sleep`, `dig_in`, `fight`, `drop`, `recover_items` |
+| People | `come_to`, `bring_back`, `give`, `say` |
+| Memory | `learn` (where and how something was found, when the knowledge file did not say) |
+| The mission | `write_plan`, `finish`, `give_up` |
+
+What goes away: `get_items`, the job board and its tasks, the foreman's choices, the stall watcher, the advice model, and the code-only `!get`. A typed `get 5 diamond` now starts a mission like any other request, so the helper needs an OpenRouter key to work. Without one it still follows, stops, protects, and hands things over. `/minegoon tool <name> <arguments>` runs any one tool by hand with no model, which is how each skill is tested on its own.
+
+Done December 1, 2026. Built and unit tested; it has not had a lab pass yet.
+
+- **The trips stop instead of searching.** `mine`, `hunt`, `farm` and `fill` work on what is in sight and stop with the reason, such as "no more iron_ore in sight" or "I couldn't get to the cow in sight". The searching that used to sit inside them is `explore` (`trips/Prospector.java`), one move per call. A move that has nowhere to go says so.
+- **The tools** are in `agent/HelperTools.java`. A tool that gets things reports how many it got and how many are now held, also when it stopped short. `make` refuses up front, and says what to get first, when something must come from the world.
+- **The mission instructions** (`agent/MissionRunner.java`) say how the tools work, and give the foreman's old rules as rules of thumb: eat at 14 food or less, replace a tool that is about to break, shelter at night in the open, carry supplies on a deep trip, drop junk when full, go back for items after a death, dig only when asked to.
+- **Standing guard while the model thinks.** The model call runs on its own thread while the worker fights back and heals every tick.
+- **The briefing** shows the latest 40 lines of the log, and says how many earlier ones were left out.
+- **Gone:** the foreman, the job board and its `jobs` and `tasks` tables, the inspector, the stall watcher, the tutor, the advice model, search orders and `get_items`. `allow` zones now belong to a mission and end with it.
+- **Deaths** close the running call, add a note with the spot and how long the items last, and count toward the mission's `deaths`. The mission carries on once the helper stands again.
+- **Lessons** keep the newest note per thing, at most 64 things. A lesson is saved with `learn`, not counted from wins and misses.
+- **The lab.** Typed gets in the long and agent suites are missions now, so every suite but skills and moves needs the OpenRouter key. The one-tool skills (stone, coal, iron, cow, sheep, water) run that tool by hand with `tool`, with no model. A hand-run tool always writes its result line, even when it is cut short. The stand-in models call the new tools.
+
+Changed from the plan while building:
+
+- One tool failing the same way three times in a row stops the mission, not twice: a single miss is now normal, since tools stop as soon as nothing is in sight.
+- The limits went up to 300 turns, 60 strong-model calls and 120 minutes, because every step is now a turn.
+- The desk's own `get` tool is gone. A one-item request is a mission like any other.
+
 Next:
 
-- The first agent lab pass (`scripts/long-tasks.sh 1 agent`), with the OpenRouter key in the lab config.
-- A full three-repeat skills pass on an idle machine. The last one ran while the machine was busy and the server stalled, so the centring fix for vines and the armed walk home have no full pass yet.
+- A skills pass (`scripts/long-tasks.sh 1 skills`). The one-tool skills need no key, so they show first whether each tool stops cleanly and says why.
+- The first agent lab pass (`scripts/long-tasks.sh 1 agent`), with the OpenRouter key in the lab config. Read the briefings of a few missions: whether the model eats, shelters and replaces tools from the rules of thumb, and what one mission costs now that every step is a call.
+- If the model forgets a rule of thumb often, the receipt should say it (a "food is low" in every receipt, say), not code taking the choice back.
 - Sheep, amethyst, and diamonds, worked on in parallel.
-- Moving the task-status writes off the server thread.
 - Then **M0** (the panel switch, yours to do) and the M1 to M4 checks in the table.
 
 ### How to run it
 
 - Build: `cd server && ./gradlew build`. The jar is `server/build/libs/minegoon-0.1.0.jar`. Gradle fetches Java 25 itself if needed.
-- Practice: `scripts/practice.sh 10 5 diamond` builds, boots the Docker server on `127.0.0.1:25565`, runs 10 trips, and saves one line per trip under `scripts/results/`. `FRESH=1` regenerates the world from the fixed seed. The script sets the time to day before each trip so runs are comparable.
-- Console: `/minegoon get|status|inventory|stop|pause|resume|come|give|protect|allow` mirror the chat commands, including the plain wording (`/minegoon get me a few diamonds`). `inventory` from the console prints the contents instead of opening a window. `/minegoon plan 5 diamond` prints the plan without doing it. `/minegoon ask <sentence>` sends a sentence to the front desk as if said in chat. `/minegoon results` lists recent missions and tasks. `/minegoon reset` (practice only, `lab: true`) sends the helper back to spawn empty-handed.
-- Model calls: put the OpenRouter key in `plugins/Minegoon/config.yml` on the server. Without it, direct commands still work (with or without `!`), other sentences are ignored, there are no missions, searches walk without asking, and a failed step retries once and then replans.
+- Practice: `scripts/practice.sh 10 5 diamond` (needs an OpenRouter key) builds, boots the Docker server on `127.0.0.1:25565`, runs 10 trips, and saves one line per trip under `scripts/results/`. `FRESH=1` regenerates the world from the fixed seed. The script sets the time to day before each trip so runs are comparable.
+- Console: `/minegoon get|status|inventory|stop|pause|resume|come|give|protect|allow` mirror the chat commands, including the plain wording (`/minegoon get me a few diamonds`). `inventory` from the console prints the contents instead of opening a window. `/minegoon plan` prints the current mission's plan. `/minegoon tool <name> [json]` runs one of the helper's tools by hand, with no model, such as `tool plan_preview {"item": "diamond", "count": 5}`. `/minegoon ask <sentence>` sends a sentence to the front desk as if said in chat. `/minegoon results` lists recent missions. `/minegoon reset` (practice only, `lab: true`) sends the helper back to spawn empty-handed.
+- Model calls: put the OpenRouter key in `plugins/Minegoon/config.yml` on the server. Without it, the helper still comes, gives, protects, and lets you watch, but `get` and other sentences do nothing: every piece of work is a mission, and a model decides each step.
 
 ### What changed from the plan while building
 
@@ -342,25 +383,27 @@ Next:
 - **No x-ray.** Those searches only keep a block the helper can see: an open face, and a clear line from its eyes to the air or water in front of that face. It will not tunnel toward a vein hidden in stone. Once it breaks a block, the next scan can see whatever that opened.
 - **Recipes from the server, not `minecraft-data`.** `minecraft-data` lags new versions; the server's own recipe list cannot. The cobblestone note below still holds: the planner asks for "any cobblestone", whose source is mining stone or deepslate.
 - **Planner tries ways in order.** Cost guesses alone picked a diamond pickaxe as the cheapest way to mine diamonds, which needs diamonds. The planner now tries ways cheapest first and backs out of any that needs the thing it is making.
-- **No give-up.** The old unstuck menu, with a model call before every step and a block after three failures, is gone. The code retries, replans, and plans around a dry source by itself, with a growing pause between tries. The model is only for new ideas (see "Where models are used").
+- **The model decides every step** (December 1, 2026; see "Phase: the model decides"). Before that, code retried, replanned and planned around a dry source by itself, and a model was asked only for new ideas.
 - **Deliveries for console tasks** go to where the helper stood when the task was given.
 - **Inventory peek.** `!inventory` opens a live copy of the helper's inventory. Clicks are refused, and the window keeps up while it stays open. The console gets the same contents as text.
 
 ### What is code, and what is a model
 
-Minecraft facts and standing rules are code. The model is called when there is a real choice: heading out into the world, a search that found nothing, or a step that just failed. It is not called to invent a recipe.
+Since December 1, 2026: the model makes every decision, and code does the things that need no judgment or cannot wait.
 
-Code knows:
+The model decides:
 
-- Where raw items come from: ores, logs, grass (wheat seeds), ripe crops, cows and the other passive animals, skeletons (bones, arrows), spiders (string), zombies (a slow way to get carrots and potatoes when no farm is growing).
-- Wheat can be harvested ripe, or grown: hoe dirt, plant seeds, bone meal from bones, harvest. Bread is then the normal recipe.
-- A water or lava bucket is a right-click on a source block, not a recipe.
-- Hungry with nothing to eat: hunt a cow, pig, sheep, or chicken and eat it, then continue the task.
-- The tool for the current step is about to break: craft another of that tool, then continue.
-- Night with no weapon: craft a stone axe. Night on the surface: make a bed if needed, sleep, pick the bed back up.
-- Nothing of this source in range, but another source is known: the model is told that, and it can switch. With no key, the code switches on its own.
+- The plan, and a new one when the old one no longer fits.
+- Where to look: which `explore` move, in which biome, and when to try new ground.
+- When to eat, sleep, dig in for the night, make a better or a spare tool, drop junk, and what to carry before a deep trip.
+- What to do after a tool stops short, after a death, and when to give up.
 
-Inside a task, the model does three things: choose the move before a gather, hunt, grow, or fill, choose again when that search is empty, and choose again when any step fails. A third failure stops the task without another call.
+Code knows and does:
+
+- Where raw items come from: ores, logs, grass (wheat seeds), ripe crops, cows and the other passive animals, skeletons (bones, arrows), spiders (string), zombies (carrots and potatoes). `plan_preview` reads this out to the model.
+- The steps of a craft or a smelt, the crafting table and furnace included (`make`). A water or lava bucket is a right-click on a source block (`fill`). Wheat can be harvested ripe, or grown with a hoe, seeds and bone meal (`farm`).
+- Anything that cannot wait seconds for a model: running from or fighting what attacks, the water-bucket and lava reflexes, and waiting to heal when badly hurt. These also run while the model is thinking.
+- The checks: a tool stops and says why when it cannot go on, and `finish` is refused until the game confirms the plan's checks.
 
 Still not scripted, because they are a judgment or a different kind of action: building a shelter, fishing, villager trades, opening chests, and killing creepers for gunpowder. A creeper chase that just walks up and hits it blows the helper up.
 
