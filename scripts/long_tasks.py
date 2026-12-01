@@ -911,7 +911,7 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
         command = ["get", str(task.count), task.item]
     launch = rcon(CONTAINER, "minegoon", "lane", lane.name, *command)
     if task.said and "OpenRouter key" in launch.stdout:
-        raise RuntimeError("the agent suite needs openrouter.api-key in the lab's config.yml")
+        raise RuntimeError("the agent suite needs OPENROUTER_API_KEY or openrouter.api-key in the lab's config.yml")
     if launch.returncode != 0:
         say(f"[{mark}] {verb} was refused: {clean(launch.stdout or launch.stderr)}")
     next_sample = started + 30

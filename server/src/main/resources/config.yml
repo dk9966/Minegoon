@@ -2,7 +2,8 @@ helper:
   name: Builder
 
 openrouter:
-  # Paste the key here on the server only. "get 5 diamond" and the other
+  # Paste the key here on the server only, or leave it empty and set
+  # OPENROUTER_API_KEY in the server's environment. "get 5 diamond" and the other
   # commands work with or without a key. With a key, a sentence that names the
   # helper goes to the desk model, which answers it, acts on it at once, or
   # starts a mission: the planner model writes a plan, then the helper works

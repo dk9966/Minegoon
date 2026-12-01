@@ -1,5 +1,6 @@
 # Copied to data/plugins/Minegoon/config.yml on the first practice run.
-# Edit that copy (for example to add an OpenRouter key); it is git-ignored.
+# Edit that copy; it is git-ignored. With api-key empty, the server reads
+# OPENROUTER_API_KEY from the shell that starts it.
 helper:
   name: Builder
 

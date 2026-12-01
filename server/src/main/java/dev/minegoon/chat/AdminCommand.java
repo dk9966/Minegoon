@@ -74,7 +74,7 @@ public final class AdminCommand implements TabExecutor {
             return;
         }
         if (!desk.enabled()) {
-            sender.sendMessage("Ask needs an OpenRouter key in config.yml.");
+            sender.sendMessage("Ask needs an OpenRouter key in config.yml or OPENROUTER_API_KEY.");
             return;
         }
         Commands.Speaker speaker = speaker(sender);
