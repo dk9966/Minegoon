@@ -10,26 +10,26 @@ import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
-import dev.minegoon.jobs.Step;
+import dev.minegoon.planner.Step;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import dev.minegoon.world.WorldView;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.data.BlockData;
-import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Sheep;
@@ -37,10 +37,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Trips out into the world: finding blocks or animals that drop what a job
- * needs, walking to them, and collecting the drops. What it looks for is
- * whatever is in sight; when nothing is, the prospector takes it somewhere
- * better to look from.
+ * Getting things from what is in sight: walking to blocks or animals that drop
+ * what is wanted, and collecting the drops. It does not go looking: when
+ * nothing more is in sight it stops and says so, and the model chooses where
+ * to look next.
  */
 public final class Gatherer {
 
@@ -48,16 +48,10 @@ public final class Gatherer {
     private static final int RESCAN_EVERY = 8;
     private static final double HIT_RANGE = 2.8;
     private static final int MAX_CHASES = 24;
-    private static final int FED = Retreat.REGENERATES_AT;
-    private static final int BITE_TICKS = 40;
-    public static final Set<EntityType> MEALS = EnumSet.of(
-        EntityType.COW, EntityType.PIG, EntityType.SHEEP, EntityType.CHICKEN);
-    private static final int SIDE_REACH = 8;
-    private static final List<SideOre> SIDE_ORES = List.of(
-        new SideOre(EnumSet.of(Material.IRON_ORE, Material.DEEPSLATE_IRON_ORE),
-            ItemSet.of(List.of(Material.RAW_IRON, Material.IRON_INGOT)), 9),
-        new SideOre(EnumSet.of(Material.COAL_ORE, Material.DEEPSLATE_COAL_ORE),
-            ItemSet.of(List.of(Material.COAL, Material.CHARCOAL)), 8));
+    /** Targets in a row it could not get to before it gives up on the rest in sight. */
+    private static final int MISSES = 3;
+    /** A target it could not get to rules out its neighbours too, such as the rest of a lake. */
+    private static final int UNREACHED_NEAR = 3;
 
     private final Body body;
     private final Mover mover;
@@ -65,64 +59,60 @@ public final class Gatherer {
     private final Pickup pickup;
     private final Retreat retreat;
     private final Vision vision;
-    private final Prospector prospector;
 
-    public Gatherer(Body body, Mover mover, Miner miner, Pickup pickup, Retreat retreat, Vision vision,
-                    Prospector prospector) {
+    public Gatherer(Body body, Mover mover, Miner miner, Pickup pickup, Retreat retreat, Vision vision) {
         this.body = body;
         this.mover = mover;
         this.miner = miner;
         this.pickup = pickup;
         this.retreat = retreat;
         this.vision = vision;
-        this.prospector = prospector;
     }
 
-    /** Mines until the inventory holds {@code target} of the item. */
-    public void gather(Step.Gather step, int target) {
+    /**
+     * Mines blocks in sight until the inventory holds {@code target} of the item.
+     * With {@code wearOut}, a nearly broken tool is used until it breaks.
+     */
+    public void gather(Step.Gather step, int target, boolean wearOut) {
         Set<Material> minable = body.main().call(() -> harvestable(step.blocks()));
+        String what = ItemSet.of(step.blocks()).name().replace('_', ' ');
         if (minable.isEmpty()) {
-            throw new ActionFailed("I don't have a tool that can harvest " + ItemSet.of(step.blocks()).name());
+            throw new ActionFailed("I don't have a tool that can harvest " + what);
         }
         Deque<Pos> candidates = new ArrayDeque<>();
-        Checkpoint checkpoint = digging(minable, () -> !candidates.isEmpty());
-        Prospector.Search search = prospector.search(step);
+        Checkpoint checkpoint = wearOut ? retreat
+            : retreat.guarding(neededFor(minable), () -> !candidates.isEmpty());
         Set<Pos> skipped = new HashSet<>();
+        List<Pos> unreached = new ArrayList<>();
         int minedSinceLook = 0;
+        int misses = 0;
         while (count(step.item()) < target) {
             checkpoint.check();
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();
                 candidates.addAll(vision.blocks(minable, MAX_CANDIDATES,
-                    takeable(skipped, step.ripe()).and(candidate -> search.reachable(candidate.pos()))));
+                    takeable(skipped, step.ripe()).and(candidate -> away(unreached, candidate.pos()))));
                 minedSinceLook = 0;
-                Pos side = sideOre(step.blocks(), skipped);
-                if (side != null) {
-                    skipped.add(side);
-                    if (mover.walk(Goal.reach(side), checkpoint) && miner.mine(side).confirmed()) {
-                        vision.touched(side);
-                        body.main().sleep(10);
-                        pickup.collect(side, 4, checkpoint);
-                    }
-                    continue;
+                if (candidates.isEmpty()) {
+                    throw new ActionFailed("no more " + what + " in sight");
                 }
-            }
-            if (candidates.isEmpty()) {
-                search.next(checkpoint);
-                continue;
             }
             Pos block = candidates.poll();
             skipped.add(block);
-            boolean still = body.main().call(() -> minable.contains(body.live().type(block.x(), block.y(), block.z())));
-            boolean walked = still && mover.walk(Goal.reach(block), checkpoint);
-            if (still && !walked) {
-                search.missed(block, checkpoint);
-                candidates.clear();
+            if (!body.main().call(() -> minable.contains(body.live().type(block.x(), block.y(), block.z())))) {
                 continue;
             }
-            if (walked && miner.mine(block).confirmed()) {
+            if (!mover.walk(Goal.reach(block), checkpoint)) {
+                unreached.add(block);
+                candidates.clear();
+                if (++misses >= MISSES) {
+                    throw new ActionFailed("I couldn't get to the " + what + " in sight");
+                }
+                continue;
+            }
+            misses = 0;
+            if (miner.mine(block).confirmed()) {
                 minedSinceLook++;
-                search.found();
                 vision.touched(block);
                 body.main().sleep(10);
                 pickup.collect(block, 4, checkpoint);
@@ -130,55 +120,26 @@ public final class Gatherer {
         }
     }
 
-    /**
-     * Eats until health can come back, hunting a cow, pig, sheep, or chicken
-     * whenever there is nothing left to eat. Stops when the helper is fed, not
-     * when the meat is still sitting in the inventory.
-     */
-    public void forage() {
-        Checkpoint checkpoint = retreat.ignoringHunger();
-        Prospector.Search search = prospector.search("animals to eat", MEALS.stream().map(Prospector::key).toList());
-        while (foodLevel() < FED) {
-            checkpoint.check();
-            if (body.main().call(() -> Food.any(body.player()) && Reflexes.eat(body.player(), FED))) {
-                body.main().sleep(BITE_TICKS);
-                continue;
-            }
-            List<UUID> prey = vision.creatures(MEALS, entity -> true, 1);
-            if (prey.isEmpty()) {
-                search.next(checkpoint);
-                continue;
-            }
-            Pos fell = chase(prey.getFirst(), checkpoint);
-            if (fell != null) {
-                search.found();
-                body.main().sleep(10);
-                pickup.collect(fell, 5, checkpoint);
-            }
-        }
-    }
-
-    /** The tool a gather is about to break, or null when the helper can keep digging. */
-    public Material replacementFor(Set<Material> blocks) {
-        return retreat.wornTool(neededFor(blocks));
-    }
-
-    /** Hunts animals until the inventory holds {@code target} of the item. */
+    /** Hunts animals in sight until the inventory holds {@code target} of the item. */
     public void hunt(Step.Hunt step, int target) {
-        Prospector.Search search = prospector.search(step);
+        String what = step.mobs().stream().sorted().map(Prospector::key).collect(Collectors.joining(" or "));
+        int escapes = 0;
         while (count(step.item()) < target) {
             retreat.check();
             List<UUID> prey = vision.creatures(step.mobs(), dropping(step.item()), 1);
             if (prey.isEmpty()) {
-                search.next(retreat);
-                continue;
+                throw new ActionFailed("no more " + what + " in sight");
             }
             Pos fell = chase(prey.getFirst(), retreat);
-            if (fell != null) {
-                search.found();
-                body.main().sleep(10);
-                pickup.collect(fell, 5, retreat);
+            if (fell == null) {
+                if (++escapes >= MISSES) {
+                    throw new ActionFailed("the " + what + " kept getting away");
+                }
+                continue;
             }
+            escapes = 0;
+            body.main().sleep(10);
+            pickup.collect(fell, 5, retreat);
         }
     }
 
@@ -187,11 +148,6 @@ public final class Gatherer {
         boolean wool = items.members().stream().anyMatch(Tag.WOOL::isTagged);
         return entity -> !wool || !(entity instanceof Sheep sheep)
             || !sheep.isSheared() && items.contains(Material.matchMaterial(sheep.getColor().name() + "_WOOL"));
-    }
-
-    /** How many matching blocks are in sight from here, capped at the search limit. */
-    public int visible(Set<Material> wanted, boolean ripe) {
-        return vision.blocks(wanted, MAX_CANDIDATES, takeable(Set.of(), ripe)).size();
     }
 
     private Predicate<Vision.Candidate> takeable(Set<Pos> skipped, boolean ripe) {
@@ -203,6 +159,10 @@ public final class Gatherer {
                 && body.policy().mayBreak(view, pos.x(), pos.y(), pos.z())
                 && !Digging.floodsIfOpened(view, pos.x(), pos.y(), pos.z());
         };
+    }
+
+    private static boolean away(List<Pos> unreached, Pos target) {
+        return unreached.stream().noneMatch(pos -> pos.distanceSquared(target) <= UNREACHED_NEAR * UNREACHED_NEAR);
     }
 
     private int count(ItemSet item) {
@@ -222,52 +182,12 @@ public final class Gatherer {
         return minable;
     }
 
-    private Checkpoint digging(Set<Material> minable, BooleanSupplier oreInSight) {
-        return retreat.guarding(neededFor(minable), oreInSight);
-    }
-
-    /**
-     * Ore worth a few steps aside while looking for something else: iron for a
-     * better or replacement pickaxe, sword, shield, and bucket, and coal to smelt
-     * it, each until a small stock is held. Only what is close and in sight.
-     */
-    private Pos sideOre(Set<Material> wanted, Set<Pos> skipped) {
-        Set<Material> worth = body.main().call(() -> {
-            Player player = body.player();
-            Set<Material> ores = EnumSet.noneOf(Material.class);
-            List<ItemStack> tools = Hands.tools(player);
-            for (SideOre side : SIDE_ORES) {
-                if (Hands.count(player, side.stock()) < side.keep()) {
-                    side.blocks().stream()
-                        .filter(block -> !wanted.contains(block))
-                        .filter(block -> tools.stream().anyMatch(block.createBlockData()::isPreferredTool))
-                        .forEach(ores::add);
-                }
-            }
-            return ores;
-        });
-        if (worth.isEmpty()) {
-            return null;
-        }
-        Pos feet = mover.feet();
-        return vision.blocks(worth, 4, takeable(skipped, false)).stream()
-            .filter(pos -> pos.distanceSquared(feet) <= SIDE_REACH * SIDE_REACH)
-            .findFirst().orElse(null);
-    }
-
-    private record SideOre(Set<Material> blocks, ItemSet stock, int keep) {
-    }
-
     private static Predicate<ItemStack> neededFor(Set<Material> blocks) {
         List<BlockData> picky = blocks.stream()
             .map(Material::createBlockData)
             .filter(BlockData::requiresCorrectToolForDrops)
             .toList();
         return stack -> !picky.isEmpty() && picky.stream().anyMatch(data -> data.isPreferredTool(stack));
-    }
-
-    private int foodLevel() {
-        return body.main().call(() -> body.player().getFoodLevel());
     }
 
     private static boolean mature(WorldView view, Pos pos) {

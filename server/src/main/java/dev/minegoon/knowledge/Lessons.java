@@ -10,33 +10,35 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * What the helper learned on top of knowledge.yml, one lesson per thing. A
- * lesson starts on trial. It is kept once a search that used it finds the thing,
- * and thrown away if it misses twice without ever working. A kept lesson is not
- * replaced, so the file stays small and only holds advice that worked.
+ * What the model learned on top of knowledge.yml, one lesson per thing, kept
+ * across restarts. A newer lesson about a thing replaces the older one, and
+ * once the file is full the oldest lesson makes room.
  */
 public final class Lessons {
 
     static final int CAP = 64;
-    static final int MISSES_TO_DROP = 2;
 
-    /** Moves to try first, and where, for one thing. */
-    public record Lesson(List<Way> ways, List<String> biomes, List<String> visit, String note, int wins, int misses) {
-        public boolean kept() {
-            return wins > 0;
+    /** Moves to try first, and where, for one thing, with a note in the model's words. */
+    public record Lesson(List<Way> ways, List<String> biomes, List<String> visit, String note) {
+        public Lesson {
+            ways = ways == null ? List.of() : List.copyOf(ways);
+            biomes = biomes == null ? List.of() : List.copyOf(biomes);
+            visit = visit == null ? List.of() : List.copyOf(visit);
+            note = note == null ? "" : note;
         }
 
-        /** Only the moves a model may suggest, whatever the saved file holds. */
+        boolean empty() {
+            return ways.isEmpty() && biomes.isEmpty() && visit.isEmpty() && note.isBlank();
+        }
+
         Find asFind() {
-            return new Find(ways.stream().filter(Way::advisable).toList(), Integer.MIN_VALUE, Integer.MAX_VALUE, null,
-                biomes, visit, null);
+            return new Find(ways, Integer.MIN_VALUE, Integer.MAX_VALUE, null, biomes, visit, null);
         }
     }
 
@@ -52,7 +54,8 @@ public final class Lessons {
                 Map<String, Lesson> saved = GSON.fromJson(Files.readString(file),
                     new TypeToken<Map<String, Lesson>>() { }.getType());
                 if (saved != null) {
-                    lessons.putAll(saved);
+                    saved.forEach((name, lesson) -> lessons.put(name,
+                        new Lesson(lesson.ways(), lesson.biomes(), lesson.visit(), lesson.note())));
                 }
             } catch (IOException | RuntimeException e) {
                 throw new IllegalStateException("Could not read " + file + ": " + e.getMessage(), e);
@@ -64,66 +67,28 @@ public final class Lessons {
         return Optional.ofNullable(lessons.get(name));
     }
 
-    /** The lesson's moves go first, then what the knowledge file says. */
+    /** The lesson's moves and places go first, then what the knowledge file says. */
     public synchronized Find apply(String name, Find base) {
         Lesson lesson = lessons.get(name);
         return lesson == null ? base : lesson.asFind().then(base);
     }
 
-    /** True when advice for this thing could still change something. */
-    public synchronized boolean open(String name) {
-        Lesson lesson = lessons.get(name);
-        return lesson == null || !lesson.kept();
-    }
-
-    /** Saves new advice on trial. A lesson that already worked is kept instead. */
+    /** Saves a lesson in place of any older one about the same thing. False when it says nothing. */
     public synchronized boolean learn(String name, Lesson lesson) {
-        if (!open(name) || lesson.ways().isEmpty()) {
+        if (lesson.empty()) {
             return false;
         }
         lessons.remove(name);
         if (lessons.size() >= CAP) {
-            dropOne();
+            lessons.remove(lessons.keySet().iterator().next());
         }
-        lessons.put(name, new Lesson(lesson.ways(), lesson.biomes(), lesson.visit(), lesson.note(), 0, 0));
+        lessons.put(name, lesson);
         save();
         return true;
     }
 
-    public synchronized void worked(String name) {
-        Lesson lesson = lessons.get(name);
-        if (lesson != null) {
-            lessons.put(name, new Lesson(lesson.ways(), lesson.biomes(), lesson.visit(), lesson.note(),
-                lesson.wins() + 1, lesson.misses()));
-            save();
-        }
-    }
-
-    public synchronized void missed(String name) {
-        Lesson lesson = lessons.get(name);
-        if (lesson == null) {
-            return;
-        }
-        if (!lesson.kept() && lesson.misses() + 1 >= MISSES_TO_DROP) {
-            lessons.remove(name);
-        } else {
-            lessons.put(name, new Lesson(lesson.ways(), lesson.biomes(), lesson.visit(), lesson.note(),
-                lesson.wins(), lesson.misses() + 1));
-        }
-        save();
-    }
-
     public synchronized int size() {
         return lessons.size();
-    }
-
-    /** Makes room: a lesson still on trial goes first, otherwise the one that worked least. */
-    private void dropOne() {
-        lessons.entrySet().stream()
-            .min(Comparator.comparing((Map.Entry<String, Lesson> entry) -> entry.getValue().kept())
-                .thenComparingInt(entry -> entry.getValue().wins()))
-            .map(Map.Entry::getKey)
-            .ifPresent(lessons::remove);
     }
 
     private void save() {

@@ -138,8 +138,4 @@ public final class Hands {
         }
         return tools;
     }
-
-    public static boolean full(Player player) {
-        return player.getInventory().firstEmpty() == -1;
-    }
 }

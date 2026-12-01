@@ -4,15 +4,11 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 
-/** A chat model that answers in a schema or picks one tool. OpenRouter in the game, a script in tests. */
+/** A chat model that picks one tool. OpenRouter in the game, a script in tests. */
 public interface ModelClient {
 
     /** One tool the model picked, with its arguments as parsed JSON, and what the call cost. */
     record ToolCall(String name, JsonObject arguments, Usage usage) {
-    }
-
-    /** A schema answer, and what the call cost. */
-    record Answer(JsonObject body, Usage usage) {
     }
 
     /** The model that answered, the tokens it read and wrote, and the cost in credits. */
@@ -20,8 +16,6 @@ public interface ModelClient {
     }
 
     boolean enabled();
-
-    Answer ask(String model, String system, String user, String schemaName, String schema) throws IOException;
 
     /** Exactly one call to one of {@code tools}, given as OpenRouter function definitions. */
     ToolCall pick(String model, String system, String briefing, JsonArray tools) throws IOException;

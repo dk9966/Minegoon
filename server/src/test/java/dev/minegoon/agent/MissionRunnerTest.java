@@ -12,13 +12,13 @@ import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.jobs.Mission.Line;
 import dev.minegoon.jobs.MissionBoard;
-import dev.minegoon.jobs.Task;
 import dev.minegoon.models.ModelFires;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
@@ -42,9 +42,9 @@ class MissionRunnerTest {
     private final List<Mission> ended = new ArrayList<>();
     private final List<String> said = new ArrayList<>();
     private final AtomicLong clock = new AtomicLong(System.currentTimeMillis());
-    private final List<Long> carried = new ArrayList<>();
     private final List<String> fires = new ArrayList<>();
     private BiPredicate<Check, Mission> met = (check, mission) -> true;
+    private Runnable guard = Thread::onSpinWait;
 
     @BeforeEach
     void open() throws SQLException {
@@ -71,7 +71,7 @@ class MissionRunnerTest {
         assertEquals(List.of("planner", "cheap", "cheap", "planner", "cheap"), model.models);
         assertEquals(List.of("big planner", "small desk", "small desk", "big planner", "small desk"), fires);
         Mission mission = missions.mission(id).orElseThrow();
-        assertEquals(Task.Status.DONE, mission.status());
+        assertEquals(Mission.Status.DONE, mission.status());
         assertEquals(5, mission.modelCalls());
         assertEquals(2, mission.strongCalls());
         assertEquals(5 * ScriptedModel.COST, mission.cost(), 1e-9);
@@ -119,7 +119,7 @@ class MissionRunnerTest {
         Mission mission = missions.mission(id).orElseThrow();
         assertTrue(mission.log().getFirst().receipt().observed().startsWith("Write the plan first"));
         assertEquals(List.of("planner", "planner", "cheap"), model.models);
-        assertEquals(Task.Status.DONE, mission.status());
+        assertEquals(Mission.Status.DONE, mission.status());
     }
 
     @Test
@@ -138,7 +138,7 @@ class MissionRunnerTest {
         assertFalse(reopened.confirmed());
         assertTrue(reopened.observed().startsWith("Not done yet: within 4 blocks of Steve."), reopened.observed());
         assertEquals(List.of("planner", "cheap", "planner"), model.models);
-        assertEquals(Task.Status.DONE, mission.status());
+        assertEquals(Mission.Status.DONE, mission.status());
         assertEquals("Here now.", mission.reason());
     }
 
@@ -167,35 +167,27 @@ class MissionRunnerTest {
     }
 
     @Test
-    void failingTwiceTheSameWayBlocksIt() {
-        ScriptedModel model = new ScriptedModel().then("write_plan", PLAN).then("break", "{}").then("break", "{}");
+    void failingThreeTimesInARowTheSameWayBlocksIt() {
+        ScriptedModel model = new ScriptedModel().then("write_plan", PLAN)
+            .then("break", "{}").then("break", "{}").then("break", "{}");
         long id = run(model, AGENT);
-        assertBlocked(id, "break failed twice the same way: The pick broke.");
+        assertBlocked(id, "break failed 3 times in a row the same way: The pick broke.");
+    }
+
+    @Test
+    void theHelperStandsGuardWhileTheModelThinks() {
+        CountDownLatch guarded = new CountDownLatch(3);
+        guard = guarded::countDown;
+        ScriptedModel model = new ScriptedModel().slowUntil(guarded).then("give_up", "{\"reason\": \"Bedrock can't be mined.\"}");
+        long id = run(model, AGENT);
+        assertEquals(Mission.Status.BLOCKED, missions.mission(id).orElseThrow().status());
+        assertEquals("Bedrock can't be mined.", missions.mission(id).orElseThrow().reason());
     }
 
     @Test
     void anUnreachableModelBlocksIt() {
         long id = run(new ScriptedModel(), AGENT);
         assertBlocked(id, "the model could not be reached: the script ran out");
-    }
-
-    @Test
-    void aMissionCarriesOnFromItsSavedLog() {
-        long id = mission();
-        missions.setPlan(id, new Mission.Plan(List.of("get logs"), List.of()));
-        missions.append(id, Line.call("write_plan", JsonParser.parseString(PLAN).getAsJsonObject()));
-        missions.close(id, Receipt.confirmed("write_plan", "Plan saved."));
-        missions.append(id, Line.call("fetch", JsonParser.parseString("{\"item\": \"oak_log\"}").getAsJsonObject()));
-        missions.fetching(id, 7);
-
-        ScriptedModel model = new ScriptedModel().then("finish", "{\"summary\": \"Got them.\"}");
-        runner(model, AGENT).run(id);
-
-        assertEquals(List.of(7L), carried);
-        assertEquals(List.of("cheap"), model.models);
-        Mission mission = missions.mission(id).orElseThrow();
-        assertTrue(mission.log().get(1).receipt().confirmed());
-        assertEquals(Task.Status.DONE, mission.status());
     }
 
     @Test
@@ -217,7 +209,7 @@ class MissionRunnerTest {
     @Test
     void aMissionThatIsNotActiveIsLeftAlone() {
         long id = mission();
-        missions.setStatus(id, Task.Status.PAUSED, "called over by a player");
+        missions.setStatus(id, Mission.Status.PAUSED, "called over by a player");
         ScriptedModel model = new ScriptedModel();
         runner(model, AGENT).run(id);
         assertTrue(model.models.isEmpty());
@@ -236,9 +228,23 @@ class MissionRunnerTest {
         assertTrue(last.endsWith("Now at 0 64 0.\nTurn 3 of 40."), last);
     }
 
+    @Test
+    void theBriefingLeavesOutOldLines() {
+        long id = mission();
+        missions.setPlan(id, new Mission.Plan(List.of("get logs"), List.of()));
+        for (int i = 1; i <= 50; i++) {
+            missions.append(id, Line.note("note " + i));
+        }
+        ScriptedModel model = new ScriptedModel().then("finish", "{\"summary\": \"Done.\"}");
+        runner(model, AGENT).run(id);
+        String briefing = model.briefings.getFirst();
+        assertTrue(briefing.contains("So far (10 earlier lines left out):\nnote: note 11\n"), briefing);
+        assertFalse(briefing.contains("note: note 10\n"), briefing);
+    }
+
     private void assertBlocked(long id, String reason) {
         Mission mission = missions.mission(id).orElseThrow();
-        assertEquals(Task.Status.BLOCKED, mission.status());
+        assertEquals(Mission.Status.BLOCKED, mission.status());
         assertTrue(mission.reason().startsWith(reason), mission.reason());
         assertTrue(said.getLast().startsWith("I'm stopping \"get 4 logs\""), said.getLast());
     }
@@ -260,15 +266,11 @@ class MissionRunnerTest {
             Tool.of("wait", "takes a long time", (args, mission) -> {
                 clock.addAndGet(91 * 60_000L);
                 return Receipt.confirmed("wait", "Waited.");
-            }),
-            Tool.of("fetch", "carries on with a task", (args, mission) -> {
-                carried.add(mission.pending().orElseThrow().task());
-                return Receipt.confirmed("fetch", "Holding 4 oak_log.");
             }));
         ModelFires recorded = new ModelFires(
             fire -> fires.add((fire.big() ? "big " : "small ") + fire.role()), null);
         return new MissionRunner(model, agent, missions, tools, () -> "at 0 64 0", (check, m) -> met.test(check, m),
-            said::add, clock::get, "Builder", recorded);
+            said::add, clock::get, guard, "Builder", recorded);
     }
 
     /** Only the name is read: the runner never touches the world. */

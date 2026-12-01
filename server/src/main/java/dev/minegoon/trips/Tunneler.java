@@ -58,12 +58,6 @@ public final class Tunneler {
         return true;
     }
 
-    /** A tunnel along a compass direction. False when it cannot even start. */
-    public boolean toward(int dirX, int dirZ, int length, Checkpoint checkpoint) {
-        face(dirX, dirZ);
-        return ahead(length, checkpoint);
-    }
-
     /** Heads along a compass direction; a diagonal goes along its east-west part. */
     public void face(int dirX, int dirZ) {
         int x = Integer.signum(dirX);

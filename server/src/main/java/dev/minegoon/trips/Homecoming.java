@@ -8,7 +8,6 @@ import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
-import dev.minegoon.jobs.Step;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import java.util.UUID;
@@ -19,7 +18,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 
-/** Coming back: to a player, or to where a task was given, and handing items over. */
+/** Coming back: to a player, or to where a request was made, and handing items over. */
 public final class Homecoming {
 
     private static final double ARRIVED = 3;
@@ -72,9 +71,7 @@ public final class Homecoming {
      * Whatever killed it is often still there: once a group there is too much
      * to fight, the things are left rather than dying for them again.
      */
-    public void recover(Step.Recover spot, Checkpoint checkpoint) {
-        Pos where = new Pos(spot.x(), spot.y(), spot.z());
-        boolean sameWorld = body.main().call(() -> body.world().getName().equals(spot.world()));
+    public void recover(Pos where, Checkpoint checkpoint) {
         int escapes = fighter.escapes();
         Checkpoint wary = () -> {
             checkpoint.check();
@@ -82,7 +79,7 @@ public final class Homecoming {
                 throw new ActionFailed("there are too many monsters where I died");
             }
         };
-        if (!sameWorld || !mover.walk(Goal.near(where, 2), wary)) {
+        if (!mover.walk(Goal.near(where, 2), wary)) {
             throw new ActionFailed("I can't get back to where I died");
         }
         pickup.collect(where, 8, wary);

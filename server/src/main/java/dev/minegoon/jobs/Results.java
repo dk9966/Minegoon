@@ -13,7 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** One JSON line per finished task or mission and per front desk turn, for practice runs to score. */
+/** One JSON line per finished mission, front desk turn, and tool run by hand, for practice runs to score. */
 public final class Results {
 
     private final Path file;
@@ -77,17 +77,13 @@ public final class Results {
         append(line);
     }
 
-    void record(Task task) {
+    /** One tool run by hand from the console: what it was asked and what the game showed. */
+    public record ToolRun(String tool, String args, boolean ok, String observed) {
+    }
+
+    public void tool(ToolRun run) {
         Map<String, Object> line = new LinkedHashMap<>();
-        line.put("task", task.id());
-        line.put("mission_id", task.missionId());
-        line.put("goal", task.describe());
-        line.put("status", task.status().name().toLowerCase(Locale.ROOT));
-        line.put("reason", task.reason());
-        line.put("seconds", (System.currentTimeMillis() - task.createdAt()) / 1000);
-        line.put("deaths", task.deaths());
-        line.put("model_calls", task.modelCalls());
-        line.put("guard_catches", guardCatches.getAndSet(0));
+        line.put("tool", run);
         append(line);
     }
 
@@ -103,6 +99,8 @@ public final class Results {
         line.put("model_calls", mission.modelCalls());
         line.put("strong_calls", mission.strongCalls());
         line.put("cost", mission.cost());
+        line.put("deaths", mission.deaths());
+        line.put("guard_catches", guardCatches.getAndSet(0));
         line.put("calls", mission.log().stream().filter(Mission.Line::isCall).map(call -> Map.of(
             "tool", call.tool(), "args", call.args().toString(),
             "ok", call.receipt() != null && call.receipt().confirmed())).toList());

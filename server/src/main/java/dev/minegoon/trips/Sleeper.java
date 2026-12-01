@@ -99,10 +99,6 @@ public final class Sleeper {
         }
     }
 
-    public boolean nightOnSurface() {
-        return body.main().call(() -> nightNow(body.player()) && body.player().getEyeLocation().getBlock().getLightFromSky() > 0);
-    }
-
     public boolean night() {
         return body.main().call(() -> nightNow(body.player()));
     }

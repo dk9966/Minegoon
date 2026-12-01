@@ -3,12 +3,12 @@ package dev.minegoon.trips;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Mover;
-import dev.minegoon.jobs.Step;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Knowledge.Find;
-import dev.minegoon.knowledge.Knowledge.SearchOrders;
+import dev.minegoon.knowledge.Knowledge.Supply;
 import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.knowledge.Lessons;
+import dev.minegoon.planner.Step;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Structures;
@@ -30,11 +30,12 @@ import org.bukkit.Tag;
 import org.bukkit.entity.EntityType;
 
 /**
- * Takes the helper somewhere worth looking from, one move at a time, using the
- * moves the knowledge lists for the thing it wants. After the last move it
- * walks toward ground it has not seen and starts the list again, so a search
- * never runs out. The ground it has already looked at, and the places it has
- * gone to look from, are remembered for the whole session.
+ * Takes the helper somewhere worth looking from, one move per call: the move
+ * the model chose. What the knowledge and the lessons say about the thing
+ * shapes each move: a cave walk does not go below where the thing stops
+ * showing up, a roam goes to its biomes. The ground already looked at, the
+ * places gone to look from, and the ways down seen are remembered for the
+ * whole session, so a move does not walk back to where one went before.
  */
 public final class Prospector {
 
@@ -43,8 +44,6 @@ public final class Prospector {
     private static final int BEEN_THERE = 8;
     /** Ending a walk this close to a place to look from is as good as getting there. */
     private static final int CLOSE_ENOUGH = 8;
-    private static final int UNREACHED_NEAR = 3;
-    private static final int MISSES_HERE = 3;
     private static final int PEAK_ABOVE = 10;
     /** How far above the best height a cave is still worth walking through. */
     private static final int CAVERN_ABOVE = 16;
@@ -53,22 +52,19 @@ public final class Prospector {
     private static final int BURIED = 8;
     private static final int STAIRS = 16;
     private static final int TUNNEL = 16;
-    private static final int TUNNELS_PER_PASS = 4;
     private static final int TARGETS = 8;
     /** How far below the feet the bottom of a ravine or pit must be to count as a way down. */
     private static final int SHAFT_DEPTH = 10;
     /** How far sideways a way down seen before is worth walking back to. */
     private static final int OPENING_WITHIN = 160;
-    private static final int DRY_PASSES = 2;
     /**
      * A search for something that is best below this height is a search for
      * a way under the ground: a big cave, a deep ravine, a cliff. Near spawn
-     * the cave mouths can all be shallow, so it walks further each time, heads
-     * for mountains, and keeps going longer before it gives up.
+     * the cave mouths can all be shallow, so new ground for it is further
+     * away and toward mountains.
      */
     private static final int DEEP_BEST = 32;
     private static final int DEEP_FRONTIER = 96;
-    private static final int DEEP_DRY_PASSES = 8;
     /** Ground this far above the feet is a mountain, where ravines and cave mouths cut deepest. */
     private static final int MOUNTAIN_ABOVE = 20;
     /**
@@ -110,7 +106,8 @@ public final class Prospector {
     /** Ways down seen by any search, so a search for something else can go back to one out of sight. */
     private final List<Pos> knownOpenings = new ArrayList<>();
     private int heading = -1;
-    private SearchOrders orders = SearchOrders.NONE;
+    /** The last move ended in a tunnel at the best height, so the next dig branches off it. */
+    private boolean tunnelled;
 
     public Prospector(Knowledge knowledge, Lessons lessons, Mover mover, Vision vision, Structures structures,
                       Tunneler tunneler, String who, Logger log) {
@@ -125,43 +122,48 @@ public final class Prospector {
     }
 
     /**
-     * A search came up empty {@link #DRY_PASSES} times over. Not the end: the
-     * foreman can try another way to get the item, or ask for advice, and look again.
+     * One move toward a better place to look for {@code names}, the game's
+     * names for one thing, such as iron_ore and deepslate_iron_ore. Biomes,
+     * when given, replace the known ones. Returns where the move ended, and
+     * throws when it has nowhere to go from here.
      */
-    public static final class Dry extends ActionFailed {
-        public Dry(String message) {
-            super(message);
+    public Pos explore(Way way, List<String> names, List<String> biomes, Checkpoint checkpoint) {
+        String what = knowledge.canonical(names.getFirst());
+        Find known = find(names);
+        Search search = new Search(what, biomes.isEmpty() ? known
+            : new Find(known.ways(), known.low(), known.high(), known.best(), biomes, known.visit(), known.trip()));
+        remember();
+        boolean moved = switch (way) {
+            case CLIFF -> search.walkToFirst(vision.cliffs(TARGETS).stream().map(Vision.Cliff::foot)
+                .filter(search.inland()).toList(), checkpoint);
+            case PEAK -> search.peak(checkpoint);
+            case CAVE -> search.cave(checkpoint);
+            case CAVERN -> search.cavern(checkpoint);
+            case DIG -> search.dig(checkpoint);
+            case ROAM -> search.roam(checkpoint);
+            case VISIT -> search.visit(checkpoint);
+            case NEW_GROUND -> search.newGround(checkpoint);
+        };
+        if (!moved) {
+            throw new ActionFailed(search.nowhere(way));
         }
-    }
-
-    /** The search for what a step is after, named the way a player would say it: iron ore, cow. */
-    public Search search(Step step) {
-        List<String> names = subjects(step);
-        List<String> spoken = names.stream().map(knowledge::canonical).distinct()
-            .map(name -> name.replace('_', ' ')).toList();
-        return search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), names);
-    }
-
-    public Search search(String what, List<String> names) {
-        String subject = names.isEmpty() ? what : knowledge.canonical(names.getFirst());
-        return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))));
-    }
-
-    /** What the player asked for about how to search, until the task ends. */
-    public void orders(SearchOrders orders) {
-        this.orders = orders;
+        tunnelled = way == Way.DIG && mover.feet().y() <= search.best();
+        remember();
+        log.info(who + " exploring for " + what + ": " + way.key() + " to " + mover.feet());
+        return mover.feet();
     }
 
     /**
-     * Where a step's search looks and how, from the knowledge and the lessons
-     * learned, in words a plan can use. Null for steps that do not search.
+     * Where a step's thing is found and how it is looked for, from the
+     * knowledge and the lessons, and what to carry for that trip, in words a
+     * plan can use. Null for steps made from what is held.
      */
     public String where(Step step) {
         List<String> names = subjects(step);
         if (names.isEmpty()) {
             return null;
         }
-        Find find = orders.over(lessons.apply(knowledge.canonical(names.getFirst()), knowledge.find(names)));
+        Find find = find(names);
         List<String> parts = new ArrayList<>();
         if (find.best() != null) {
             parts.add("most at y=" + find.best()
@@ -174,57 +176,42 @@ public final class Prospector {
         if (!find.visit().isEmpty()) {
             parts.add("at " + String.join(", ", find.visit()));
         }
-        List<String> ways = find.ways().stream().map(Prospector::means).toList();
-        if (!ways.isEmpty()) {
-            parts.add("looked for " + String.join(", then ", ways));
+        if (!find.ways().isEmpty()) {
+            parts.add("explore by " + String.join(", then ", find.ways().stream().map(Way::key).toList()));
         }
-        if (find.best() != null && find.best() < DEEP_BEST) {
-            parts.add("from the surface it heads for mountains, away from water, up to " + DEEP_FRONTIER
-                + " blocks a walk");
-        }
-        if (find.trip() != null) {
-            parts.add("packs for a " + find.trip() + " trip first");
+        lessons.get(knowledge.canonical(names.getFirst())).map(Lessons.Lesson::note).filter(note -> !note.isBlank())
+            .ifPresent(note -> parts.add("learned: " + note));
+        List<Supply> supplies = knowledge.trip(find.trip());
+        if (!supplies.isEmpty()) {
+            parts.add("carry for the trip: " + String.join(", ", supplies.stream()
+                .map(supply -> supply.needed(amount(step)) + " " + String.join(" or ", supply.items())
+                    + (supply.optional() ? " if cheap" : "") + (supply.upTop() ? " (only found up top)" : ""))
+                .toList()));
         }
         return parts.isEmpty() ? null : String.join("; ", parts);
     }
 
-    private static String means(Way way) {
-        return switch (way) {
-            case CAVE -> "down cave mouths and ravine floors in sight";
-            case CAVERN -> "through big caves underground";
-            case CLIFF -> "on bare rock faces";
-            case PEAK -> "from high ground";
-            case ROAM -> "by walking the biomes listed";
-            case VISIT -> "at the structures listed";
-            case DIG -> "by digging stairs and tunnels";
+    private Find find(List<String> names) {
+        return lessons.apply(knowledge.canonical(names.getFirst()), knowledge.find(names));
+    }
+
+    private static int amount(Step step) {
+        return switch (step) {
+            case Step.Gather gather -> gather.count();
+            case Step.Hunt hunt -> hunt.count();
+            default -> 1;
         };
     }
 
-    /** The knowledge entry that speaks for a step, or null for steps that do not search. */
-    public String subject(Step step) {
-        List<String> names = subjects(step);
-        return names.isEmpty() ? null : knowledge.canonical(names.getFirst());
-    }
-
-    /** The search for what a step is after goes down through caves, where night makes no difference. */
-    public boolean underground(Step step) {
-        List<String> names = subjects(step);
-        if (names.isEmpty() || !(step instanceof Step.Gather)) {
-            return false;
-        }
-        List<Way> ways = orders.over(lessons.apply(knowledge.canonical(names.getFirst()), knowledge.find(names))).ways();
-        return ways.contains(Way.CAVE) || ways.contains(Way.CAVERN);
-    }
-
-    /** What a step looks for, in the game's names. */
+    /** What a step looks for, in the game's names. Empty for steps made from what is held. */
     public static List<String> subjects(Step step) {
         return switch (step) {
             case Step.Gather gather -> gather.blocks().stream().sorted().map(block -> block.getKey().value()).toList();
             case Step.Hunt hunt -> hunt.mobs().stream().sorted().map(Prospector::key).toList();
             case Step.Fill fill -> List.of(fill.fluid().getKey().value());
             case Step.Grow grow -> List.of(SOIL);
-            case Step.Meal meal -> Gatherer.MEALS.stream().map(Prospector::key).toList();
-            default -> List.of();
+            case Step.Craft craft -> List.of();
+            case Step.Smelt smelt -> List.of();
         };
     }
 
@@ -233,20 +220,13 @@ public final class Prospector {
     }
 
     /**
-     * One search: where it is in the list of moves. Where it has already gone to
-     * look from is shared with every earlier search for the same thing, so a
-     * search started over does not walk back to the same places.
+     * One move's view of the thing: what is known about it, and where earlier
+     * moves for the same thing went to look from, shared with them all.
      */
-    public final class Search {
+    private final class Search {
         private final String what;
         private final Find find;
         private final List<Pos> been;
-        private final List<Pos> unreached = new ArrayList<>();
-        private int missesHere;
-        private int rung;
-        private int movesOnRung;
-        private int dryPasses;
-        private int places;
 
         private Search(String what, Find find) {
             this.what = what;
@@ -254,70 +234,24 @@ public final class Prospector {
             this.been = visits.computeIfAbsent(what, key -> new ArrayList<>());
         }
 
-        /** Places looked from so far. */
-        public int places() {
-            return places;
+        int best() {
+            return find.best() != null ? find.best() : mover.feet().y();
         }
 
-        /** Something turned up, so the search is not dry. */
-        public void found() {
-            dryPasses = 0;
-            missesHere = 0;
-        }
-
-        /**
-         * A target in sight the helper could not get to. Its neighbours are
-         * likely out of reach too, such as the rest of a lake, so they are
-         * passed over as well. After a few misses in a row, it looks from
-         * somewhere else.
-         */
-        public void missed(Pos target, Checkpoint checkpoint) {
-            unreached.add(target);
-            if (++missesHere >= MISSES_HERE) {
-                missesHere = 0;
-                next(checkpoint);
-            }
-        }
-
-        /** Not next to a target the helper already failed to get to. */
-        public boolean reachable(Pos target) {
-            return unreached.stream().noneMatch(pos -> pos.distanceSquared(target) <= UNREACHED_NEAR * UNREACHED_NEAR);
-        }
-
-        /**
-         * Moves to the next place worth looking from. Throws {@link Dry} once every
-         * move came up empty {@link #DRY_PASSES} times in a row.
-         */
-        public void next(Checkpoint checkpoint) {
-            if (dryPasses >= (deep() ? DEEP_DRY_PASSES : DRY_PASSES)) {
-                dryPasses = 0;
-                throw new Dry("I found no " + what + " after looking from " + places + " places");
-            }
-            remember();
-            while (rung < find.ways().size()) {
-                Way way = find.ways().get(rung);
-                if (movesOnRung < limit(way) && move(way, checkpoint)) {
-                    movesOnRung++;
-                    places++;
-                    log.info(who + " looking for " + what + ": " + way.key() + " to " + mover.feet());
-                    return;
-                }
-                rung++;
-                movesOnRung = 0;
-            }
-            if (descend(checkpoint)) {
-                places++;
-                log.info(who + " looking for " + what + ": stairs to " + mover.feet());
-                rung = 0;
-                movesOnRung = 0;
-                return;
-            }
-            frontier(checkpoint, deep(), waterside());
-            log.info(who + " looking for " + what + ": new ground at " + mover.feet());
-            places++;
-            dryPasses++;
-            rung = 0;
-            movesOnRung = 0;
+        String nowhere(Way way) {
+            String thing = what.replace('_', ' ');
+            return switch (way) {
+                case CLIFF -> "no bare rock face in sight that I haven't looked from";
+                case PEAK -> "no high ground in sight worth climbing for " + thing;
+                case CAVE -> "no way down in sight toward where " + thing + " is";
+                case CAVERN -> "I'm not in a cave that reaches toward where " + thing + " is";
+                case DIG -> tunneler.armed() ? "every way to dig from here is blocked" : "I have no pickaxe to dig with";
+                case ROAM -> find.biomes().isEmpty() ? "no biomes are known for " + thing + "; name some"
+                    : "no " + String.join(" or ", find.biomes()) + " in sight that I haven't looked at";
+                case VISIT -> find.visit().isEmpty() ? "no structures are known to have " + thing
+                    : "no " + String.join(" or ", find.visit()) + " in sight or remembered nearby";
+                case NEW_GROUND -> "I can't find a way out of here to new ground";
+            };
         }
 
         private boolean deep() {
@@ -332,7 +266,7 @@ public final class Prospector {
          * Spots worth walking to look from: off the shore, where a look shows
          * land, unless the search is for something found by the water.
          */
-        private Predicate<Pos> inland() {
+        Predicate<Pos> inland() {
             if (waterside()) {
                 return at -> true;
             }
@@ -340,30 +274,12 @@ public final class Prospector {
             return at -> !shore(view, at);
         }
 
-        private int limit(Way way) {
-            return switch (way) {
-                case CLIFF, PEAK, ROAM, VISIT -> 3;
-                case CAVE, CAVERN -> 6;
-                case DIG -> TUNNELS_PER_PASS;
-            };
-        }
-
-        private boolean move(Way way, Checkpoint checkpoint) {
-            return switch (way) {
-                case CLIFF -> walkToFirst(vision.cliffs(TARGETS).stream().map(Vision.Cliff::foot).filter(inland())
-                    .toList(), checkpoint);
-                case PEAK -> peak(checkpoint);
-                case CAVE -> cave(checkpoint);
-                case CAVERN -> cavern(checkpoint);
-                case DIG -> dig(checkpoint);
-                case ROAM -> roam(checkpoint);
-                case VISIT -> visit(checkpoint);
-            };
-        }
-
         /** To a listed structure in sight, or else one seen before. */
-        private boolean visit(Checkpoint checkpoint) {
+        boolean visit(Checkpoint checkpoint) {
             Set<String> wanted = Set.copyOf(find.visit());
+            if (wanted.isEmpty()) {
+                return false;
+            }
             List<Structures.Sighting> sightings = structures.inSight(wanted);
             if (sightings.isEmpty()) {
                 sightings = structures.remembered(wanted, mover.feet(), REMEMBERED_WITHIN);
@@ -371,41 +287,15 @@ public final class Prospector {
             return walkToFirst(sightings.stream().map(Structures.Sighting::at).toList(), checkpoint);
         }
 
-        /** A player asked for digging. Otherwise every way down is a walk through open ground. */
-        private boolean digging() {
-            return find.ways().contains(Way.DIG) && tunneler.armed();
-        }
-
-        /**
-         * Still well above the best height after the listed moves, and a player
-         * asked for digging. Another staircase, not a side tunnel.
-         */
-        private boolean descend(Checkpoint checkpoint) {
-            if (find.best() == null || !digging()) {
-                return false;
-            }
-            Pos feet = mover.feet();
-            if (feet.y() <= find.best() + BURIED) {
-                return false;
-            }
-            return tunneler.down(Math.max(find.best(), feet.y() - STAIRS), STAIRS, checkpoint);
-        }
-
         /**
          * Down the open way in sight that gains the most depth for the walk to
          * it: a cave floor, or the bottom of a ravine or pit, but not below
          * where the thing stops showing up, and not on a shore, where the lowest
-         * dry ground is only a river bank or a beach. Big caves reach the surface
-         * through ravines and wide mouths, so those come first. Nothing is dug
-         * unless a player asked for digging; with no way down in sight the
-         * search moves on to new ground.
+         * dry ground is only a river bank or a beach. A way down seen before,
+         * now out of sight, comes next. Nothing is dug.
          */
-        private boolean cave(Checkpoint checkpoint) {
+        boolean cave(Checkpoint checkpoint) {
             Pos feet = mover.feet();
-            if (find.best() != null && feet.y() < find.best() - CAVERN_ABOVE && digging()
-                    && tunneler.up(Math.min(find.best(), feet.y() + STAIRS), STAIRS, checkpoint)) {
-                return true;
-            }
             if (find.best() != null && feet.y() <= find.best() + 2) {
                 return false;
             }
@@ -425,18 +315,11 @@ public final class Prospector {
                 .filter(pos -> Math.hypot(pos.x() - feet.x(), pos.z() - feet.z()) <= OPENING_WITHIN)
                 .sorted(down)
                 .toList();
-            if (walkToFirst(remembered, checkpoint)) {
-                return true;
-            }
-            if (find.best() != null && feet.y() > find.best() + 8 && digging()
-                && tunneler.down(Math.max(find.best(), feet.y() - STAIRS), STAIRS, checkpoint)) {
-                return true;
-            }
-            return walkToFirst(openings, checkpoint);
+            return walkToFirst(remembered, checkpoint) || walkToFirst(openings, checkpoint);
         }
 
         /** High ground, while still on the surface. Climbing back out of a hole does not find more ore. */
-        private boolean peak(Checkpoint checkpoint) {
+        boolean peak(Checkpoint checkpoint) {
             Pos feet = mover.feet();
             if (surface(feet) - feet.y() > BURIED) {
                 return false;
@@ -454,7 +337,7 @@ public final class Prospector {
          * far, and its far end shows the most new wall. It does not climb above
          * where it stands unless that is still close to the best height.
          */
-        private boolean cavern(Checkpoint checkpoint) {
+        boolean cavern(Checkpoint checkpoint) {
             Pos feet = mover.feet();
             if (find.best() == null || surface(feet) - feet.y() <= BURIED) {
                 return false;
@@ -464,16 +347,15 @@ public final class Prospector {
             return walkToFirst(vision.floors(find.low(), high, at -> nearest(lookouts, at), TARGETS), checkpoint);
         }
 
-        /** Stairs down to the best height, then tunnels there. Not by hand. */
-        private boolean dig(Checkpoint checkpoint) {
-            if (!digging()) {
+        /** Stairs down to the best height, then a tunnel there, branching off the last one. */
+        boolean dig(Checkpoint checkpoint) {
+            if (!tunneler.armed()) {
                 return false;
             }
-            int best = find.best() != null ? find.best() : mover.feet().y();
-            if (mover.feet().y() > best) {
-                return tunneler.down(best, STAIRS, checkpoint);
+            if (mover.feet().y() > best()) {
+                return tunneler.down(best(), STAIRS, checkpoint);
             }
-            if (movesOnRung > 0) {
+            if (tunnelled) {
                 tunneler.turn();
             }
             return tunneler.ahead(TUNNEL, checkpoint);
@@ -483,10 +365,9 @@ public final class Prospector {
          * To the nearest ground in sight of a listed biome that is half a sight
          * from every place already looked from, so the walk shows new ground,
          * also when the helper is already in that biome. A biome listed earlier
-         * goes first, however far: when several things are wanted, it is where
-         * more of them live.
+         * goes first, however far.
          */
-        private boolean roam(Checkpoint checkpoint) {
+        boolean roam(Checkpoint checkpoint) {
             if (find.biomes().isEmpty()) {
                 return false;
             }
@@ -503,6 +384,44 @@ public final class Prospector {
             return walkToFirst(patches, checkpoint);
         }
 
+        /**
+         * Toward the compass direction with the most ground not yet looked at,
+         * keeping the last heading when it is as good. On the surface that
+         * ground is weighed by the land out to the horizon that way, so the walk
+         * heads inland, and for a deep search toward mountains, walking twice as
+         * far. Underground that is a walk along the cave. When no walk gets
+         * anywhere, out to the surface by stairs: being shut in is never a
+         * reason to stay.
+         */
+        boolean newGround(Checkpoint checkpoint) {
+            Pos feet = mover.feet();
+            int surface = surface(feet);
+            boolean buried = surface - feet.y() > BURIED;
+            int[] unseen = unseen(vision.radius() / 16 + 6,
+                (dx, dz) -> seen.contains(WorldView.key((feet.x() >> 4) + dx, (feet.z() >> 4) + dz)));
+            double[] land = land(buried ? List.of() : vision.horizon(HORIZON, HORIZON_STEP), feet, deep(),
+                waterside());
+            double[] worth = new double[COMPASS.length];
+            for (int i = 0; i < COMPASS.length; i++) {
+                worth[i] = unseen[i] * land[i] + (i == heading ? 1 : 0);
+            }
+            List<Integer> order = new ArrayList<>();
+            for (int i = 0; i < COMPASS.length; i++) {
+                order.add(i);
+            }
+            order.sort((a, b) -> Double.compare(worth[b], worth[a]));
+            int reach = deep() && !buried ? DEEP_FRONTIER : FRONTIER;
+            for (int direction : order) {
+                int[] step = COMPASS[direction];
+                int distance = step[0] != 0 && step[1] != 0 ? (int) Math.round(reach * Math.sqrt(2)) : reach;
+                if (mover.walk(Goal.away(feet, step[0], step[1], distance), checkpoint)) {
+                    heading = direction;
+                    return true;
+                }
+            }
+            return buried && tunneler.armed() && tunneler.up(surface, surface - feet.y(), checkpoint);
+        }
+
         /** Every place this search has looked from, and here. */
         private List<Pos> lookouts() {
             List<Pos> places = new ArrayList<>(been);
@@ -510,7 +429,7 @@ public final class Prospector {
             return places;
         }
 
-        private boolean walkToFirst(List<Pos> targets, Checkpoint checkpoint) {
+        boolean walkToFirst(List<Pos> targets, Checkpoint checkpoint) {
             for (Pos target : targets) {
                 if (visited(target)) {
                     continue;
@@ -527,66 +446,6 @@ public final class Prospector {
         private boolean visited(Pos target) {
             return been.stream().anyMatch(pos -> pos.distanceSquared(target) <= BEEN_THERE * BEEN_THERE);
         }
-    }
-
-    /**
-     * Toward the compass direction with the most ground not yet looked at,
-     * keeping the last heading when it is as good. On the surface that ground
-     * is weighed by the land out to the horizon that way, so the walk heads
-     * inland, and for a {@code deep} search toward mountains, walking twice as
-     * far. Underground that is a walk along the cave; a tunnel only when a
-     * player asked for digging. When no walk gets anywhere, out to the surface,
-     * by stairs only if nothing else works: being shut in is never a reason to
-     * stay. Not {@link Dry}: the thing may be out there, the helper just cannot
-     * move, and nobody's advice changes that.
-     */
-    private void frontier(Checkpoint checkpoint, boolean deep, boolean waterside) {
-        Pos feet = mover.feet();
-        int surface = surface(feet);
-        boolean buried = surface - feet.y() > BURIED;
-        boolean far = deep && !buried;
-        int[] unseen = unseen(vision.radius() / 16 + 6,
-            (dx, dz) -> seen.contains(WorldView.key((feet.x() >> 4) + dx, (feet.z() >> 4) + dz)));
-        double[] land = land(buried ? List.of() : vision.horizon(HORIZON, HORIZON_STEP), feet, deep, waterside);
-        double[] worth = new double[COMPASS.length];
-        for (int i = 0; i < COMPASS.length; i++) {
-            worth[i] = unseen[i] * land[i] + (i == heading ? 1 : 0);
-        }
-        boolean digging = orders.ways().contains(Way.DIG) && tunneler.armed();
-        if (buried && digging) {
-            tunneler.turn();
-            if (tunneler.ahead(FRONTIER, checkpoint)) {
-                return;
-            }
-        }
-        List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < COMPASS.length; i++) {
-            order.add(i);
-        }
-        order.sort((a, b) -> Double.compare(worth[b], worth[a]));
-        int reach = far ? DEEP_FRONTIER : FRONTIER;
-        for (int direction : order) {
-            int[] step = COMPASS[direction];
-            int distance = step[0] != 0 && step[1] != 0 ? (int) Math.round(reach * Math.sqrt(2)) : reach;
-            if (mover.walk(Goal.away(feet, step[0], step[1], distance), checkpoint)) {
-                heading = direction;
-                remember();
-                return;
-            }
-        }
-        if (buried && tunneler.armed() && tunneler.up(surface, surface - feet.y(), checkpoint)) {
-            remember();
-            return;
-        }
-        for (int direction : digging ? order : List.<Integer>of()) {
-            int[] step = COMPASS[direction];
-            if (tunneler.toward(step[0], step[1], FRONTIER, checkpoint)) {
-                heading = direction;
-                remember();
-                return;
-            }
-        }
-        throw new ActionFailed("I can't find a way out of here to new ground");
     }
 
     /**
@@ -708,6 +567,7 @@ public final class Prospector {
         visits.clear();
         knownOpenings.clear();
         heading = -1;
+        tunnelled = false;
     }
 
     private void rememberOpening(Pos opening) {

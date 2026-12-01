@@ -11,9 +11,11 @@ import com.google.gson.JsonParser;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands.Speaker;
-import dev.minegoon.jobs.Mission;
+import dev.minegoon.knowledge.Knowledge;
+import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelClient.Usage;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,15 +26,19 @@ class ToolboxTest {
 
     private static final Set<String> TYPES = Set.of("object", "array", "string", "integer", "number", "boolean");
 
+    private static final Knowledge KNOWLEDGE = Knowledge.read(new StringReader("""
+        structures:
+          village: {need: 1, marks: {bell: 1}}
+        """));
     /** Building the tools touches none of what they act on. */
-    private static final List<Tool<Mission>> MISSION = new MissionTools(null, null, null, null, null,
+    private static final List<Tool<Speaker>> HELPER = new HelperTools(null, null, null, KNOWLEDGE, null, null,
         new Senses(null, null, null, null, null), null, Set.of("plains")::contains).all();
     private static final List<Tool<Speaker>> DESK = new DeskTools(null, null, null,
         new Senses(null, null, null, null, null)).all();
 
     @Test
     void everySchemaIsAnObjectSchemaWhoseRequiredFieldsExist() {
-        List<Tool<?>> all = new ArrayList<>(MISSION);
+        List<Tool<?>> all = new ArrayList<>(HELPER);
         all.addAll(DESK);
         for (Tool<?> tool : all) {
             assertTrue(tool.name().matches("[a-z_]+"), tool.name());
@@ -43,32 +49,35 @@ class ToolboxTest {
     }
 
     @Test
-    void digIsOfferedOnlyAsAGetItemsSearchOrder() {
+    void everySkillIsATool() {
+        assertEquals(List.of("inventory", "look_around", "plan_preview", "explore", "mine", "hunt", "farm", "fill",
+            "make", "eat", "sleep", "dig_in", "fight", "drop", "recover_items", "come_to", "bring_back", "give", "say",
+            "learn"), HELPER.stream().map(Tool::name).toList());
+    }
+
+    @Test
+    void exploreOffersEveryMove() {
         List<String> found = new ArrayList<>();
-        MISSION.forEach(tool -> offers(tool.parameters(), "dig", tool.name(), found));
-        DESK.forEach(tool -> offers(tool.parameters(), "dig", tool.name(), found));
-        assertEquals(List.of("get_items.search.ways"), found);
+        for (Way way : Way.values()) {
+            HELPER.forEach(tool -> offers(tool.parameters(), way.key(), tool.name(), found));
+        }
+        assertEquals(Way.values().length, found.stream().filter("explore.way"::equals).count());
+        assertTrue(found.contains("explore.way") && found.contains("learn.ways"), found.toString());
     }
 
     @Test
-    void badCountsAndItemsAreRefusedReceipts() {
-        Toolbox<Mission> toolbox = new Toolbox<>(MISSION, () -> "");
-        assertRefused(toolbox, "get_items", "{\"item\": \"diamond\", \"count\": 0}", "count must be between 1 and 576");
-        assertRefused(toolbox, "get_items", "{\"item\": \"diamond\", \"count\": 9999}", "count must be between");
-        assertRefused(toolbox, "get_items", "{\"item\": \"diamond\"}", "count is missing");
-        assertRefused(toolbox, "get_items", "{\"item\": \"diamond\", \"count\": \"lots\"}", "whole number");
-        assertRefused(toolbox, "get_items", "{\"item\": \"not_a_thing\", \"count\": 2}", "no item called not_a_thing");
+    void badCountsItemsAndBlocksAreRefusedReceipts() {
+        Toolbox<Speaker> toolbox = new Toolbox<>(HELPER, () -> "");
+        assertRefused(toolbox, "make", "{\"item\": \"diamond\", \"count\": 0}", "count must be between 1 and 576");
+        assertRefused(toolbox, "make", "{\"item\": \"diamond\", \"count\": 9999}", "count must be between");
+        assertRefused(toolbox, "make", "{\"item\": \"diamond\"}", "count is missing");
+        assertRefused(toolbox, "make", "{\"item\": \"diamond\", \"count\": \"lots\"}", "whole number");
+        assertRefused(toolbox, "make", "{\"item\": \"not_a_thing\", \"count\": 2}", "no item called not_a_thing");
         assertRefused(toolbox, "bring_back", "{\"count\": 2}", "item is missing");
-    }
-
-    @Test
-    void searchOrdersAreCheckedLikeAdvice() {
-        Toolbox<Mission> toolbox = new Toolbox<>(MISSION, () -> "");
-        assertRefused(toolbox, "get_items", search("{\"ways\": [\"dig\"], \"biomes\": [\"plains\"]}"),
-            "no item called not_a_thing");
-        assertRefused(toolbox, "get_items", search("{\"ways\": [\"visit\"]}"), "no search move called visit");
-        assertRefused(toolbox, "get_items", search("{\"ways\": [\"teleport\"]}"), "no search move called teleport");
-        assertRefused(toolbox, "get_items", search("{\"biomes\": [\"moon\"]}"), "no biome called moon");
+        assertRefused(toolbox, "mine", "{\"item\": \"diamond\", \"count\": 1, \"blocks\": [\"moon_rock\"]}",
+            "no block called moon_rock");
+        assertRefused(toolbox, "mine", "{\"item\": \"diamond\", \"count\": 1, \"blocks\": [\"stone\"], "
+            + "\"wear_out\": \"yes\"}", "wear_out must be true or false");
     }
 
     @Test
@@ -84,10 +93,6 @@ class ToolboxTest {
         assertEquals(new Receipt("fly", false, "there is no such tool Now at 1 2 3."), toolbox.run(call("fly", "{}"), ""));
         assertEquals(new Receipt("work", true, "Done. Now at 1 2 3."), toolbox.run(call("work", "{}"), ""));
         assertEquals(1, toolbox.specs(Set.of("work")).size());
-    }
-
-    private static String search(String orders) {
-        return "{\"item\": \"not_a_thing\", \"count\": 1, \"search\": " + orders + "}";
     }
 
     private static <C> void assertRefused(Toolbox<C> toolbox, String tool, String arguments, String because) {

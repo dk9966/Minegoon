@@ -47,24 +47,6 @@ public final class OpenRouter implements ModelClient {
     }
 
     @Override
-    public Answer ask(String model, String system, String user, String schemaName, String schema)
-            throws IOException {
-        JsonObject format = new JsonObject();
-        format.addProperty("name", schemaName);
-        format.addProperty("strict", true);
-        format.add("schema", JsonParser.parseString(schema));
-
-        JsonObject responseFormat = new JsonObject();
-        responseFormat.addProperty("type", "json_schema");
-        responseFormat.add("json_schema", format);
-
-        JsonObject body = body(model, system, user);
-        body.add("response_format", responseFormat);
-        return send(body, answer -> new Answer(
-            JsonParser.parseString(reply(answer).get("content").getAsString()).getAsJsonObject(), usage(answer)));
-    }
-
-    @Override
     public ToolCall pick(String model, String system, String briefing, JsonArray tools) throws IOException {
         JsonObject body = body(model, system, briefing);
         body.add("tools", tools);

@@ -6,13 +6,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Circles on the map, full height. Protect zones can never be broken into.
- * Allow zones lift the player-made rule for one task.
+ * Allow zones lift the player-made rule for one mission.
  */
 public final class Zones {
 
     public enum Kind { PROTECT, ALLOW }
 
-    public record Zone(long id, Kind kind, String world, int x, int z, int radius, Long taskId) {
+    public record Zone(long id, Kind kind, String world, int x, int z, int radius, Long missionId) {
         boolean contains(String world, int x, int z) {
             long dx = x - this.x;
             long dz = z - this.z;
@@ -25,24 +25,25 @@ public final class Zones {
 
     public Zones(Database db) {
         this.db = db;
-        zones.addAll(db.query("SELECT id, kind, world, x, z, radius, task_id FROM zones", row -> new Zone(
+        db.update("DELETE FROM zones WHERE kind = 'ALLOW' AND mission_id IS NULL");
+        zones.addAll(db.query("SELECT id, kind, world, x, z, radius, mission_id FROM zones", row -> new Zone(
             row.getLong("id"), Kind.valueOf(row.getString("kind")), row.getString("world"),
             row.getInt("x"), row.getInt("z"), row.getInt("radius"),
-            row.getObject("task_id") == null ? null : row.getLong("task_id"))));
+            row.getObject("mission_id") == null ? null : row.getLong("mission_id"))));
     }
 
-    public Zone add(Kind kind, String world, int x, int z, int radius, Long taskId) {
-        long id = db.insert("INSERT INTO zones (kind, world, x, z, radius, task_id) VALUES (?, ?, ?, ?, ?, ?)",
-            kind.name(), world, x, z, radius, taskId);
-        Zone zone = new Zone(id, kind, world, x, z, radius, taskId);
+    public Zone add(Kind kind, String world, int x, int z, int radius, Long missionId) {
+        long id = db.insert("INSERT INTO zones (kind, world, x, z, radius, mission_id) VALUES (?, ?, ?, ?, ?, ?)",
+            kind.name(), world, x, z, radius, missionId);
+        Zone zone = new Zone(id, kind, world, x, z, radius, missionId);
         zones.add(zone);
         return zone;
     }
 
-    /** Allow zones only live as long as their task. */
-    public void endTask(long taskId) {
-        db.update("DELETE FROM zones WHERE task_id = ?", taskId);
-        zones.removeIf(zone -> zone.taskId() != null && zone.taskId() == taskId);
+    /** Allow zones only live as long as their mission. */
+    public void endMission(long missionId) {
+        db.update("DELETE FROM zones WHERE mission_id = ?", missionId);
+        zones.removeIf(zone -> zone.missionId() != null && zone.missionId() == missionId);
     }
 
     public boolean protects(String world, int x, int z) {

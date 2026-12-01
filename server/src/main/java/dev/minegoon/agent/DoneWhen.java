@@ -2,7 +2,6 @@ package dev.minegoon.agent;
 
 import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread;
-import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.spawn.Helper;
@@ -20,19 +19,19 @@ public final class DoneWhen {
 
     private final MainThread main;
     private final Helper helper;
-    private final Inspector inspector;
+    private final Senses senses;
 
-    public DoneWhen(MainThread main, Helper helper, Inspector inspector) {
+    public DoneWhen(MainThread main, Helper helper, Senses senses) {
         this.main = main;
         this.helper = helper;
-        this.inspector = inspector;
+        this.senses = senses;
     }
 
     public boolean met(Check check, Mission mission) {
         return switch (check.kind()) {
             case HAVE -> {
                 Material item = ItemSet.parse(check.item());
-                yield item != null && inspector.have(ItemSet.of(item)) >= check.count();
+                yield item != null && senses.have(ItemSet.of(item)) >= check.count();
             }
             case NEAR -> main.call(() -> {
                 Player self = helper.player();

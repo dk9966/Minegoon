@@ -2,10 +2,10 @@ package dev.minegoon.agent;
 
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands.Speaker;
-import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
+import dev.minegoon.jobs.Worker;
 import dev.minegoon.models.ModelClient;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelFires;
@@ -31,9 +31,8 @@ public final class FrontDesk {
         You read Minecraft chat aimed at %s, a helper player in Minecraft Java 26.3 survival, and pick one tool.
         Questions and greetings: answer, from what the briefing says. What it is carrying: inventory. What is
         around: look_around. How the work is going: status.
-        A request for some of one item and nothing more: get ("a few" is 3, "some" is 8, "a stack" is 64).
-        Anything else the helper must do, such as several items, a way or place to search, strip mining, or
-        coming back after: start_mission, with the request restated in full.
+        Anything the helper must do, such as getting items, finding something, or going somewhere:
+        start_mission, with the request restated in full ("a few" is 3, "some" is 8, "a stack" is 64).
         While a mission runs, a message that adds to it or changes it: amend_mission. Dropping it: command stop.
         Something survival cannot give, such as bedrock or a command block: answer, and say why.
         """;
@@ -42,7 +41,7 @@ public final class FrontDesk {
     private final String deskModel;
     private final Toolbox<Speaker> toolbox;
     private final MissionBoard missions;
-    private final Foreman foreman;
+    private final Worker worker;
     private final Results results;
     private final ModelFires fires;
     private final Consumer<String> say;
@@ -50,13 +49,13 @@ public final class FrontDesk {
     private final String helperName;
 
     public FrontDesk(ModelClient model, String deskModel, List<Tool<Speaker>> tools, MissionBoard missions,
-                     Foreman foreman, Results results, ModelFires fires, Consumer<String> say, Logger log,
+                     Worker worker, Results results, ModelFires fires, Consumer<String> say, Logger log,
                      String helperName) {
         this.model = model;
         this.deskModel = deskModel;
         this.toolbox = new Toolbox<>(tools, () -> "");
         this.missions = missions;
-        this.foreman = foreman;
+        this.worker = worker;
         this.results = results;
         this.fires = fires;
         this.say = say;
@@ -78,7 +77,7 @@ public final class FrontDesk {
                 toolbox.specs());
         } catch (IOException e) {
             log.warning("Could not read chat with the model: " + e.getMessage());
-            String said = "Sorry, I didn't catch that. Try get 5 diamond.";
+            String said = "Sorry, I didn't catch that.";
             say.accept(said);
             results.desk(new Results.Desk(null, "{}", false, said, 0));
             return;
@@ -99,7 +98,7 @@ public final class FrontDesk {
     private String briefing(Speaker speaker, String text, Optional<Mission> mission) {
         StringBuilder briefing = new StringBuilder();
         briefing.append(speaker.name()).append(" said: ").append(text).append('\n');
-        briefing.append(String.join("\n", foreman.status())).append('\n');
+        briefing.append(String.join("\n", worker.status())).append('\n');
         mission.ifPresent(running -> {
             if (running.plan() != null) {
                 briefing.append("Its plan: ").append(String.join("; ", running.plan().steps())).append('\n');
