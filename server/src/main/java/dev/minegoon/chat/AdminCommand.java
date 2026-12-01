@@ -114,10 +114,14 @@ public final class AdminCommand implements TabExecutor {
         ToolCall call = new ToolCall(args[0], arguments, null);
         Commands.Speaker speaker = speaker(sender);
         worker.drill("tool-" + args[0], () -> {
-            Receipt receipt = tools.run(call, speaker);
-            results.tool(new Results.ToolRun(call.name(), arguments.toString(), receipt.confirmed(),
-                receipt.observed()));
-            sender.sendMessage(receipt.toString());
+            Receipt receipt = Receipt.refused(call.name(), "Stopped before it finished.");
+            try {
+                receipt = tools.run(call, speaker);
+            } finally {
+                results.tool(new Results.ToolRun(call.name(), arguments.toString(), receipt.confirmed(),
+                    receipt.observed()));
+                sender.sendMessage(receipt.toString());
+            }
         });
         sender.sendMessage("Running " + args[0] + ".");
     }

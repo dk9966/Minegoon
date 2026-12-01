@@ -60,7 +60,7 @@ public final class Results {
         append(line);
     }
 
-    /** One answer from the big planner or from a small desk or advice call. */
+    /** One answer from the big planner or from a small desk call. */
     public void modelFire(ModelFires.Fire fire) {
         Map<String, Object> line = new LinkedHashMap<>();
         Map<String, Object> call = new LinkedHashMap<>();
@@ -84,6 +84,7 @@ public final class Results {
     public void tool(ToolRun run) {
         Map<String, Object> line = new LinkedHashMap<>();
         line.put("tool", run);
+        line.put("guard_catches", guardCatches.getAndSet(0));
         append(line);
     }
 
