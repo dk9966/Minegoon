@@ -25,7 +25,7 @@ On the technical side: Apex stays your world, switched from vanilla to **Paper 2
 | `get <count> <item>` | Gets any survival item, gathering, crafting, and smelting everything needed. Example: `get 5 diamond`, `get 64 oak_log`, `get 1 bucket`. A `!` in front is optional. `get me 5 diamonds`, `grab some oak logs`, and `fetch a stack of torches` are the same command. "a few" is 3, "a couple" is 2, "some" is 8, "a stack" is 64. No model. |
 | Plain chat with its name | `Builder, I need a bucket` is turned into a command by a small model, when the line is not already a command like the row above |
 | `come` | Walks to you. `come here` is the same |
-| `give` | Comes to you and drops what it gathered |
+| `give [count] [item]` | Comes to you and hands over items it holds. `give me your carrots` hands over all its carrots, `give me 5 carrots` five, and a bare `give` or `give it to me` what the last task got. `hand` is the same word. Holding none, it says so and keeps working |
 | `status` | Current job, inventory highlights, health, recent problems |
 | `inventory` | Opens a live view of what the helper is carrying: armor, off hand, pack, and hotbar. Look only; clicks change nothing. `/minegoon inventory` from the console prints the same contents as text. `inv` is the short form |
 | `stop` / `pause` / `resume` | Stops or pauses the current task |

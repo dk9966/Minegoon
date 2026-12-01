@@ -1,10 +1,10 @@
 package dev.minegoon;
 
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -82,10 +82,10 @@ public record ItemSet(Set<Material> members) {
         return material.name().toLowerCase(Locale.ROOT);
     }
 
-    /** Turns chat words such as "Diamonds" or "oak log" into an item, if one exists. */
+    /** Turns chat words such as "Diamonds", "potatoes" or "oak log" into an item, if one exists. */
     public static Material parse(String words) {
         String name = words.trim().toUpperCase(Locale.ROOT).replace(' ', '_').replace("MINECRAFT:", "");
-        for (String candidate : Arrays.asList(name, name.endsWith("S") ? name.substring(0, name.length() - 1) : name)) {
+        for (String candidate : List.of(name, name.replaceFirst("S$", ""), name.replaceFirst("ES$", ""))) {
             Material material = Material.getMaterial(candidate);
             if (material != null && material.isItem() && !material.isAir() && !material.isLegacy()) {
                 return material;

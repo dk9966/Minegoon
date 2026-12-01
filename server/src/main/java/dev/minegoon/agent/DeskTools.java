@@ -1,5 +1,6 @@
 package dev.minegoon.agent;
 
+import dev.minegoon.ItemSet;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Commands.Speaker;
@@ -17,7 +18,7 @@ import java.util.stream.Collectors;
  */
 public final class DeskTools {
 
-    static final List<String> COMMANDS = List.of("come", "give", "stop", "pause", "resume", "protect", "allow",
+    static final List<String> COMMANDS = List.of("come", "stop", "pause", "resume", "protect", "allow",
         "watch", "chase", "free", "back");
 
     private final Commands commands;
@@ -34,7 +35,7 @@ public final class DeskTools {
 
     public List<Tool<Speaker>> all() {
         return List.of(answer(), status(), senses.inventoryTool(), senses.lookAroundTool(), command(), get(),
-            startMission(), amendMission());
+            give(), startMission(), amendMission());
     }
 
     private Tool<Speaker> answer() {
@@ -52,8 +53,7 @@ public final class DeskTools {
     private Tool<Speaker> command() {
         String names = COMMANDS.stream().map(name -> "\"" + name + "\"").collect(Collectors.joining(", "));
         return Tool.of("command", """
-            Does one of the instant commands. come: walk to the speaker. give: hand over what the last task got. \
-            stop: drop all work. pause and resume. protect: never dig within radius blocks of the speaker. \
+            Does one of the instant commands. come: walk to the speaker. stop: drop all work. pause and resume. protect: never dig within radius blocks of the speaker. \
             allow: may dig player-made blocks within radius for the current task. watch: let the speaker see \
             through the helper's eyes. chase: carry the speaker's camera behind and above the helper, in third \
             person. free: stop following but stay in spectator where the camera is. back: end watching and \
@@ -85,6 +85,21 @@ public final class DeskTools {
                 String item = args.text("item");
                 commands.handle(speaker, "!get " + count + " " + item);
                 return Receipt.confirmed("get", "");
+            });
+    }
+
+    private Tool<Speaker> give() {
+        return Tool.of("give", """
+            Walks to the speaker and hands over items the helper already holds, such as "give me your carrots" \
+            or "give me 5 torches". With no item, what the last task got. With no count, all it holds.""", """
+            {"type": "object", "properties": {
+              "item": {"type": "string", "description": "A Minecraft item id, such as carrot"},
+              "count": {"type": "integer", "minimum": 1, "maximum": %d}
+            }}""".formatted(Commands.MAX_COUNT), (args, speaker) -> {
+                String item = args.text("item", "").isEmpty() ? "" : ItemSet.key(args.item("item"));
+                int count = args.number("count", 1, Commands.MAX_COUNT, 0);
+                commands.handle(speaker, "!give" + (count == 0 ? "" : " " + count) + " " + item);
+                return Receipt.confirmed("give", "");
             });
     }
 

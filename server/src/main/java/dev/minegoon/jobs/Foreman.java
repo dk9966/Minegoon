@@ -340,12 +340,27 @@ public final class Foreman {
         });
     }
 
-    public synchronized void give(UUID player) {
+    /** Hands over up to {@code count} of what the last task got. */
+    public void give(UUID player, int count) {
+        board.latest().map(Task::goalItems).ifPresentOrElse(items -> give(player, items, count),
+            () -> say("I have nothing to hand over."));
+    }
+
+    /** Hands over up to {@code count} of the items. Holding none, it says so and keeps working. */
+    public void give(UUID player, ItemSet items, int count) {
+        if (inspector.have(items) == 0) {
+            say("I have no " + items.name() + " to hand over.");
+            return;
+        }
+        handOver(player, items, count);
+    }
+
+    private synchronized void handOver(UUID player, ItemSet items, int count) {
         pauseActive("handing items over");
-        Optional<ItemSet> goal = board.latest().map(Task::goalItems);
         launch("give", () -> {
-            int handed = goal.map(items -> crew.homecoming().deliver(player, null, items, Integer.MAX_VALUE)).orElse(0);
-            say(handed == 0 ? "I have nothing to hand over." : "Here you go: " + handed + " " + goal.get().name() + ".");
+            int handed = crew.homecoming().deliver(player, null, items, count);
+            say(handed == 0 ? "I have no " + items.name() + " to hand over."
+                : "Here you go: " + handed + " " + items.name() + ".");
         });
     }
 

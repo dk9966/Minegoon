@@ -35,6 +35,21 @@ class PlainTest {
     }
 
     @Test
+    void readsAGive() {
+        assertEquals(order("give", Plain.ALL, "carrots"), Plain.read("give me your carrots", "Builder", false));
+        assertEquals(order("give", Plain.ALL, "carrots"), Plain.read("give me all your carrots", "Builder", false));
+        assertEquals(order("give", Plain.ALL, "oak logs"), Plain.read("Builder, give me oak logs", "Builder", false));
+        assertEquals(order("give", 5, "carrots"), Plain.read("give me 5 carrots", "Builder", false));
+        assertEquals(order("give", 5, "carrots"), Plain.read("give me 5 of your carrots", "Builder", false));
+        assertEquals(order("give", 3, "torches"), Plain.read("can you hand me a few torches", "Builder", false));
+        assertEquals(order("give", 1, "bucket"), Plain.read("give me a bucket", "Builder", false));
+        assertEquals(order("give", 5, "carrot"), Plain.read("!give carrot 5", "Builder", true));
+        assertEquals(order("give", Plain.ALL, ""), Plain.read("give", "Builder", false));
+        assertEquals(order("give", Plain.ALL, ""), Plain.read("hand it over", "Builder", false));
+        assertEquals(Optional.empty(), Plain.read("give me something", "Builder", false));
+    }
+
+    @Test
     void onlyTheBrakesAreControls() {
         assertEquals(true, Plain.isControl("stop", "Builder"));
         assertEquals(true, Plain.isControl("Builder, come here", "Builder"));

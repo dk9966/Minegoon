@@ -32,6 +32,7 @@ public final class FrontDesk {
         Questions and greetings: answer, from what the briefing says. What it is carrying: inventory. What is
         around: look_around. How the work is going: status.
         A request for some of one item and nothing more: get ("a few" is 3, "some" is 8, "a stack" is 64).
+        Asking for what it already holds, such as "give me your carrots" or "hand over 5 torches": give.
         Anything else the helper must do, such as several items, a way or place to search, strip mining, or
         coming back after: start_mission, with the request restated in full.
         While a mission runs, a message that adds to it or changes it: amend_mission. Dropping it: command stop.
