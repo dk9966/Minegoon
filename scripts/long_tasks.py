@@ -57,10 +57,12 @@ WORLD_NAMES = ("world", "world_nether", "world_the_end")
 @dataclass(frozen=True)
 class Task:
     """Get `count` of `item`, or with `spar` set, fight that many of that monster.
-    `kit` is handed over after the reset, as item:count. An `impossible` task
-    passes when the helper stops it with a reason instead of trying forever.
-    With `said` set, the request is said to the helper by name instead, and
-    `check` reads the trip's record: it names what went wrong, or is empty."""
+    `kit` is handed over after the reset, as item:count. A get is a mission, so
+    a model works it out. With `tool` set, that one tool is run by hand on the
+    item and count instead, with no model. An `impossible` task passes when the
+    mission is blocked with a reason instead of trying forever. With `said` set,
+    the request is said to the helper by name instead, and `check` reads the
+    trip's record: it names what went wrong, or is empty."""
     id: str
     count: int
     item: str
@@ -69,6 +71,7 @@ class Task:
     spar: str | None = None
     course: str | None = None
     impossible: bool = False
+    tool: str | None = None
     said: str | None = None
     check: Callable[[dict], str] | None = None
 
@@ -88,15 +91,16 @@ LONG = (
     Task("diamonds", 3, "diamond", 20 * 60),
 )
 
-# One skill each, from a head start, so a failure points at one piece.
+# One tool each, from a head start, so a failure points at one piece. The
+# trips with no tool need more than one, so a model picks them.
 DEEP_KIT = ("iron_pickaxe:1", "stone_axe:1", "shield:1", "cooked_beef:12", "cobblestone:64")
 SKILLS = (
-    Task("stone", 16, "cobblestone", 3 * 60, ("wooden_pickaxe:1",)),
-    Task("coal", 8, "coal", 5 * 60, ("stone_pickaxe:1",)),
-    Task("iron", 3, "raw_iron", 8 * 60, ("stone_pickaxe:1",)),
-    Task("cow", 3, "beef", 5 * 60),
-    Task("sheep", 2, "white_wool", 5 * 60),
-    Task("water", 1, "water_bucket", 5 * 60, ("bucket:1",)),
+    Task("stone", 16, "cobblestone", 3 * 60, ("wooden_pickaxe:1",), tool="mine"),
+    Task("coal", 8, "coal", 5 * 60, ("stone_pickaxe:1",), tool="mine"),
+    Task("iron", 3, "raw_iron", 8 * 60, ("stone_pickaxe:1",), tool="mine"),
+    Task("cow", 3, "beef", 5 * 60, tool="hunt"),
+    Task("sheep", 2, "white_wool", 5 * 60, tool="hunt"),
+    Task("water", 1, "water_bucket", 5 * 60, ("bucket:1",), tool="fill"),
     Task("diamonds", 1, "diamond", 15 * 60, DEEP_KIT),
     Task("spar-zombie", 1, "zombie", 3 * 60, ("stone_sword:1", "shield:1"), spar="zombie"),
     Task("spar-skeleton", 1, "skeleton", 3 * 60, ("stone_sword:1", "shield:1"), spar="skeleton"),
@@ -104,7 +108,7 @@ SKILLS = (
     Task("spar-creeper", 1, "creeper", 3 * 60, ("stone_sword:1", "shield:1"), spar="creeper"),
     Task("spar-skeleton-bow", 1, "skeleton", 3 * 60, ("stone_sword:1", "shield:1", "bow:1", "arrow:32"),
          spar="skeleton"),
-    # Asking the model first: no survival way at all, and a way the knowledge file does not cover.
+    # No survival way at all, and a way the knowledge file does not cover.
     Task("bedrock", 1, "bedrock", 2 * 60, impossible=True),
     Task("amethyst", 1, "amethyst_shard", 8 * 60, DEEP_KIT),
 )
@@ -124,25 +128,25 @@ def ended(record: dict, outcome: str) -> str:
     return "" if record["outcome"] == outcome else f"ended {record['outcome']}"
 
 
-def ordered(record: dict, word: str) -> str:
-    """Empty when some get_items call's arguments mention `word`, such as a way or a biome."""
-    if any(word in call["args"] for call in record["calls"] if call["tool"] == "get_items"):
+def ordered(record: dict, tool: str, word: str) -> str:
+    """Empty when some `tool` call's arguments mention `word`, such as a way or a biome."""
+    if any(word in call["args"] for call in record["calls"] if call["tool"] == tool):
         return ""
-    return f"no get_items with {word}"
+    return f"no {tool} with {word}"
 
 
 def dug_for_it(record: dict) -> str:
-    return ended(record, "done") or ordered(record, '"dig"')
+    return ended(record, "done") or ordered(record, "explore", '"dig"')
 
 
 def searched_plains(record: dict) -> str:
-    return ended(record, "done") or ordered(record, '"plains"')
+    return ended(record, "done") or ordered(record, "explore", '"plains"')
 
 
 def came_back(record: dict) -> str:
-    tools = [call["tool"] for call in record["calls"]]
-    gets = [index for index, tool in enumerate(tools) if tool == "get_items"]
-    shape = "" if len(gets) >= 2 and "come_to" in tools[gets[-1]:] else "wanted two get_items, then come_to"
+    tools = [call["tool"] for call in record["calls"] if call["ok"]]
+    mined = [index for index, tool in enumerate(tools) if tool == "mine"]
+    shape = "" if len(mined) >= 2 and "come_to" in tools[mined[-1]:] else "wanted two mine calls, then come_to"
     return ended(record, "done") or shape
 
 
@@ -161,9 +165,8 @@ def refused(record: dict) -> str:
     return ""
 
 
-# Said to the helper by name, so a model reads them. The plain gets after them
-# are the typed commands for the same work, to check the fast path did not change.
-# The two-item trip and the question have no typed command of their own.
+# Said to the helper by name, so the front desk reads them first. The plain gets
+# after them are the typed commands, which go straight to a mission.
 AGENT = (
     Task("say-strip-mine", 1, "diamond", 20 * 60, DEEP_KIT, said="strip mine for 1 diamond", check=dug_for_it),
     Task("say-wool", 2, "white_wool", 8 * 60, said="get 2 white wool from the plains", check=searched_plains),
@@ -422,12 +425,12 @@ def new_results(data: Path, lane: str | None, before: int) -> list[dict]:
 
 
 def conversation_end(lines: list[dict]) -> dict | None:
-    """What ends a spoken request: its mission, the task a plain get started, or a desk turn that started neither."""
+    """What ends a request: its mission, or a front desk turn that started none."""
     for line in lines:
-        if "mission" in line or ("task" in line and "mission_id" not in line):
+        if "mission" in line:
             return line
         turn = line.get("desk")
-        if turn and not (turn["ok"] and turn["tool"] in ("start_mission", "get")):
+        if turn and not (turn["ok"] and turn["tool"] == "start_mission"):
             return line
     return None
 
@@ -463,27 +466,8 @@ def read_db(data: Path, lane: str | None, read: Callable[[sqlite3.Connection], o
             copied.unlink()
 
 
-def read_behavior(data: Path, lane: str | None = None) -> tuple[dict | None, list[dict]]:
-    def read(connection: sqlite3.Connection) -> tuple[dict | None, list[dict]]:
-        task = connection.execute(
-            "SELECT id, goal, count, status, reason, deaths, model_calls FROM tasks ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        if task is None:
-            return None, []
-        keys = ("id", "goal", "count", "status", "reason", "deaths", "model_calls")
-        events = [
-            {"kind": kind, "detail": detail}
-            for kind, detail in connection.execute(
-                "SELECT kind, detail FROM events WHERE task_id = ? ORDER BY id", (task[0],)
-            )
-        ]
-        return dict(zip(keys, task)), events
-
-    return read_db(data, lane, read) or (None, [])
-
-
 def events_since(data: Path, lane: str | None, started: float) -> list[dict]:
-    """Every event from the trip's start: the desk and mission turns, and the tasks they ran."""
+    """Every event from the trip's start: each line the mission wrote."""
     rows = read_db(data, lane, lambda connection: connection.execute(
         "SELECT kind, detail FROM events WHERE at >= ? ORDER BY id", (int(started * 1000),)
     ).fetchall())
@@ -844,12 +828,12 @@ def write_trip(out: Path, record: dict) -> None:
     stem = f"{record['task']}-r{record['repeat']}"
     (out / f"{stem}.json").write_text(json.dumps(record, indent=2) + "\n")
     talk = [
-        f"said: \"{record['said']}\"",
+        *([f"said: \"{record['said']}\""] if record.get("said") else []),
         f"turns {record['turns']}, planner calls {record['strong_calls']}, cost ${record['cost']:.4f}",
         f"problem: {record['problem'] or '-'}",
         "calls:",
         *(f"  {call['tool']} {call['args']} -> {'ok' if call['ok'] else 'failed'}" for call in record["calls"]),
-    ] if record.get("said") else []
+    ] if "calls" in record else []
     lines = [
         f"{record['task']} repeat {record['repeat']} on {record['worker']}",
         *talk,
@@ -877,20 +861,13 @@ def write_trip(out: Path, record: dict) -> None:
 def hint(record: dict) -> str:
     if record["outcome"] == "done" and not record["stood_still"]:
         return ""
-    failed = [event["detail"] for event in record["events"] if event["kind"] == "failed"]
-    pieces = []
-    if record["stood_still"]:
-        pieces.append(record["stood_still"])
-    if failed:
-        pieces.append(failed[-1])
-    elif record["reason"]:
-        pieces.append(record["reason"])
+    pieces = [piece for piece in (record["stood_still"], record["reason"]) if piece]
     return " ".join("; ".join(pieces).split())[:180]
 
 
 def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Path, revision: str) -> dict:
     mark = lane.helper.removeprefix(HELPER + "-")
-    verb = "course" if task.course else "spar" if task.spar else "ask" if task.said else "get"
+    verb = "course" if task.course else "spar" if task.spar else task.tool or ("ask" if task.said else "get")
     asked = f'"{task.said}"' if task.said else f"{task.count} {task.item}"
     say(f"[{mark}] {task.id} r{repeat}: {verb} {asked} from {spot}")
     prepare_lane(lane)
@@ -905,13 +882,14 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
         command = ["goto", *target]
     elif task.spar:
         command = ["spar", task.spar, str(task.count)]
+    elif task.tool:
+        command = ["tool", task.tool, json.dumps({"item": task.item, "count": task.count}, separators=(",", ":"))]
     elif task.said:
         command = ["ask", f"{lane.helper}, {task.said}"]
     else:
         command = ["get", str(task.count), task.item]
+    mission = not (task.course or task.spar or task.tool)
     launch = rcon(CONTAINER, "minegoon", "lane", lane.name, *command)
-    if task.said and "OpenRouter key" in launch.stdout:
-        raise RuntimeError("the agent suite needs openrouter.api-key in the lab's config.yml")
     if launch.returncode != 0:
         say(f"[{mark}] {verb} was refused: {clean(launch.stdout or launch.stderr)}")
     next_sample = started + 30
@@ -919,9 +897,12 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
     lines: list[dict] = []
     while True:
         lines = new_results(lane.data, lane.name, before)
-        if conversation_end(lines) if task.said else lines:
+        if conversation_end(lines) if mission else lines:
             outcome = "finished"
             break
+        chat = new_chat(lane.data, offset, lane.helper)
+        if mission and any("OpenRouter key" in line for line in [launch.stdout, *chat]):
+            raise RuntimeError("missions need openrouter.api-key in the lab's config.yml")
         if not running(CONTAINER):
             outcome = "crash"
             break
@@ -931,7 +912,7 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
             rcon(CONTAINER, "minegoon", "lane", lane.name, "stop")
             time.sleep(2)
             break
-        if any("Say resume" in line for line in new_chat(lane.data, offset, lane.helper)):
+        if any("Say resume" in line for line in chat):
             outcome = "paused"
             break
         if now >= next_sample:
@@ -951,17 +932,19 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
         return trek_record(lane, task, repeat, spot, out, revision, result.get("trek"), outcome, samples, offset)
     if task.spar:
         return spar_record(lane, task, repeat, spot, out, revision, result.get("spar"), outcome, samples, offset)
-    if task.said:
-        return talk_record(lane, task, repeat, spot, out, revision, lines, outcome, samples, offset, started)
-    try:
-        task_row, events = read_behavior(lane.data, lane.name)
-    except (OSError, sqlite3.Error) as error:
-        task_row, events = None, [{"kind": "note", "detail": f"could not read the job log: {error}"}]
-    status = str(result.get("status") or (task_row or {}).get("status") or outcome)
-    if outcome == "timeout":
-        status = "timeout"
-    if outcome == "crash":
-        status = "crash"
+    if task.tool:
+        return tool_record(lane, task, repeat, spot, out, revision, result.get("tool"), outcome, samples, offset,
+                           started, result.get("guard_catches", 0))
+    return mission_record(lane, task, repeat, spot, out, revision, lines, outcome, samples, offset, started)
+
+
+def tool_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Path, revision: str,
+                run: dict | None, outcome: str, samples: list[dict], offset: int, started: float,
+                guard_catches: int) -> dict:
+    if outcome != "finished" or run is None:
+        status, reason = outcome, None
+    else:
+        status, reason = ("done", None) if run["ok"] else ("failed", run["observed"])
     record = {
         "iteration_rev": revision,
         "task": task.id,
@@ -970,18 +953,18 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
         "repeat": repeat,
         "spot": spot,
         "worker": lane.name,
-        "outcome": status.lower(),
-        "seconds": result.get("seconds", round(time.time() - started)),
-        "deaths": result.get("deaths", 0),
-        "model_calls": result.get("model_calls", 0),
-        "guard_catches": result.get("guard_catches", 0),
-        "reason": result.get("reason") or (task_row or {}).get("reason"),
+        "outcome": status,
+        "seconds": round(time.time() - started),
+        "deaths": 0,
+        "model_calls": 0,
+        "guard_catches": guard_catches,
+        "reason": reason,
         "stood_still": stood_still(samples),
         "inventory": inventory(lane.helper),
         "chat": new_chat(lane.data, offset, lane.helper),
-        "events": events,
+        "events": [],
         "samples": samples,
-        "success": status.lower() == ("blocked" if task.impossible else "done"),
+        "success": status == "done",
     }
     write_trip(out, record)
     note = hint(record)
@@ -1067,8 +1050,8 @@ def trek_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int] | Non
     return record
 
 
-def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Path, revision: str,
-                lines: list[dict], outcome: str, samples: list[dict], offset: int, started: float) -> dict:
+def mission_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Path, revision: str,
+                   lines: list[dict], outcome: str, samples: list[dict], offset: int, started: float) -> dict:
     end = conversation_end(lines) or {}
     mission = next((line for line in lines if "mission" in line), None)
     desk = [line["desk"] for line in lines if "desk" in line]
@@ -1083,7 +1066,6 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         events = events_since(lane.data, lane.name, started)
     except (OSError, sqlite3.Error) as error:
         events = [{"kind": "note", "detail": f"could not read the job log: {error}"}]
-    tasks = [line for line in lines if "task" in line]
     record = {
         "iteration_rev": revision,
         "task": task.id,
@@ -1095,12 +1077,12 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "worker": lane.name,
         "outcome": status,
         "seconds": end.get("seconds", round(time.time() - started)),
-        "deaths": sum(line.get("deaths", 0) for line in tasks),
+        "deaths": (mission or {}).get("deaths", 0),
         "model_calls": (mission or {}).get("model_calls", 0) + len(desk),
         "turns": (mission or {}).get("turns", 0),
         "strong_calls": (mission or {}).get("strong_calls", 0),
         "cost": round((mission or {}).get("cost", 0) + sum(turn["cost"] for turn in desk), 5),
-        "guard_catches": sum(line.get("guard_catches", 0) for line in tasks),
+        "guard_catches": (mission or {}).get("guard_catches", 0),
         "reason": reason,
         "mission": mission,
         "desk": desk,
@@ -1111,7 +1093,7 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "events": events,
         "samples": samples,
     }
-    record["problem"] = task.check(record) if task.check else ""
+    record["problem"] = task.check(record) if task.check else ended(record, "blocked" if task.impossible else "done")
     record["success"] = not record["problem"]
     write_trip(out, record)
     mark = lane.helper.removeprefix(HELPER + "-")
@@ -1120,7 +1102,7 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
 
 
 def talk_note(record: dict) -> str:
-    if "said" not in record:
+    if "calls" not in record:
         return hint(record)
     note = f"{record['turns']} turns, {record['strong_calls']} planner, ${record['cost']:.3f}"
     return note if record["success"] else f"{note}, {record['problem']}"
@@ -1170,7 +1152,7 @@ def summarize(out: Path, records: list[dict], tasks: tuple[Task, ...]) -> None:
         done = sum(1 for record in rows if record["success"])
         times = ", ".join(str(record["seconds"]) for record in rows) or "-"
         deaths = ", ".join(str(record["deaths"]) for record in rows) or "-"
-        note = trek_note if task.course else fight_note if task.spar else talk_note if task.said else hint
+        note = trek_note if task.course else fight_note if task.spar else hint if task.tool else talk_note
         notes = "; ".join(note(record) for record in rows if note(record)) or "-"
         lines.append(f"| {task.id} | {done}/{len(rows)} | {times} | {deaths} | {notes} |")
     text = "\n".join(lines) + "\n"

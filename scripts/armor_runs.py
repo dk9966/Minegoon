@@ -142,13 +142,11 @@ def run_once(number: int) -> dict:
         inventory = rcon("minegoon", "inventory")
     except RuntimeError as error:
         inventory = str(error)
-    tasks = [row for row in fresh if "task" in row and "goal" in row]
     record = {
         "try": number,
         "seconds": int(time.time() - started),
         "mission": mission,
-        "tasks": tasks,
-        "deaths": sum(row.get("deaths", 0) for row in tasks),
+        "deaths": (mission or {}).get("deaths", 0),
         "track": track,
         "model_fires": fires,
         "big": sum(1 for fire in fires if fire["size"] == "big"),

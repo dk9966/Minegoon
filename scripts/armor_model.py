@@ -2,18 +2,19 @@
 """OpenRouter-shaped stand-in for one request: a full set of diamond armor.
 
 The plugin calls this the way it calls OpenRouter. The planner model name is
-treated as the big model and the desk and advice names as the small one. Each
-call is appended to scripts/armor-model/calls.jsonl before it is answered, so
-a run still has the list if the plugin log is lost.
+treated as the big model and the desk name as the small one. Each call is
+appended to scripts/armor-model/calls.jsonl before it is answered, so a run
+still has the list if the plugin log is lost.
 
-It never orders strip mining. Diamond armor is one get_items for all 24
-diamonds, so the helper packs for one trip down and stays there, then one
-get_items per piece. The body decides how to reach the ore.
+It never orders strip mining. It mines diamonds in sight until all 24 are
+held, walking the caves whenever none are left in sight, then makes one of
+each piece.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,42 +33,25 @@ PLAN = {
 }
 
 
-def piece_done(briefing: str, piece: str) -> bool:
-    for line in briefing.splitlines():
-        if line.startswith("get_items") and f'"item":"{piece}"' in line and "-> ok " in line:
-            return True
-    return False
+def calls(briefing: str, tool: str, item: str) -> list[str]:
+    """The briefing's lines for `tool` calls on `item`, oldest first."""
+    return [line for line in briefing.splitlines() if line.startswith(f'{tool} {{"item":"{item}"')]
 
 
-def next_piece(briefing: str) -> str | None:
-    for piece in PIECES:
-        if not piece_done(briefing, piece):
-            return piece
-    return None
+def last_call(briefing: str) -> str:
+    so_far = re.search(r"^So far[^\n]*:\n(.*?)\nNow ", briefing, re.M | re.S)
+    made = [line for line in so_far.group(1).splitlines() if not line.startswith("note: ")] if so_far else []
+    return made[-1] if made else ""
+
+
+def diamonds_held(briefing: str) -> int:
+    mined = calls(briefing, "mine", "diamond")
+    held = re.search(r"holding (\d+)\.", mined[-1]) if mined else None
+    return int(held.group(1)) if held else 0
 
 
 def choose(body: dict) -> dict:
-    """An answer file: either a tool call or a JSON content object."""
     user = body["messages"][-1]["content"]
-    if "tools" not in body:
-        schema = body.get("response_format", {}).get("json_schema", {}).get("name", "")
-        if schema == "verdict":
-            return {"content": {
-                "possible": True,
-                "reason": "Diamond armor is crafted from diamonds, and diamonds are mined near y=-59.",
-                "ways": ["cave", "cavern"],
-                "biomes": [],
-                "visit": [],
-                "blocks": ["diamond_ore", "deepslate_diamond_ore"],
-            }}
-        if "diamond" not in user.splitlines()[0]:
-            return {"content": {"ways": [], "biomes": [], "visit": [], "note": ""}}
-        return {"content": {
-            "ways": ["cave", "cavern"],
-            "biomes": [],
-            "visit": [],
-            "note": "Stay near y=-59 and keep walking the caves.",
-        }}
     names = [tool["function"]["name"] for tool in body["tools"]]
     if "start_mission" in names:
         said = user
@@ -76,14 +60,18 @@ def choose(body: dict) -> dict:
                 said = line.split(" said: ", 1)[1]
                 break
         return {"tool": "start_mission", "arguments": {"request": said}}
-    if "get_items" not in names:
+    if "Plan: none yet" in user:
         return {"tool": "write_plan", "arguments": PLAN}
-    piece = next_piece(user)
-    if piece is None:
-        return {"tool": "finish", "arguments": {"summary": "Holding a full set of diamond armor."}}
-    if piece == PIECES[0] and not piece_done(user, "diamond"):
-        return {"tool": "get_items", "arguments": {"item": "diamond", "count": DIAMONDS}}
-    return {"tool": "get_items", "arguments": {"item": piece, "count": 1}}
+    held = diamonds_held(user)
+    if held < DIAMONDS:
+        last = last_call(user)
+        if last.startswith('mine {"item":"diamond"') and " -> failed " in last:
+            return {"tool": "explore", "arguments": {"for": "diamond", "way": "cave"}}
+        return {"tool": "mine", "arguments": {"item": "diamond", "count": DIAMONDS - held}}
+    for piece in PIECES:
+        if not any(" -> ok " in line for line in calls(user, "make", piece)):
+            return {"tool": "make", "arguments": {"item": piece, "count": 1}}
+    return {"tool": "finish", "arguments": {"summary": "Holding a full set of diamond armor."}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -94,19 +82,16 @@ class Handler(BaseHTTPRequestHandler):
         answer = choose(body)
         user = body["messages"][-1]["content"]
         size = "big" if model == "big" else "small"
-        what = answer.get("tool") or "json"
-        record = {"size": size, "model": model, "what": what, "arguments": answer.get("arguments") or answer.get("content")}
+        what = answer["tool"]
+        record = {"size": size, "model": model, "what": what, "arguments": answer["arguments"]}
         ROOT.mkdir(parents=True, exist_ok=True)
         with LOG.open("a") as log:
             log.write(json.dumps(record) + "\n")
         print(f"model fire: {size} {model} {what}", flush=True)
-        if "tool" in answer:
-            message = {"role": "assistant", "content": None, "tool_calls": [{
-                "id": "call-1", "type": "function",
-                "function": {"name": answer["tool"], "arguments": json.dumps(answer.get("arguments") or {})},
-            }]}
-        else:
-            message = {"role": "assistant", "content": json.dumps(answer["content"])}
+        message = {"role": "assistant", "content": None, "tool_calls": [{
+            "id": "call-1", "type": "function",
+            "function": {"name": answer["tool"], "arguments": json.dumps(answer["arguments"])},
+        }]}
         payload = {
             "model": model,
             "choices": [{"message": message}],

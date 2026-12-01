@@ -14,9 +14,8 @@ would choose. Point the lab's config at it:
 A front desk turn is picked from words in the sentence. A mission writes the
 plan scripted for its request, then makes that plan's calls in order, then
 finishes. A failed call makes it give up with that call's receipt, so a
-failure shows in the result instead of being worked around. Requests for a
-JSON answer (the advice calls) get a 503, as if the model were down, so the
-helper searches with what it knows. Every request and reply is appended to
+failure shows in the result instead of being worked around. A request that
+offers no tools gets a 503. Every request and reply is appended to
 scripted-model.jsonl next to this file.
 """
 
@@ -36,21 +35,33 @@ def have(item: str, count: int) -> dict:
 
 
 # Each request: words it contains, the plan's steps and done_when, and its calls.
+# The first match wins, so the spoken requests come before the typed gets.
 # Stone comes before logs: the pickaxe for stone is made from logs.
 MISSIONS = (
-    (("strip mine", "diamond"), ["Strip mine for 1 diamond"], [have("diamond", 1)], [
-        ("get_items", {"item": "diamond", "count": 1, "search": {"ways": ["dig"]}}),
+    (("strip mine", "diamond"), ["Dig a tunnel at diamond depth", "Mine 1 diamond"], [have("diamond", 1)], [
+        ("explore", {"for": "diamond", "way": "dig"}),
+        ("mine", {"item": "diamond", "count": 1}),
     ]),
-    (("wool", "plains"), ["Get 2 white wool from sheep in the plains"], [have("white_wool", 2)], [
-        ("get_items", {"item": "white_wool", "count": 2, "search": {"biomes": ["plains"]}}),
+    (("wool", "plains"), ["Roam the plains for sheep", "Hunt 2 white wool"], [have("white_wool", 2)], [
+        ("explore", {"for": "sheep", "way": "roam", "biomes": ["plains"]}),
+        ("hunt", {"item": "white_wool", "count": 2}),
     ]),
-    (("logs", "cobblestone"), ["Get 4 cobblestone", "Get 4 logs", "Come back"],
+    (("logs", "cobblestone"), ["Mine 4 cobblestone", "Mine 4 logs", "Come back"],
      [have("cobblestone", 4), have("oak_log", 4), {"kind": "near", "within": 4}], [
-        ("get_items", {"item": "cobblestone", "count": 4}),
-        ("get_items", {"item": "oak_log", "count": 4}),
+        ("mine", {"item": "cobblestone", "count": 4}),
+        ("mine", {"item": "oak_log", "count": 4}),
         ("come_to", {}),
     ]),
+    (("get 1 diamond",), ["Walk the caves to diamond depth", "Mine 1 diamond"], [have("diamond", 1)], [
+        ("explore", {"for": "diamond", "way": "cave"}),
+        ("mine", {"item": "diamond", "count": 1}),
+    ]),
+    (("get 2 white_wool",), ["Roam for sheep", "Hunt 2 white wool"], [have("white_wool", 2)], [
+        ("explore", {"for": "sheep", "way": "roam"}),
+        ("hunt", {"item": "white_wool", "count": 2}),
+    ]),
 )
+CANNOT = "bedrock can't be broken or crafted in survival"
 
 
 def desk(text: str) -> tuple[str, dict]:
@@ -59,20 +70,23 @@ def desk(text: str) -> tuple[str, dict]:
     if "carrying" in lowered or "holding" in lowered:
         return "inventory", {}
     if "bedrock" in lowered:
-        return "answer", {"text": "I can't get bedrock: it can't be broken or crafted in survival."}
+        return "answer", {"text": f"I can't get bedrock: {CANNOT}."}
     return "start_mission", {"request": said}
 
 
 def mission(briefing: str) -> tuple[str, dict]:
     request = re.search(r'^Request from [^:]*: "(.*)"$', briefing, re.M)
     lowered = request.group(1).lower() if request else ""
+    if "bedrock" in lowered:
+        return "give_up", {"reason": CANNOT}
     script = next((entry for entry in MISSIONS if all(word in lowered for word in entry[0])), None)
     if script is None:
         return "give_up", {"reason": f"the stand-in model has no script for {lowered!r}"}
     _, steps, done_when, calls = script
     if "Plan: none yet" in briefing:
         return "write_plan", {"steps": steps, "done_when": done_when}
-    log = briefing.split("So far:\n", 1)[1].split("\nNow ", 1)[0].splitlines() if "So far:" in briefing else []
+    so_far = re.search(r"^So far[^\n]*:\n(.*?)\nNow ", briefing, re.M | re.S)
+    log = so_far.group(1).splitlines() if so_far else []
     made = [line for line in log if not line.startswith("note: ") and not line.startswith("write_plan ")]
     if made and " -> failed " in made[-1]:
         return "give_up", {"reason": made[-1].split(" -> ", 1)[1]}
