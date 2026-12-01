@@ -40,8 +40,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Tag;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
@@ -125,10 +123,6 @@ public final class Foreman {
     private boolean feeding;
     private boolean replacingTool;
     private boolean rearming;
-    private boolean bedding;
-    private boolean sheltered;
-    /** Tonight it chose the caves over waiting up top, so packing up top is not started again. */
-    private boolean headedDown;
 
     public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner, Crew crew,
                    Tutor tutor, Zones zones, Results results, Database db, Logger log) {
@@ -456,9 +450,6 @@ public final class Foreman {
         feeding = false;
         replacingTool(false);
         rearming = false;
-        bedding = false;
-        sheltered = false;
-        headedDown = false;
         supplied.clear();
         upgraded.clear();
         packed.clear();
@@ -467,12 +458,11 @@ public final class Foreman {
 
     /**
      * Standing rules that are just how the game works: eat before you collapse,
-     * replace a dying tool, carry what a dangerous trip needs, carry a weapon
-     * after dark, and sleep when night catches you in the open. Returns true when
-     * it queued that work in front.
+     * replace a dying tool, carry what a dangerous trip needs, and carry a weapon
+     * after dark. Returns true when it queued that work in front.
      */
     private boolean prepare(Task task, Job job) {
-        if (job.step() instanceof Step.Meal || job.step() instanceof Step.Shelter) {
+        if (job.step() instanceof Step.Meal) {
             return false;
         }
         if (!crew.retreat().needsMeal()) {
@@ -483,11 +473,7 @@ public final class Foreman {
             board.addFront(task.id(), new Step.Meal());
             return true;
         }
-        // Drops despawn in five minutes, and a recover gives up after four. Digging in
-        // for the night would run that clock out, so the dropped things come first.
-        if (!(job.step() instanceof Step.Recover) && shelter(task)) {
-            return true;
-        }
+        // Drops despawn in five minutes, and a recover gives up after four, so the dropped things come first.
         if (job.step() instanceof Step.Recover) {
             return false;
         }
@@ -511,7 +497,6 @@ public final class Foreman {
         }
         if (!crew.sleeper().night()) {
             rearming = false;
-            bedding = false;
             return false;
         }
         if (!hasWeapon() && !rearming && !WEAPONS.contains(task.goal())
@@ -522,110 +507,7 @@ public final class Foreman {
         if (hasWeapon()) {
             rearming = false;
         }
-        if (!crew.sleeper().nightOnSurface() || job.step() instanceof Step.Sleep || bedding
-            || Tag.ITEMS_BEDS.isTagged(task.goal())) {
-            return false;
-        }
-        bedding = true;
-        if (crew.sleeper().hasBed()) {
-            say("It's night up here. I'll sleep and pick this up in the morning.");
-            board.addFront(task.id(), new Step.Sleep());
-            return true;
-        }
-        List<Step> bed = provision(ItemSet.of(Material.WHITE_BED), 1);
-        if (bed == null || bed.stream().anyMatch(Foreman::inTheWorld)) {
-            say("It's night, and I can't make a bed from what I have, so I'll keep going.");
-            return false;
-        }
-        bed.add(new Step.Sleep());
-        say("It's night up here. I'll make a bed and sleep.");
-        board.addAllFront(task.id(), bed);
-        return true;
-    }
-
-    /**
-     * Night in the open with no armor, or nothing to fight with, as just after
-     * a respawn: mobs come from every side up here, more than a bare body
-     * outlasts. A bed it has or can make on the spot skips the night; otherwise
-     * it digs in until morning. Once a night.
-     */
-    private boolean shelter(Task task) {
-        if (!crew.sleeper().night()) {
-            headedDown = false;
-        }
-        if (!crew.sleeper().nightOnSurface()) {
-            sheltered = false;
-            return false;
-        }
-        if (sheltered || hasWeapon() && armored()) {
-            return false;
-        }
-        sheltered = true;
-        crew.retreat().nightCovered();
-        if (hasWeapon() && headDown(task)) {
-            return true;
-        }
-        if (crew.sleeper().hasBed()) {
-            say("It's night up here. I'll sleep and pick this up in the morning.");
-            board.addFront(task.id(), new Step.Sleep());
-            return true;
-        }
-        List<Step> bed = provision(ItemSet.of(Material.WHITE_BED), 1);
-        if (bed != null && bed.stream().noneMatch(Foreman::inTheWorld)) {
-            bed.add(new Step.Sleep());
-            say("It's night up here. I'll make a bed and sleep.");
-            board.addAllFront(task.id(), bed);
-            return true;
-        }
-        say("It's night and I have " + (hasWeapon() ? "no armor" : "nothing to fight with")
-            + ", so I'll dig in until morning.");
-        board.addFront(task.id(), new Step.Shelter());
-        return true;
-    }
-
-    /**
-     * Night with a weapon and some food: caves are as dark by day, so waiting
-     * out the night up top only costs time when the rest of the job is below.
-     * Drops the food hunts still packed, keeps the rest of the packing, like
-     * logs, which is quick, and plans the goal again from what is held. True
-     * when the next goal job is then in the caves.
-     */
-    private boolean headDown(Task task) {
-        if (body.main().call(this::inventory).keySet().stream().noneMatch(Material::isEdible)) {
-            return false;
-        }
-        List<Job> hunts = unfinished(task.id()).stream()
-            .filter(job -> packingJobs.contains(job.id()) && job.step() instanceof Step.Hunt hunt
-                && hunt.item().members().stream().allMatch(Material::isEdible))
-            .toList();
-        List<Step> goal;
-        try {
-            goal = steps(task.id(), task.avoid());
-        } catch (Planner.Unplannable unplannable) {
-            return false;
-        }
-        Optional<Step> first = goal.stream().filter(Foreman::inTheWorld).findFirst();
-        if (first.isEmpty() || !crew.prospector().underground(first.get())) {
-            return false;
-        }
-        hunts.forEach(board::complete);
-        Map<Material, Integer> held = body.main().call(this::inventory);
-        for (Job job : unfinished(task.id())) {
-            if (packingJobs.contains(job.id()) && job.step() instanceof Step.Smelt smelt
-                && smelt.output().members().stream().allMatch(Material::isEdible)) {
-                int raw = smelt.input().members().stream().mapToInt(item -> held.getOrDefault(item, 0)).sum();
-                board.complete(job);
-                if (raw > 0) {
-                    board.addFront(task.id(), new Step.Smelt(smelt.input(), smelt.output(), raw));
-                    unfinished(task.id()).stream().findFirst().ifPresent(cook -> packingJobs.add(cook.id()));
-                }
-            }
-        }
-        replanBehindPacking(task, goal);
-        headedDown = true;
-        say("It's night up here" + (hunts.isEmpty() ? ", and" : ". I have some food, and")
-            + " the rest of the job is down in the caves, so I'll head down now instead of waiting out the night.");
-        return true;
+        return false;
     }
 
     /**
@@ -646,13 +528,6 @@ public final class Foreman {
         return board.jobs(taskId).stream()
             .filter(job -> job.status() == Job.Status.OPEN || job.status() == Job.Status.ACTIVE)
             .toList();
-    }
-
-    private boolean armored() {
-        return body.main().call(() -> {
-            AttributeInstance armor = body.player().getAttribute(Attribute.ARMOR);
-            return armor != null && armor.getValue() >= 1;
-        });
     }
 
     /**
@@ -860,8 +735,6 @@ public final class Foreman {
             case Step.Grow grow -> crew.farmer().grow(grow, start + grow.count());
             case Step.Fill fill -> crew.filler().fill(fill, start + fill.count());
             case Step.Meal meal -> crew.gatherer().forage();
-            case Step.Sleep sleep -> crew.sleeper().sleep();
-            case Step.Shelter shelter -> crew.sleeper().shelter(crew.retreat().ignoringHunger());
             case Step.Craft craft -> {
                 int left = craft.times() - (inspector.have(craft.output()) - start) / craft.yield();
                 if (left > 0) {
@@ -916,11 +789,6 @@ public final class Foreman {
                 yield true;
             }
             case TOOL -> true;
-            case NIGHT -> {
-                crew.retreat().nightCovered();
-                shelter(task);
-                yield true;
-            }
             case FULL -> {
                 comeBack(task, needed.getMessage());
                 yield false;
@@ -994,7 +862,7 @@ public final class Foreman {
      * false only if no plan exists even then.
      */
     private boolean replan(long taskId, Set<String> avoid) {
-        if (underOpenSky() && !headedDown) {
+        if (underOpenSky()) {
             packed.remove(taskId);
         }
         try {
@@ -1176,8 +1044,6 @@ public final class Foreman {
             case Step.Smelt smelt -> smelt.count();
             case Step.Deliver deliver -> deliver.count();
             case Step.Meal meal -> 0;
-            case Step.Sleep sleep -> 0;
-            case Step.Shelter shelter -> 0;
             case Step.Recover recover -> 0;
         };
         int done = Math.abs(inspector.have(job.step().counted()) - job.baseline());
