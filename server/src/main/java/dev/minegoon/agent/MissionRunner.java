@@ -9,7 +9,6 @@ import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.jobs.Mission.Line;
 import dev.minegoon.jobs.MissionBoard;
-import dev.minegoon.jobs.Task;
 import dev.minegoon.models.ModelClient;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelFires;
@@ -18,6 +17,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -26,11 +28,15 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
- * Works a mission through on the foreman's worker thread, one tool call per
- * turn. Each turn the model gets a fresh, short briefing: the request, the
- * plan, one line per call so far with its receipt, and the helper's state
- * now. There is no chat history to reread, so a late turn costs what an early
- * one does, and a mission carries on after a restart from what is saved.
+ * Works a mission through on the worker thread, one tool call per turn. The
+ * model decides every step: each tool does one thing and stops with the
+ * reason when it cannot go on, and nothing chooses the next step but the
+ * model. Each turn the model gets a fresh, short briefing: the request, the
+ * plan, the latest calls with their receipts, and the helper's state now.
+ * There is no chat history to reread, so a late turn costs what an early one
+ * does, and a mission carries on after a restart from what is saved. While
+ * the model thinks, the helper stands guard: it fights off what attacks and
+ * heals.
  *
  * The planner model writes the plan and takes every turn after something went
  * wrong or changed. The cheap model takes the turns where things go to plan.
@@ -45,42 +51,63 @@ public final class MissionRunner {
     private static final int MODEL_TRIES = 3;
     private static final int NEAR_BY_DEFAULT = 4;
     private static final int MAX_NEAR = 64;
+    /** The same call failing this many times in a row means the model is not reading its receipts. */
+    private static final int SAME_FAILURES = 3;
+    /** Log lines in the briefing. Older ones are left out, so a long mission stays cheap to brief. */
+    private static final int RECENT_LINES = 40;
 
     private static final String SYSTEM = """
         You control %s, a helper player in Minecraft Java 26.3 survival, to carry out one player's request.
-        Each turn you call exactly one tool. The helper does it, and you read a receipt: what the game shows
-        happened. Receipts are the truth, not what was hoped.
+        You decide every step. Each turn you call exactly one tool; the helper does that one thing and you read
+        a receipt: what the game shows happened. Receipts are the truth, not what was hoped.
         First write the plan with write_plan. A plan is not the goal said again: it gets the helper from where
         it stands now, with what it holds now, to the goal. Before writing it, call plan_preview for what the
-        player wants (for a set of armor or tools, the shared material is enough) to see every step from the current
-        inventory and where each raw material is found; use inventory or look_around if you need more. Then
-        write stages in order, each with:
+        player wants (for a set of armor or tools, the shared material is enough) to see every step from the
+        current inventory, where each raw material is found, the explore moves that suit it, and what to carry
+        for a dangerous trip; use inventory or look_around if you need more. Then write stages in order, each
+        with:
         - aim: what the stage achieves, such as "a stone pickaxe and a sword" or "24 diamonds";
-        - get: every item the stage gathers, crafts, smelts or hunts, with counts, including tools, fuel, food
-          and torches the later stages need, not only the end product;
+        - get: every item the stage gathers, crafts, smelts or hunts, with counts, including tools, fuel, food,
+          torches and blocks the later stages need, not only the end product;
         - where: where the helper goes and how it finds that place: biome, height (y), a forest, a cliff, a
           cave mouth or ravine, mountains, a structure, back to the player;
-        - do: the actions, in order;
+        - do: the tool calls, in order;
         - watch_for: what can go wrong in that place and what to do about it.
         Then if_then: what the helper does when things change along the way, at least for night, hunger, low
-        health, a tool wearing out, creepers, skeletons and crowds of monsters, endermen (never look at them),
-        lava and water underground, no way down found, getting lost, and dying with items on the ground.
-        Survival facts to plan with: wood, then a crafting table and wooden pickaxe; stone for stone tools and a
-        furnace; iron (best near y=14, in caves and cliffs) smelted for an iron pickaxe, which diamond needs;
-        diamonds near y=-59, reached through big caves and deep ravines, which mountains have most of; coal or
-        wood for fuel; cooked meat for food; the helper does not dig tunnels or stairs unless the player asked;
-        the helper runs from monsters and fights only one that keeps up, so plan around them, not to kill them.
+        health, a tool wearing out, a full inventory, creepers, skeletons and crowds of monsters, endermen
+        (never look at them), lava and water underground, no way down found, getting lost, and dying.
         Last, done_when: checks the game can test once the whole request is done (the helper has N of an item,
         or is within R blocks of a player). Choose checks that all hold at the end, after anything is handed
         over. Players read the plan in chat, so write it in plain words.
-        get_items does long work on its own: it plans, gathers, crafts, smelts, and fights for everything an
-        item needs, and packs what a dangerous trip takes before it goes. Ask it for the item the player wants,
-        not for the parts, with one exception: when several items need the same material from a long trip, such
-        as diamonds for a set of diamond armor, first ask for all of that material in one call, so the helper
-        goes down once, then ask for each item.
-        Give get_items a search only when the player said how or where to look, and use the dig way only when
-        they asked for strip or branch mining.
-        When a step fails, read why, then try another way or write a new plan.
+        How the tools work:
+        - mine, hunt, farm and fill work only on what is in sight, and stop with the reason when they cannot
+          go on. explore makes one move to a better place to look; follow it with the tool that gets the
+          thing. When nothing suitable is in sight, explore with a move plan_preview lists for that thing, and
+          with new_ground when those keep failing. When a move has nowhere to go, pick another.
+        - make crafts and smelts from what is held, the crafting table and furnace included. When it says what
+          to get first, get that.
+        - Counts are how many more to get, not totals.
+        - Monsters that attack are fought or run from on the spot, and low health is healed by waiting and
+          eating, also while you think. Everything else is yours to decide.
+        Rules of thumb:
+        - Eat when food is 14 or less and the helper holds food. With no food, hunt or harvest some before
+          going on.
+        - When a receipt says a tool is about to break, make another before going on, or pass wear_out to use
+          it up when another cannot be made yet. A better pickaxe or sword is worth making when what is held
+          makes it without a trip.
+        - Night under the open sky without armor: sleep if the helper holds a bed, otherwise dig_in, unless the
+          next work is underground, where night makes no difference.
+        - Before a deep trip, carry what plan_preview lists for it: food, blocks, a sword or axe, torches.
+        - A full inventory: drop what the plan does not need, such as dirt, gravel and extra cobblestone.
+        - After a death, call recover_items with the place in the note straight away; the items vanish.
+        - Dig (explore dig) only when the player asked for strip or branch mining, or open ways keep failing.
+        - When something turned up where the plan did not expect, or a way of looking kept failing, save a
+          lesson with learn.
+        Survival facts to plan with: wood, then a crafting table and wooden pickaxe; stone for stone tools and a
+        furnace; iron (best near y=14, in caves and cliffs) smelted for an iron pickaxe, which diamond needs;
+        diamonds near y=-59, reached through big caves and deep ravines, which mountains have most of; coal or
+        wood for fuel; cooked meat for food.
+        When a step fails, read why and choose what to do next; write a new plan when the old one no longer fits.
         Call finish with a one-sentence summary once the request is done; it checks done_when first. Call
         give_up with the reason when the request cannot be done in survival or keeps failing. Both are said in
         chat for you, so use say only for something the player needs to hear now.
@@ -93,16 +120,18 @@ public final class MissionRunner {
     private final BiPredicate<Check, Mission> met;
     private final Consumer<String> say;
     private final LongSupplier clock;
+    private final Runnable guard;
     private final String helperName;
     private final ModelFires fires;
 
     /**
      * {@code tools} are what the helper can do; the runner adds write_plan,
      * finish, and give_up. {@code met} tells whether a check holds in the game.
+     * {@code guard} runs over and over while the model thinks, about a tick each.
      */
     public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
-                         LongSupplier clock, String helperName, ModelFires fires) {
+                         LongSupplier clock, Runnable guard, String helperName, ModelFires fires) {
         this.model = model;
         this.agent = agent;
         this.missions = missions;
@@ -112,6 +141,7 @@ public final class MissionRunner {
         this.met = met;
         this.say = say;
         this.clock = clock;
+        this.guard = guard;
         this.helperName = helperName;
         this.fires = fires;
     }
@@ -119,44 +149,35 @@ public final class MissionRunner {
     /** Runs a mission until it ends, pauses, or the worker is interrupted. */
     public void run(long id) {
         try {
-            carryOn(mission(id));
+            interrupted(mission(id));
             while (turn(mission(id))) {
                 // Each turn reads the mission afresh.
             }
         } catch (Cancelled stopped) {
             throw stopped;
         } catch (RuntimeException broken) {
-            end(id, Task.Status.BLOCKED, "something went wrong on my side: " + broken.getMessage());
+            end(id, Mission.Status.BLOCKED, "something went wrong on my side: " + broken.getMessage());
             throw broken;
         }
     }
 
-    /**
-     * A call that was running when the work stopped. One that was fetching a
-     * task carries on with it; anything else is over, and the model reads that.
-     */
-    private void carryOn(Mission mission) {
-        if (mission.status() != Task.Status.ACTIVE) {
-            return;
+    /** A call that was running when the work stopped is over, and the model reads that. */
+    private void interrupted(Mission mission) {
+        if (mission.status() == Mission.Status.ACTIVE) {
+            mission.pending().ifPresent(line -> missions.close(mission.id(),
+                Receipt.refused(line.tool(), "Interrupted before it finished.")));
         }
-        mission.pending().ifPresent(line -> {
-            if (line.task() == null) {
-                missions.close(mission.id(), Receipt.refused(line.tool(), "Interrupted before it finished."));
-            } else {
-                act(mission.id(), new ToolCall(line.tool(), line.args(), null), "carried on");
-            }
-        });
     }
 
     /** One turn. False once the mission is no longer active. */
     private boolean turn(Mission mission) {
-        if (mission.status() != Task.Status.ACTIVE) {
+        if (mission.status() != Mission.Status.ACTIVE) {
             return false;
         }
         boolean strong = mission.needsPlanner();
         Optional<String> over = overLimit(mission, strong);
         if (over.isPresent()) {
-            end(mission.id(), Task.Status.BLOCKED, over.get());
+            end(mission.id(), Mission.Status.BLOCKED, over.get());
             say.accept("I'm stopping " + mission.describe() + ": " + over.get() + ".");
             return false;
         }
@@ -190,12 +211,12 @@ public final class MissionRunner {
         switch (call.name()) {
             case FINISH -> {
                 String summary = new Args(call.arguments()).text("summary");
-                end(id, Task.Status.DONE, summary);
+                end(id, Mission.Status.DONE, summary);
                 say.accept(summary);
             }
             case GIVE_UP -> {
                 String reason = new Args(call.arguments()).text("reason");
-                end(id, Task.Status.BLOCKED, reason);
+                end(id, Mission.Status.BLOCKED, reason);
                 say.accept("I can't do that: " + reason);
             }
             default -> {
@@ -214,19 +235,41 @@ public final class MissionRunner {
     /** Asks the chosen model for one call, trying again on errors. Null when it cannot be reached. */
     private ToolCall pick(Mission mission, String chosen, JsonArray tools) {
         String system = SYSTEM.formatted(helperName);
+        String briefing = briefing(mission);
         for (int attempt = 1; ; attempt++) {
             try {
-                return model.pick(chosen, system, briefing(mission), tools);
+                return guarded(() -> model.pick(chosen, system, briefing, tools));
             } catch (IOException e) {
                 if (Thread.currentThread().isInterrupted()) {
                     throw new Cancelled();
                 }
                 if (attempt == MODEL_TRIES) {
-                    end(mission.id(), Task.Status.BLOCKED, "the model could not be reached: " + e.getMessage());
+                    end(mission.id(), Mission.Status.BLOCKED, "the model could not be reached: " + e.getMessage());
                     say.accept("I'm stopping " + mission.describe() + ": I can't reach the model.");
                     return null;
                 }
             }
+        }
+    }
+
+    /** Waits for the model on its own thread, standing guard on this one until it answers. */
+    private ToolCall guarded(Callable<ToolCall> ask) throws IOException {
+        FutureTask<ToolCall> answer = new FutureTask<>(ask);
+        Thread.ofVirtual().name("minegoon-model").start(answer);
+        try {
+            while (!answer.isDone()) {
+                guard.run();
+            }
+            return answer.get();
+        } catch (InterruptedException stopped) {
+            throw new Cancelled();
+        } catch (ExecutionException failed) {
+            if (failed.getCause() instanceof IOException io) {
+                throw io;
+            }
+            throw failed.getCause() instanceof RuntimeException broken ? broken : new IllegalStateException(failed);
+        } finally {
+            answer.cancel(true);
         }
     }
 
@@ -241,12 +284,13 @@ public final class MissionRunner {
             return Optional.of("it has taken more than " + agent.maxMinutes() + " minutes");
         }
         List<Line> calls = mission.log().stream().filter(Line::isCall).toList();
-        if (calls.size() >= 2) {
-            Line last = calls.getLast();
-            Line before = calls.get(calls.size() - 2);
-            if (last.failed() && before.failed() && last.tool().equals(before.tool())
-                && last.args().equals(before.args())) {
-                return Optional.of(last.tool() + " failed twice the same way: " + last.receipt().observed());
+        if (calls.size() >= SAME_FAILURES) {
+            List<Line> latest = calls.subList(calls.size() - SAME_FAILURES, calls.size());
+            Line last = latest.getLast();
+            if (latest.stream().allMatch(call -> call.failed() && call.tool().equals(last.tool())
+                && call.args().equals(last.args()))) {
+                return Optional.of(last.tool() + " failed " + SAME_FAILURES + " times in a row the same way: "
+                    + last.receipt().observed());
             }
         }
         return Optional.empty();
@@ -265,9 +309,12 @@ public final class MissionRunner {
                 : mission.plan().doneWhen().stream().map(Check::describe).collect(Collectors.joining("; ")))
                 .append('\n');
         }
-        if (!mission.log().isEmpty()) {
-            text.append("So far:\n").append(mission.log().stream().map(Line::describe)
-                .collect(Collectors.joining("\n"))).append('\n');
+        List<Line> log = mission.log();
+        if (!log.isEmpty()) {
+            int skipped = Math.max(0, log.size() - RECENT_LINES);
+            text.append("So far").append(skipped == 0 ? "" : " (" + skipped + " earlier lines left out)").append(":\n")
+                .append(log.subList(skipped, log.size()).stream().map(Line::describe)
+                    .collect(Collectors.joining("\n"))).append('\n');
         }
         text.append("Now ").append(toolbox.state()).append(".\n");
         text.append("Turn ").append(mission.turns() + 1).append(" of ").append(agent.maxTurns()).append('.');
@@ -373,7 +420,7 @@ public final class MissionRunner {
             });
     }
 
-    private void end(long id, Task.Status status, String reason) {
+    private void end(long id, Mission.Status status, String reason) {
         missions.setStatus(id, status, reason);
     }
 

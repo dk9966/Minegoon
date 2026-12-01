@@ -3,7 +3,7 @@ package dev.minegoon.agent;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Commands.Speaker;
-import dev.minegoon.jobs.Foreman;
+import dev.minegoon.jobs.Worker;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
 import java.util.List;
@@ -21,20 +21,20 @@ public final class DeskTools {
         "watch", "chase", "free", "back");
 
     private final Commands commands;
-    private final Foreman foreman;
+    private final Worker worker;
     private final MissionBoard missions;
     private final Senses senses;
 
-    public DeskTools(Commands commands, Foreman foreman, MissionBoard missions, Senses senses) {
+    public DeskTools(Commands commands, Worker worker, MissionBoard missions, Senses senses) {
         this.commands = commands;
-        this.foreman = foreman;
+        this.worker = worker;
         this.missions = missions;
         this.senses = senses;
     }
 
     public List<Tool<Speaker>> all() {
-        return List.of(answer(), status(), senses.inventoryTool(), senses.lookAroundTool(), command(), get(),
-            startMission(), amendMission());
+        return List.of(answer(), status(), senses.inventoryTool(), senses.lookAroundTool(), command(), startMission(),
+            amendMission());
     }
 
     private Tool<Speaker> answer() {
@@ -46,15 +46,15 @@ public final class DeskTools {
 
     private Tool<Speaker> status() {
         return Tool.of("status", "Says what the helper is working on and how far it has got.",
-            (args, speaker) -> Receipt.confirmed("status", String.join(" ", foreman.status())));
+            (args, speaker) -> Receipt.confirmed("status", String.join(" ", worker.status())));
     }
 
     private Tool<Speaker> command() {
         String names = COMMANDS.stream().map(name -> "\"" + name + "\"").collect(Collectors.joining(", "));
         return Tool.of("command", """
-            Does one of the instant commands. come: walk to the speaker. give: hand over what the last task got. \
+            Does one of the instant commands. come: walk to the speaker. give: hand over what the last mission got. \
             stop: drop all work. pause and resume. protect: never dig within radius blocks of the speaker. \
-            allow: may dig player-made blocks within radius for the current task. watch: let the speaker see \
+            allow: may dig player-made blocks within radius for the current mission. watch: let the speaker see \
             through the helper's eyes. chase: carry the speaker's camera behind and above the helper, in third \
             person. free: stop following but stay in spectator where the camera is. back: end watching and \
             return the speaker to where they started.""", """
@@ -72,30 +72,13 @@ public final class DeskTools {
             });
     }
 
-    private Tool<Speaker> get() {
-        return Tool.of("get", """
-            Fetches a number of one item and brings it to the speaker. Only for a request that is just an item \
-            and a number, with nothing said about how or where to look and nothing else to do.""", """
-            {"type": "object", "properties": {
-              "item": {"type": "string", "description": "A Minecraft item id, such as oak_log"},
-              "count": {"type": "integer", "minimum": 1, "maximum": %d,
-                        "description": "a few is 3, some is 8, a stack is 64"}
-            }, "required": ["item", "count"]}""".formatted(Commands.MAX_COUNT), (args, speaker) -> {
-                int count = args.count("count");
-                String item = args.text("item");
-                commands.handle(speaker, "!get " + count + " " + item);
-                return Receipt.confirmed("get", "");
-            });
-    }
-
     private Tool<Speaker> startMission() {
         return Tool.of("start_mission", """
-            Starts work on anything that needs the helper to act and is more than a plain get: several items, \
-            a way or place to search, or something to do after, such as coming back. Restate the request in \
-            full, with every detail the speaker gave.""", """
+            Starts work on anything that needs the helper to act, such as getting items, finding something, or \
+            going somewhere. Restate the request in full, with every detail the speaker gave.""", """
             {"type": "object", "properties": {"request": {"type": "string"}}, "required": ["request"]}""",
             (args, speaker) -> {
-                foreman.undertake(speaker.id(), speaker.name(), speaker.location(), args.text("request"));
+                worker.undertake(speaker.id(), speaker.name(), speaker.location(), args.text("request"));
                 return Receipt.confirmed("start_mission", "On it.");
             });
     }

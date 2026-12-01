@@ -6,7 +6,7 @@ import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Mover;
-import dev.minegoon.jobs.Step;
+import dev.minegoon.planner.Step;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
@@ -27,32 +27,33 @@ public final class Filler {
     private final Mover mover;
     private final Retreat retreat;
     private final Vision vision;
-    private final Prospector prospector;
 
-    public Filler(Body body, Mover mover, Retreat retreat, Vision vision, Prospector prospector) {
+    public Filler(Body body, Mover mover, Retreat retreat, Vision vision) {
         this.body = body;
         this.mover = mover;
         this.retreat = retreat;
         this.vision = vision;
-        this.prospector = prospector;
     }
 
+    /** Fills from sources in sight until the inventory holds {@code target}. */
     public void fill(Step.Fill step, int target) {
-        Prospector.Search search = prospector.search(step);
+        String what = ItemSet.key(step.fluid());
         Set<Pos> skipped = new HashSet<>();
         int misses = 0;
         while (count(step.item()) < target) {
             retreat.check();
             List<Pos> sources = vision.blocks(Set.of(step.fluid()), 1,
-                candidate -> !skipped.contains(candidate.pos()) && search.reachable(candidate.pos())
+                candidate -> !skipped.contains(candidate.pos())
                     && source(candidate.view().data(candidate.pos().x(), candidate.pos().y(), candidate.pos().z())));
             if (sources.isEmpty()) {
-                search.next(retreat);
-                continue;
+                throw new ActionFailed("no more " + what + " in sight that I can fill from");
             }
             Pos at = sources.getFirst();
             if (!mover.walk(Goal.reach(at), retreat)) {
-                search.missed(at, retreat);
+                skipped.add(at);
+                if (++misses >= MAX_MISSES) {
+                    throw new ActionFailed("I couldn't get to the " + what + " in sight");
+                }
                 continue;
             }
             boolean filled = body.main().call(() -> {
@@ -64,7 +65,6 @@ public final class Filler {
                 return FakePlayer.use(body.player());
             });
             if (filled) {
-                search.found();
                 vision.touched(at);
             } else {
                 skipped.add(at);

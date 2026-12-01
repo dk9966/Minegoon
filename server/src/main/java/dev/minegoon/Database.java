@@ -13,39 +13,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/** The plugin's SQLite file: tasks, jobs, missions, zones, placed blocks, and an event log. */
+/** The plugin's SQLite file: missions, zones, placed blocks, and an event log. */
 public final class Database implements AutoCloseable {
 
     private static final String SCHEMA = """
-        CREATE TABLE IF NOT EXISTS tasks (
-            id INTEGER PRIMARY KEY,
-            owner TEXT,
-            owner_name TEXT,
-            goal TEXT NOT NULL,
-            count INTEGER NOT NULL,
-            status TEXT NOT NULL,
-            reason TEXT,
-            world TEXT NOT NULL,
-            home_x REAL NOT NULL,
-            home_y REAL NOT NULL,
-            home_z REAL NOT NULL,
-            avoid TEXT NOT NULL DEFAULT '',
-            deaths INTEGER NOT NULL DEFAULT 0,
-            model_calls INTEGER NOT NULL DEFAULT 0,
-            created_at INTEGER NOT NULL,
-            finished_at INTEGER
-        );
-        CREATE TABLE IF NOT EXISTS jobs (
-            id INTEGER PRIMARY KEY,
-            task_id INTEGER NOT NULL REFERENCES tasks(id),
-            position INTEGER NOT NULL,
-            kind TEXT NOT NULL,
-            spec TEXT NOT NULL,
-            status TEXT NOT NULL,
-            attempts INTEGER NOT NULL DEFAULT 0,
-            baseline INTEGER,
-            last_error TEXT
-        );
+        DROP TABLE IF EXISTS jobs;
+        DROP TABLE IF EXISTS tasks;
         CREATE TABLE IF NOT EXISTS zones (
             id INTEGER PRIMARY KEY,
             kind TEXT NOT NULL,
@@ -53,7 +26,7 @@ public final class Database implements AutoCloseable {
             x INTEGER NOT NULL,
             z INTEGER NOT NULL,
             radius INTEGER NOT NULL,
-            task_id INTEGER
+            mission_id INTEGER
         );
         CREATE TABLE IF NOT EXISTS placed_blocks (
             world TEXT NOT NULL,
@@ -78,12 +51,13 @@ public final class Database implements AutoCloseable {
             model_calls INTEGER NOT NULL DEFAULT 0,
             strong_calls INTEGER NOT NULL DEFAULT 0,
             cost REAL NOT NULL DEFAULT 0,
+            deaths INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL,
             finished_at INTEGER
         );
         CREATE TABLE IF NOT EXISTS events (
             id INTEGER PRIMARY KEY,
-            task_id INTEGER,
+            mission_id INTEGER,
             kind TEXT NOT NULL,
             detail TEXT NOT NULL,
             at INTEGER NOT NULL
@@ -95,9 +69,9 @@ public final class Database implements AutoCloseable {
     }
 
     private static final List<Added> ADDED = List.of(
-        new Added("tasks", "search", "TEXT"),
-        new Added("tasks", "mission_id", "INTEGER"),
-        new Added("events", "mission_id", "INTEGER"));
+        new Added("events", "mission_id", "INTEGER"),
+        new Added("zones", "mission_id", "INTEGER"),
+        new Added("missions", "deaths", "INTEGER NOT NULL DEFAULT 0"));
 
     private final Connection connection;
 
@@ -192,11 +166,6 @@ public final class Database implements AutoCloseable {
 
     public <T> Optional<T> first(String sql, Row<T> row, Object... args) {
         return query(sql, row, args).stream().findFirst();
-    }
-
-    public void log(Long taskId, String kind, String detail) {
-        insert("INSERT INTO events (task_id, kind, detail, at) VALUES (?, ?, ?, ?)",
-            taskId, kind, detail, System.currentTimeMillis());
     }
 
     private void rollback() {

@@ -4,9 +4,11 @@ import dev.minegoon.actions.Body;
 import dev.minegoon.agent.DeskTools;
 import dev.minegoon.agent.DoneWhen;
 import dev.minegoon.agent.FrontDesk;
+import dev.minegoon.agent.HelperTools;
 import dev.minegoon.agent.MissionRunner;
-import dev.minegoon.agent.MissionTools;
 import dev.minegoon.agent.Senses;
+import dev.minegoon.agent.Tool;
+import dev.minegoon.agent.Toolbox;
 import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
@@ -16,15 +18,12 @@ import dev.minegoon.chat.AdminCommand;
 import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Peek;
 import dev.minegoon.chat.Watch;
-import dev.minegoon.jobs.Foreman;
-import dev.minegoon.jobs.Inspector;
-import dev.minegoon.jobs.JobBoard;
+import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
-import dev.minegoon.jobs.Tutor;
+import dev.minegoon.jobs.Worker;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Lessons;
-import dev.minegoon.models.Advisor;
 import dev.minegoon.models.ModelClient;
 import dev.minegoon.models.ModelFires;
 import dev.minegoon.planner.Cookbook;
@@ -34,6 +33,7 @@ import dev.minegoon.safety.BreakPolicy;
 import dev.minegoon.safety.Zones;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
+import dev.minegoon.trips.Crew;
 import dev.minegoon.trips.Farmer;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
@@ -83,8 +83,6 @@ import org.bukkit.plugin.Plugin;
 public final class Session {
 
     private static final double SPAR_DISTANCE = 8;
-    /** How often a running task is checked for progress. */
-    private static final int WATCH_TICKS = 20 * 20;
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
@@ -110,7 +108,7 @@ public final class Session {
     private Retreat retreat;
     private Fighter fighter;
     private Results results;
-    private Foreman foreman;
+    private Worker worker;
     private Watch watch;
     private Peek peek;
     private Reflexes reflexes;
@@ -177,17 +175,14 @@ public final class Session {
         }
         helper.tick();
         reflexes.tick();
-        if (Bukkit.getCurrentTick() % WATCH_TICKS == 0) {
-            Thread.ofVirtual().name("minegoon-watch").start(foreman::watch);
-        }
         watch.tick();
         peek.tick();
     }
 
     /** Stops the helper and closes its files. The world stays loaded. */
     public void shutdown() {
-        if (foreman != null) {
-            foreman.shutdown();
+        if (worker != null) {
+            worker.shutdown();
         }
         if (peek != null) {
             peek.closeAll();
@@ -201,7 +196,7 @@ public final class Session {
         listeners.forEach(HandlerList::unregisterAll);
         listeners.clear();
         closeDb();
-        foreman = null;
+        worker = null;
         fighter = null;
         prospector = null;
         results = null;
@@ -223,7 +218,7 @@ public final class Session {
             sender.sendMessage("Reset only works on the practice server (lab: true in config.yml).");
             return;
         }
-        foreman.stop();
+        worker.stop();
         helper.reset();
         helper.morning();
         prospector.forget();
@@ -270,7 +265,7 @@ public final class Session {
             monster.setTarget(player);
             opponents.add(monster.getUniqueId());
         }
-        foreman.spar(opponents, results::spar);
+        worker.spar(opponents, results::spar);
         sender.sendMessage("Sparring " + count + " " + type.getKey().getKey() + ".");
     }
 
@@ -283,7 +278,7 @@ public final class Session {
         World world = helper.player().getWorld();
         Pos target = new Pos(x, y != null ? y : world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1, z);
         Goal goal = y != null ? Goal.near(target, 1.5) : Goal.column(target, 1.5);
-        foreman.drill("goto", () -> {
+        worker.drill("goto", () -> {
             Pos from = mover.feet();
             int began = Bukkit.getCurrentTick();
             double blocks = Math.hypot(target.x() - from.x(), target.z() - from.z());
@@ -375,32 +370,32 @@ public final class Session {
         prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helperName, log);
         fighter = new Fighter(body, mover);
         retreat = new Retreat(main, helper, fighter);
-        Foreman.Crew crew = new Foreman.Crew(
-            new Gatherer(body, mover, miner, pickup, retreat, vision, prospector),
+        Crew crew = new Crew(
+            new Gatherer(body, mover, miner, pickup, retreat, vision),
             new Crafter(body, miner, placer, pickup),
             new Homecoming(body, mover, tunneler, pickup, fighter, retreat.homeward()),
             retreat,
-            new Farmer(body, mover, miner, pickup, retreat, vision, prospector),
-            new Filler(body, mover, retreat, vision, prospector),
+            new Farmer(body, mover, miner, pickup, retreat, vision),
+            new Filler(body, mover, retreat, vision),
             new Sleeper(body, miner, mover, placer, pickup),
             fighter,
             prospector);
         results = new Results(folder.resolve("results.jsonl"));
         ModelFires fires = new ModelFires(results::modelFire, log, helper::say);
-        Tutor tutor = new Tutor(knowledge, shared.lessons(),
-            new Advisor(shared.router(), settings.adviceModel(), log, fires), vision, structures, main,
-            helper::player, Names::biome, log);
 
-        MissionBoard missions = new MissionBoard(db, results::record);
-        Inspector inspector = new Inspector(main, helper);
-        foreman = new Foreman(body, new JobBoard(db), missions, inspector, new Planner(shared.cookbook()),
-            crew, tutor, zones, results, db, log);
+        MissionBoard missions = new MissionBoard(db, ended -> {
+            zones.endMission(ended.id());
+            results.record(ended);
+        });
+        worker = new Worker(body, missions, crew, log);
         Senses senses = new Senses(main, helper, vision, structures, crew.sleeper());
+        List<Tool<Commands.Speaker>> tools = new HelperTools(crew, new Planner(shared.cookbook()), shared.cookbook(),
+            knowledge, shared.lessons(), vision, senses, body, Names::biome).all();
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
-            new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, Names::biome).all(),
-            senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
+            tools.stream().map(tool -> tool.on(Mission::asker)).toList(), senses::state,
+            new DoneWhen(main, helper, senses)::met, helper::say, System::currentTimeMillis, retreat::standGuard,
             helperName, fires);
-        foreman.runMissionsWith(runner::run);
+        worker.runMissionsWith(runner::run);
         helper.onDeath(spot -> {
             diedAt = Bukkit.getCurrentTick();
             org.bukkit.entity.Player dead = helper.player();
@@ -410,24 +405,25 @@ public final class Session {
                     + (cause == null ? "unknown" : cause.getCause().name().toLowerCase()) + ", fighting "
                     + fighter.engaged() + ", around: " + Bestiary.nearby(dead, 16));
             }
-            foreman.onDeath(spot);
+            worker.onDeath(spot);
         });
 
         watch = new Watch(plugin, helper);
         peek = new Peek(plugin, helper);
-        commands = new Commands(helper, foreman, zones, watch, peek);
+        commands = new Commands(helper, worker, shared.router()::enabled, zones, watch, peek);
         desk = new FrontDesk(shared.router(), settings.agent().deskModel(),
-            new DeskTools(commands, foreman, missions, senses).all(), missions, foreman, results, fires, helper::say,
+            new DeskTools(commands, worker, missions, senses).all(), missions, worker, results, fires, helper::say,
             log, helperName);
         listen(helper);
         listen(watch);
         listen(peek);
         listen(new BreakGuard(helper, policy, results::guardCaught, plugin.getLogger()));
-        admin = new AdminCommand(helper, commands, desk, foreman, missions, peek, settings.lab());
+        admin = new AdminCommand(helper, commands, desk, worker, new Toolbox<>(tools, senses::state), missions,
+            results, peek, settings.lab());
 
         reflexes = new Reflexes(helper, fighter::engaged, fighter::running);
         helper.spawn();
-        foreman.resumeAfterRestart();
+        worker.resumeAfterRestart();
         plugin.getLogger().info(helperName + " is in " + worldName + ".");
     }
 

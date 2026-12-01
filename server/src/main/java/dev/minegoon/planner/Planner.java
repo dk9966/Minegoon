@@ -1,7 +1,6 @@
 package dev.minegoon.planner;
 
 import dev.minegoon.ItemSet;
-import dev.minegoon.jobs.Step;
 import dev.minegoon.planner.Cookbook.Craft;
 import dev.minegoon.planner.Cookbook.Fill;
 import dev.minegoon.planner.Cookbook.Grow;
@@ -10,15 +9,12 @@ import dev.minegoon.planner.Cookbook.Ingredient;
 import dev.minegoon.planner.Cookbook.Mine;
 import dev.minegoon.planner.Cookbook.Smelt;
 import dev.minegoon.planner.Cookbook.Way;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntFunction;
-import java.util.stream.Collectors;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 
@@ -48,61 +44,21 @@ public final class Planner {
     }
 
     public static final class Unplannable extends Exception {
-        private final ItemSet unknown;
-
         Unplannable(String reason) {
             super(reason);
-            this.unknown = null;
         }
 
         /** Nothing in the cookbook gets {@code unknown}. */
         Unplannable(ItemSet unknown) {
-            super("I don't know a survival way to get " + unknown.name());
-            this.unknown = unknown;
-        }
-
-        /** The items with no known way to get them, when that is why planning failed. */
-        public Optional<ItemSet> unknown() {
-            return Optional.ofNullable(unknown);
+            this("I don't know a survival way to get " + unknown.name());
         }
     }
 
-    /** From now on, {@code items} can be mined from {@code blocks}. */
-    public void learn(ItemSet items, Set<Material> blocks) {
-        book.learn(items, blocks);
-    }
-
-    /** The cookbook ways a step stands for, so a replan can avoid them. */
-    public static Set<String> waysBehind(Step step) {
-        String way = switch (step) {
-            case Step.Gather gather -> "mine";
-            case Step.Hunt hunt -> "hunt";
-            case Step.Grow grow -> "grow";
-            case Step.Fill fill -> "fill";
-            case Step.Craft craft -> "craft";
-            case Step.Smelt smelt -> "smelt";
-            case Step.Deliver deliver -> null;
-            case Step.Recover recover -> null;
-            case Step.Meal meal -> null;
-            case Step.Sleep sleep -> null;
-            case Step.Shelter shelter -> null;
-        };
-        if (way == null) {
-            return Set.of();
-        }
-        return step.counted().members().stream()
-            .map(item -> way + ":" + ItemSet.key(item))
-            .collect(Collectors.toUnmodifiableSet());
-    }
-
-    /** Ends with handing the goal items over. */
-    public List<Step> plan(ItemSet goal, int count, Map<Material, Integer> inventory, Set<String> avoid)
-            throws Unplannable {
-        Session session = new Session(inventory, avoid);
+    /** The steps from {@code inventory} to holding {@code count} of {@code goal}. */
+    public List<Step> plan(ItemSet goal, int count, Map<Material, Integer> inventory) throws Unplannable {
+        Session session = new Session(inventory);
         session.need(goal, count, 0);
-        List<Step> steps = new ArrayList<>(session.steps());
-        steps.add(new Step.Deliver(goal, count));
-        return steps;
+        return session.steps();
     }
 
     /**
@@ -111,15 +67,13 @@ public final class Planner {
      * pickaxe), is undone and the next one is tried.
      */
     private final class Session {
-        private final Set<String> avoid;
         private final Set<ItemSet> making = new HashSet<>();
         private final Map<String, Pending> steps = new LinkedHashMap<>();
         private Stock stock;
         private int tries;
 
-        Session(Map<Material, Integer> inventory, Set<String> avoid) {
+        Session(Map<Material, Integer> inventory) {
             this.stock = new Stock(inventory);
-            this.avoid = avoid;
         }
 
         private record Saved(Stock stock, Map<String, Integer> amounts) {
@@ -148,7 +102,7 @@ public final class Planner {
                 throw new Unplannable("making " + items.name() + " would need " + items.name() + " first");
             }
             try {
-                List<Way> ways = book.ways(items, avoid);
+                List<Way> ways = book.ways(items);
                 if (ways.isEmpty()) {
                     throw new Unplannable(items);
                 }

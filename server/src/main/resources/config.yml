@@ -2,14 +2,13 @@ helper:
   name: Builder
 
 openrouter:
-  # Paste the key here on the server only. "get 5 diamond" and the other
-  # commands work with or without a key. With a key, a sentence that names the
-  # helper goes to the desk model, which answers it, acts on it at once, or
-  # starts a mission: the planner model writes a plan, then the helper works
-  # through it one tool at a time, with the desk model taking the turns that
-  # go to plan. When a search keeps coming up empty the advice model is asked
-  # once where to look; good advice is kept in lessons.json. Without a key,
-  # the helper searches with what it knows.
+  # Paste the key here on the server only. Without a key the helper can come,
+  # give, protect, and let you watch, but not get things: a model decides
+  # every step of the work. With a key, a sentence that names the helper goes
+  # to the desk model, which answers it, acts on it at once, or starts a
+  # mission, as "get 5 diamond" does: the planner model writes a plan, then
+  # calls the helper's tools one at a time, with the desk model taking the
+  # turns that go to plan. What the models learn is kept in lessons.json.
   api-key: ""
   # Any server that answers OpenRouter's chat completions API.
   url: https://openrouter.ai/api/v1/chat/completions
@@ -17,14 +16,13 @@ openrouter:
   timeout-seconds: 90
   planner-model: anthropic/claude-opus-5.5
   desk-model: google/gemini-3.8-flash
-  advice-model: google/gemini-3.8-flash
   fallback-model: anthropic/claude-opus-5.5
 
 # How much one mission may use before it stops and says why.
 agent:
-  max-turns: 40
-  max-strong-calls: 12
-  max-minutes: 90
+  max-turns: 300
+  max-strong-calls: 60
+  max-minutes: 120
 
 # Practice server only: enables /minegoon reset and spar.
 lab: false

@@ -7,10 +7,9 @@ The lab points openrouter.url at this process. Each call is written to
 scripts/live-model/pending/<id>.json. The process waits until
 scripts/live-model/answers/<id>.json appears, then answers the game.
 
-An answer is either a tool call or a JSON object:
+An answer is a tool call:
 
-    {"tool": "write_plan", "arguments": {"steps": ["..."], "done_when": []}}
-    {"content": {"possible": false, "reason": "...", "ways": [], "biomes": [], "visit": [], "blocks": []}}
+    {"tool": "mine", "arguments": {"item": "oak_log", "count": 4}}
 
 This is how a model that is not behind OpenRouter can still drive a lab pass.
 The pending files are the briefings. Nothing here chooses a tool on its own.
@@ -32,15 +31,6 @@ LOG = ROOT / "calls.jsonl"
 WAIT_SECONDS = 170
 
 
-def brief(body: dict) -> str:
-    message = body["messages"][-1]["content"]
-    if "tools" in body:
-        names = ", ".join(tool["function"]["name"] for tool in body["tools"])
-        return f"tools [{names}]\n{message}"
-    schema = body.get("response_format", {}).get("json_schema", {}).get("name", "json")
-    return f"json {schema}\n{message}"
-
-
 class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
@@ -51,12 +41,11 @@ class Handler(BaseHTTPRequestHandler):
         (PENDING / f"{call_id}.json").write_text(json.dumps({
             "id": call_id,
             "model": (body.get("models") or [body.get("model", "")])[0],
-            "kind": "tool" if "tools" in body else "json",
-            "tools": [tool["function"]["name"] for tool in body.get("tools", [])],
+            "tools": [tool["function"]["name"] for tool in body["tools"]],
             "system": body["messages"][0]["content"],
             "user": body["messages"][-1]["content"],
         }, indent=2))
-        print(f"waiting {call_id}: {brief(body).splitlines()[0]}", flush=True)
+        print(f"waiting {call_id}: {body['messages'][-1]['content'].splitlines()[0]}", flush=True)
         answer_path = ANSWERS / f"{call_id}.json"
         deadline = time.time() + WAIT_SECONDS
         while time.time() < deadline and not answer_path.exists():
@@ -67,13 +56,10 @@ class Handler(BaseHTTPRequestHandler):
         answer = json.loads(answer_path.read_text())
         model = (body.get("models") or ["live"])[0]
         user = body["messages"][-1]["content"]
-        if "tool" in answer:
-            message = {"role": "assistant", "content": None, "tool_calls": [{
-                "id": "call-1", "type": "function",
-                "function": {"name": answer["tool"], "arguments": json.dumps(answer.get("arguments") or {})},
-            }]}
-        else:
-            message = {"role": "assistant", "content": json.dumps(answer["content"])}
+        message = {"role": "assistant", "content": None, "tool_calls": [{
+            "id": "call-1", "type": "function",
+            "function": {"name": answer["tool"], "arguments": json.dumps(answer.get("arguments") or {})},
+        }]}
         self.reply(200, {
             "id": call_id,
             "model": model,

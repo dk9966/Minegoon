@@ -24,7 +24,7 @@ public final class MissionBoard {
 
     private static final String MISSION = """
         SELECT id, owner, owner_name, request, status, reason, world, home_x, home_y, home_z, plan, log,
-               model_calls, strong_calls, cost, created_at
+               model_calls, strong_calls, cost, deaths, created_at
         FROM missions
         """;
 
@@ -41,7 +41,7 @@ public final class MissionBoard {
         return db.insert("""
             INSERT INTO missions (owner, owner_name, request, status, world, home_x, home_y, home_z, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, owner == null ? null : owner.toString(), ownerName, request, Task.Status.ACTIVE.name(),
+            """, owner == null ? null : owner.toString(), ownerName, request, Mission.Status.ACTIVE.name(),
             home.getWorld().getName(), home.getX(), home.getY(), home.getZ(), System.currentTimeMillis());
     }
 
@@ -58,7 +58,7 @@ public final class MissionBoard {
         return db.query(MISSION + "ORDER BY id DESC LIMIT ?", this::mission, limit);
     }
 
-    public void setStatus(long id, Task.Status status, String reason) {
+    public void setStatus(long id, Mission.Status status, String reason) {
         db.update("UPDATE missions SET status = ?, reason = ?, finished_at = ? WHERE id = ?",
             status.name(), reason, status.finished() ? System.currentTimeMillis() : null, id);
         if (status.finished()) {
@@ -96,9 +96,8 @@ public final class MissionBoard {
         editPending(id, line -> line.closed(receipt));
     }
 
-    /** The running call is fetching this task, so it can carry on with it after a restart or a death. */
-    public void fetching(long id, long taskId) {
-        editPending(id, line -> line.fetching(taskId));
+    public void died(long id) {
+        db.update("UPDATE missions SET deaths = deaths + 1 WHERE id = ?", id);
     }
 
     private void editPending(long id, UnaryOperator<Line> change) {
@@ -126,11 +125,12 @@ public final class MissionBoard {
         String plan = row.getString("plan");
         String log = row.getString("log");
         return new Mission(row.getLong("id"), owner == null ? null : UUID.fromString(owner),
-            row.getString("owner_name"), row.getString("request"), Task.Status.valueOf(row.getString("status")),
+            row.getString("owner_name"), row.getString("request"), Mission.Status.valueOf(row.getString("status")),
             row.getString("reason"), row.getString("world"),
             row.getDouble("home_x"), row.getDouble("home_y"), row.getDouble("home_z"),
             plan == null ? null : gson.fromJson(plan, Mission.Plan.class),
             log.isEmpty() ? List.of() : Arrays.stream(log.split("\n")).map(line -> gson.fromJson(line, Line.class)).toList(),
-            row.getInt("model_calls"), row.getInt("strong_calls"), row.getDouble("cost"), row.getLong("created_at"));
+            row.getInt("model_calls"), row.getInt("strong_calls"), row.getDouble("cost"), row.getInt("deaths"),
+            row.getLong("created_at"));
     }
 }

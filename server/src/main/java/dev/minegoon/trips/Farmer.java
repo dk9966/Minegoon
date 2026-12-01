@@ -8,7 +8,7 @@ import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
-import dev.minegoon.jobs.Step;
+import dev.minegoon.planner.Step;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
@@ -29,6 +29,7 @@ import org.bukkit.block.data.Ageable;
 public final class Farmer {
 
     private static final int MAX_FEEDS = 8;
+    private static final int MAX_MISSES = 3;
     private static final Set<Material> SOIL = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK, Material.FARMLAND);
 
     private final Body body;
@@ -37,31 +38,30 @@ public final class Farmer {
     private final Pickup pickup;
     private final Retreat retreat;
     private final Vision vision;
-    private final Prospector prospector;
 
-    public Farmer(Body body, Mover mover, Miner miner, Pickup pickup, Retreat retreat, Vision vision,
-                  Prospector prospector) {
+    public Farmer(Body body, Mover mover, Miner miner, Pickup pickup, Retreat retreat, Vision vision) {
         this.body = body;
         this.mover = mover;
         this.miner = miner;
         this.pickup = pickup;
         this.retreat = retreat;
         this.vision = vision;
-        this.prospector = prospector;
     }
 
+    /** Grows on soil in sight until the inventory holds {@code target} of the crop. */
     public void grow(Step.Grow step, int target) {
-        Prospector.Search search = prospector.search(step);
+        int misses = 0;
         while (count(step.crop()) < target) {
             retreat.check();
             Optional<Pos> soil = findSoil();
             if (soil.isEmpty()) {
-                search.next(retreat);
-                continue;
+                throw new ActionFailed("no soil in sight to plant on");
             }
-            search.found();
             Pos plot = soil.get();
             if (!mover.walk(Goal.reach(plot), retreat)) {
+                if (++misses >= MAX_MISSES) {
+                    throw new ActionFailed("I couldn't get to the soil in sight");
+                }
                 continue;
             }
             Pos crop = plant(step, plot);

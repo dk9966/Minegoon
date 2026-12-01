@@ -1,67 +1,49 @@
 package dev.minegoon.trips;
 
 import dev.minegoon.MainThread;
+import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.spawn.Helper;
-import java.util.EnumSet;
-import java.util.Set;
+import dev.minegoon.world.Blocks;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
-import dev.minegoon.world.Blocks;
-import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
 
 /**
- * The rules trips check between moves. Most trouble is handled on the spot:
- * anything attacking is run from (see {@link Fighter#defend}), low health is waited out while eating, and a
- * full inventory drops its junk. What needs other work first is thrown as
- * {@link Needed}: no food left, no room even after dropping junk, or the last
- * tool for the job about to break.
+ * The rules trips check between moves. What cannot wait for a model is done
+ * on the spot: anything attacking is run from or fought (see
+ * {@link Fighter#defend}), and low health is waited out while eating. What is
+ * a choice ends the trip as {@link Stopped}, with the reason, for the model to
+ * decide: hungry with nothing to eat, a full inventory, the last tool for the
+ * job about to break, and night falling on a helper in the open without armor.
  */
 public final class Retreat implements Checkpoint {
 
     private static final double LOW_HEALTH = 10;
     private static final double HEALED = 16;
-    static final int REGENERATES_AT = 18;
+    private static final int REGENERATES_AT = 18;
     private static final int HEAL_SECONDS = 90;
     private static final int HUNGRY = 6;
-    private static final int MEAL = 10;
+    private static final int BITE_TICKS = 40;
     private static final double WORN = 0.05;
-    private static final int NEVER = 32767;
-    private static final Set<Material> JUNK = EnumSet.of(
-        Material.DIRT, Material.GRAVEL, Material.GRANITE, Material.DIORITE, Material.ANDESITE, Material.TUFF,
-        Material.CALCITE, Material.DRIPSTONE_BLOCK, Material.POINTED_DRIPSTONE, Material.NETHERRACK,
-        Material.COBBLESTONE, Material.COBBLED_DEEPSLATE,
-        Material.ROTTEN_FLESH, Material.POISONOUS_POTATO, Material.SPIDER_EYE);
 
-    public enum Reason { HUNGRY, FULL, TOOL, NIGHT }
-
-    public static final class Needed extends RuntimeException {
-        private final Reason reason;
-
-        public Needed(Reason reason, String message) {
+    /** A trip ended for something the model should choose about. */
+    public static final class Stopped extends RuntimeException {
+        public Stopped(String message) {
             super(message);
-            this.reason = reason;
-        }
-
-        public Reason reason() {
-            return reason;
         }
     }
 
     private final MainThread main;
     private final Helper helper;
     private final Fighter fighter;
-    private volatile boolean nightCovered;
-    private volatile Set<Material> keep = Set.of();
-    private volatile boolean spendingLastTool;
+    /** Night in the open was already reported tonight, so a trip the model sends out anyway carries on. */
+    private volatile boolean nightReported;
 
     public Retreat(MainThread main, Helper helper, Fighter fighter) {
         this.main = main;
@@ -69,22 +51,17 @@ public final class Retreat implements Checkpoint {
         this.fighter = fighter;
     }
 
-    /** Items the current work needs, so they are never dropped as junk. */
-    public void keep(Set<Material> items) {
-        keep = Set.copyOf(items);
-    }
-
     @Override
     public void check() {
         steady(false);
     }
 
-    /** Hunger does not end this trip. Used while the helper is out getting food. */
+    /** Hunger does not end this trip. Used while the helper waits out the night. */
     public Checkpoint ignoringHunger() {
         return () -> steady(true);
     }
 
-    /** Fights and heals, but needs nothing: on the way home the trip is over. */
+    /** Fights and heals, but stops for nothing: on the way home, and while the model thinks. */
     public Checkpoint homeward() {
         return () -> {
             fighter.defend();
@@ -92,16 +69,19 @@ public final class Retreat implements Checkpoint {
         };
     }
 
-    /** While a replacement is being made, the worn tool may be used to the end to make it. */
-    public void spendLastTool(boolean spending) {
-        spendingLastTool = spending;
+    /** One tick of standing guard while the helper waits on the model: fights off what attacks, and heals. */
+    public void standGuard() {
+        if (main.call(() -> helper.online() && !helper.player().isDead())) {
+            fighter.defend();
+            heal(true);
+        }
+        main.sleep(1);
     }
 
     /**
      * Also stops when every tool that passes {@code needed} is about to break, or
      * the last one broke. A worn tool's last uses still go on targets already in
-     * sight; it is replaced when there are none left to spend them on. Work that
-     * needs no tool, such as logs, never stops for one.
+     * sight. Work that needs no tool, such as logs, never stops for one.
      */
     public Checkpoint guarding(Predicate<ItemStack> needed, BooleanSupplier targetInSight) {
         return new Checkpoint() {
@@ -110,69 +90,46 @@ public final class Retreat implements Checkpoint {
             @Override
             public void check() {
                 steady(false);
-                if (spendingLastTool) {
-                    return;
-                }
                 Tools tools = main.call(() -> tools(helper.player(), needed));
                 hadTool |= tools != Tools.NONE;
-                if (tools == Tools.NONE && hadTool || tools == Tools.WORN && !targetInSight.getAsBoolean()) {
-                    throw new Needed(Reason.TOOL, "my last tool for this is about to break");
+                if (tools == Tools.NONE && hadTool) {
+                    throw new Stopped("my last tool for this broke");
+                }
+                if (tools == Tools.WORN && !targetInSight.getAsBoolean()) {
+                    throw new Stopped("my last tool for this is about to break");
                 }
             }
         };
     }
 
-    /** The helper should go get food before the trip falls over. */
-    public boolean needsMeal() {
-        return main.call(() -> {
+    /** Eats what it holds until health can come back. Returns how many bites it took. */
+    public int eat() {
+        if (main.call(() -> !Food.any(helper.player()))) {
+            throw new ActionFailed("I have nothing to eat");
+        }
+        int bites = 0;
+        while (main.call(() -> {
             Player player = helper.player();
-            return player != null && !player.isDead() && player.getFoodLevel() <= MEAL && !Food.any(player);
-        });
-    }
-
-    /**
-     * When every tool that passes {@code needed} is nearly broken, the material
-     * of the best one, so a replacement can be crafted. Null if any of them is fine,
-     * or if the helper has none.
-     */
-    public Material wornTool(Predicate<ItemStack> needed) {
-        return main.call(() -> {
-            Player player = helper.player();
-            if (player == null) {
-                return null;
-            }
-            Material best = null;
-            boolean healthy = false;
-            for (ItemStack stack : player.getInventory().getStorageContents()) {
-                if (stack == null || !needed.test(stack)) {
-                    continue;
-                }
-                if (!worn(stack)) {
-                    healthy = true;
-                } else if (best == null || stack.getType().getMaxDurability() > best.getMaxDurability()) {
-                    best = stack.getType();
-                }
-            }
-            return healthy ? null : best;
-        });
-    }
-
-    /** Tonight is taken care of: the helper is dug in or asleep, or chose to carry on. */
-    public void nightCovered() {
-        nightCovered = true;
+            return player.getFoodLevel() < REGENERATES_AT && Food.any(player) && Reflexes.eat(player, REGENERATES_AT);
+        })) {
+            bites++;
+            main.sleep(BITE_TICKS);
+        }
+        return bites;
     }
 
     private void steady(boolean hungerIsFine) {
         fighter.defend();
         heal(hungerIsFine);
         if (!hungerIsFine && main.call(this::starving)) {
-            throw new Needed(Reason.HUNGRY, "I ran out of food");
+            throw new Stopped("I'm hungry and have nothing to eat");
         }
         if (!hungerIsFine && main.call(this::exposed)) {
-            throw new Needed(Reason.NIGHT, "It's getting dark and I have no armor");
+            nightReported = true;
+            throw new Stopped("it's getting dark, I'm under the open sky, and I have no armor");
         }
-        if (main.call(this::stillFull)) {
-            throw new Needed(Reason.FULL, "my inventory is full of things I need");
+        if (main.call(this::full)) {
+            throw new Stopped("my inventory is full");
         }
     }
 
@@ -194,7 +151,7 @@ public final class Retreat implements Checkpoint {
                 }
                 case STARVING -> {
                     if (!hungerIsFine) {
-                        throw new Needed(Reason.HUNGRY, "I'm hurt and have nothing to eat");
+                        throw new Stopped("I'm hurt and have nothing to eat");
                     }
                     return;
                 }
@@ -243,18 +200,18 @@ public final class Retreat implements Checkpoint {
     }
 
     /**
-     * Night under the open sky with no armor. Out there mobs spawn on every
-     * dark patch of ground and come from all sides, more than a bare body
-     * outlasts.
+     * Night under the open sky with no armor, not yet reported tonight. Out
+     * there mobs spawn on every dark patch of ground and come from all sides,
+     * more than a bare body outlasts.
      */
     private boolean exposed() {
         Player player = helper.player();
         if (player == null || player.isDead() || !Sleeper.nightNow(player)) {
-            nightCovered = false;
+            nightReported = false;
             return false;
         }
         AttributeInstance armor = player.getAttribute(Attribute.ARMOR);
-        return !nightCovered && (armor == null || armor.getValue() < 1)
+        return !nightReported && (armor == null || armor.getValue() < 1)
             && player.getEyeLocation().getBlock().getLightFromSky() > 0;
     }
 
@@ -263,22 +220,9 @@ public final class Retreat implements Checkpoint {
         return player != null && !player.isDead() && player.getFoodLevel() <= HUNGRY && !Food.any(player);
     }
 
-    /** Drops junk when the inventory is full. True when that did not free a slot. */
-    private boolean stillFull() {
+    private boolean full() {
         Player player = helper.player();
-        if (player == null || player.isDead() || player.getInventory().firstEmpty() != -1) {
-            return false;
-        }
-        PlayerInventory inventory = player.getInventory();
-        for (int slot = 0; slot < inventory.getStorageContents().length; slot++) {
-            ItemStack stack = inventory.getItem(slot);
-            if (stack != null && JUNK.contains(stack.getType()) && !keep.contains(stack.getType())) {
-                inventory.setItem(slot, null);
-                Item dropped = player.getWorld().dropItem(player.getEyeLocation(), stack);
-                dropped.setPickupDelay(NEVER);
-            }
-        }
-        return inventory.firstEmpty() == -1;
+        return player != null && !player.isDead() && player.getInventory().firstEmpty() == -1;
     }
 
     /** No tool that passes {@code needed} is in good shape: they are all worn, or there are none. */

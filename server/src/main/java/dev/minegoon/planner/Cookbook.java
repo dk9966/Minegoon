@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -37,11 +36,6 @@ public final class Cookbook {
 
     public sealed interface Way {
         ItemSet output();
-
-        /** Identifies this way for one output item, so a failing way can be avoided on replanning. */
-        default String id(Material item) {
-            return getClass().getSimpleName().toLowerCase(Locale.ROOT) + ":" + ItemSet.key(item);
-        }
     }
 
     /** {@code ripe} crops are broken only at full growth. */
@@ -109,22 +103,11 @@ public final class Cookbook {
         return book;
     }
 
-    /**
-     * Adds a source that no recipe or table had, such as one a model named. The
-     * book is shared by every helper, so reads and this write take turns.
-     */
-    public synchronized void learn(ItemSet items, Set<Material> blocks) {
-        for (Material item : items.members()) {
-            add(item, new Mine(ItemSet.of(item), blocks, toolsFor(blocks), false));
-        }
-        settleCosts();
-    }
-
-    public synchronized double cost(ItemSet items) {
+    public double cost(ItemSet items) {
         return items.members().stream().mapToDouble(this::cost).min().orElse(Double.POSITIVE_INFINITY);
     }
 
-    public synchronized double cost(Material item) {
+    public double cost(Material item) {
         return costs.getOrDefault(item, Double.POSITIVE_INFINITY);
     }
 
@@ -134,11 +117,10 @@ public final class Cookbook {
      * covers them all ("any planks from any log"), so the world decides which
      * wood is used.
      */
-    public synchronized List<Way> ways(ItemSet items, Set<String> avoid) {
+    public List<Way> ways(ItemSet items) {
         Map<Material, List<Way>> usable = new LinkedHashMap<>();
         for (Material member : items.members()) {
             List<Way> found = ways.getOrDefault(member, List.of()).stream()
-                .filter(way -> !avoid.contains(way.id(member)))
                 .filter(way -> wayCost(way) < Double.POSITIVE_INFINITY)
                 .sorted(Comparator.comparingDouble(this::wayCost))
                 .toList();

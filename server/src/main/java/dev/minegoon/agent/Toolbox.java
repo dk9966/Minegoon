@@ -63,7 +63,7 @@ public final class Toolbox<C> {
             return tool.action().run(new Args(call.arguments()), context);
         } catch (Args.Refused bad) {
             return Receipt.refused(call.name(), bad.getMessage());
-        } catch (ActionFailed | Retreat.Needed failure) {
+        } catch (ActionFailed | Retreat.Stopped failure) {
             if (Thread.currentThread().isInterrupted()) {
                 throw new Cancelled();
             }

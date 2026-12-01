@@ -2,6 +2,7 @@ package dev.minegoon.agent;
 
 import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread;
+import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
@@ -27,6 +28,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
 
 /** What the helper can tell about itself and what is around it, in words for a model. */
 public final class Senses {
@@ -66,9 +68,14 @@ public final class Senses {
         });
     }
 
+    /** How many of any of {@code items} the helper holds. */
+    public int have(ItemSet items) {
+        return main.call(() -> helper.online() ? Hands.count(helper.player(), items) : 0);
+    }
+
     /** Everything the helper holds, counted by item. */
-    public String inventory() {
-        Map<Material, Integer> counts = main.call(() -> {
+    public Map<Material, Integer> counts() {
+        return main.call(() -> {
             Map<Material, Integer> held = new EnumMap<>(Material.class);
             if (helper.online()) {
                 for (ItemStack stack : helper.player().getInventory().getContents()) {
@@ -79,12 +86,32 @@ public final class Senses {
             }
             return held;
         });
-        if (counts.isEmpty()) {
-            return "Holding nothing.";
-        }
-        return "Holding " + counts.entrySet().stream()
-            .map(entry -> entry.getValue() + " " + ItemSet.key(entry.getKey()))
-            .collect(Collectors.joining(", ")) + ".";
+    }
+
+    /** Everything the helper holds, counted by item, with the uses left on each tool and piece of armor. */
+    public String inventory() {
+        List<String> parts = main.call(() -> {
+            Map<Material, Integer> counts = new TreeMap<>();
+            List<String> worn = new ArrayList<>();
+            if (helper.online()) {
+                for (ItemStack stack : helper.player().getInventory().getContents()) {
+                    if (stack == null || stack.getType().isAir()) {
+                        continue;
+                    }
+                    int max = stack.getType().getMaxDurability();
+                    if (max > 0 && stack.getItemMeta() instanceof Damageable meta) {
+                        worn.add(ItemSet.key(stack.getType()) + " (" + (max - meta.getDamage()) + "/" + max
+                            + " uses left)");
+                    } else {
+                        counts.merge(stack.getType(), stack.getAmount(), Integer::sum);
+                    }
+                }
+            }
+            List<String> all = new ArrayList<>(worn);
+            counts.forEach((item, count) -> all.add(count + " " + ItemSet.key(item)));
+            return all;
+        });
+        return parts.isEmpty() ? "Holding nothing." : "Holding " + String.join(", ", parts) + ".";
     }
 
     /** Biomes, structures, and creatures in sight, and where the given blocks are, if any are. */
@@ -138,7 +165,7 @@ public final class Senses {
     }
 
     public <C> Tool<C> inventoryTool() {
-        return Tool.of("inventory", "Says everything the helper is holding.",
+        return Tool.of("inventory", "Says everything the helper is holding, with the uses left on each tool.",
             (args, context) -> Receipt.confirmed("inventory", inventory()));
     }
 

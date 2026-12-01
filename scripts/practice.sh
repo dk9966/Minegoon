@@ -4,6 +4,7 @@
 #
 #   scripts/practice.sh [runs] [count] [item]     e.g. scripts/practice.sh 5 3 iron_ingot
 #
+# Each trip is a mission, so the config needs an OpenRouter key.
 # FRESH=1 deletes the practice world first; the fixed seed regenerates the same one.
 # TIMEOUT sets the seconds allowed per trip (default 1200).
 set -euo pipefail
@@ -23,8 +24,9 @@ rcon() {
   docker exec minegoon-practice rcon-cli "$@"
 }
 
-lines() {
-  [[ -f "$results" ]] && wc -l < "$results" | tr -d ' ' || echo 0
+# Only mission lines: model calls and desk turns write lines of their own.
+missions() {
+  if [[ -f "$results" ]]; then grep -c '^{"mission":' "$results" || true; else echo 0; fi
 }
 
 echo "Building the plugin"
@@ -55,19 +57,19 @@ for ((run = 1; run <= runs; run++)); do
   echo "Trip $run of $runs: get $count $item"
   rcon minegoon reset >/dev/null
   rcon time set day >/dev/null
-  before="$(lines)"
+  before="$(missions)"
   rcon minegoon get "$count" "$item" >/dev/null
   waited=0
-  while [[ "$(lines)" -le "$before" && "$waited" -lt "$timeout" ]]; do
+  while [[ "$(missions)" -le "$before" && "$waited" -lt "$timeout" ]]; do
     sleep 10
     waited=$((waited + 10))
   done
-  if [[ "$(lines)" -le "$before" ]]; then
-    echo "  timed out, stopping the task"
+  if [[ "$(missions)" -le "$before" ]]; then
+    echo "  timed out, stopping the mission"
     rcon minegoon stop >/dev/null
     sleep 2
   fi
-  tail -n 1 "$results" | tee -a "$out"
+  grep '^{"mission":' "$results" | tail -n 1 | tee -a "$out"
 done
 
 echo "Results saved to $out"

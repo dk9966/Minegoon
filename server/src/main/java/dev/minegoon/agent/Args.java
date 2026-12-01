@@ -71,6 +71,18 @@ public final class Args {
         return has(name) ? number(name, low, high) : fallback;
     }
 
+    /** A yes or no that is no when left out. */
+    public boolean flag(String name) {
+        if (!has(name)) {
+            return false;
+        }
+        JsonElement value = json.get(name);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+            throw new Refused(name + " must be true or false");
+        }
+        return value.getAsBoolean();
+    }
+
     /** How many of an item, up to what a typed get allows. */
     public int count(String name) {
         return number(name, 1, Commands.MAX_COUNT);
