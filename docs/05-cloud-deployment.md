@@ -202,7 +202,7 @@ Many Apex servers restart on a schedule, and Apex itself occasionally restarts f
 
 ## Zoom in: the bot (Phase 1)
 
-`packages/body` is the hello bot. It connects with the settings in `.env`, logs in through AuthMe, walks to whoever types `!come`, and reconnects after any disconnect. It can only see players within its view distance, so from further away a player gives their coordinates (F3): `!come <x> <y> <z>`, or `!come <x> <z>` without the height. A newer `!come` from anyone replaces the walk in progress. `compose.yaml` runs it on Node 24 as a non-root user with `restart: unless-stopped`.
+`packages/body` is the hello bot. It connects with the settings in `.env`, logs in through AuthMe, walks to whoever types `!come`, and reconnects after any disconnect. `compose.yaml` runs it on Node 24 as a non-root user with `restart: unless-stopped`.
 
 One fix that every Mineflayer bot needs on 26.3: since 26.3, the server allows one position update per client tick and only resets that limit when the client sends `tick_end`. Mineflayer 4.39 never sends it, so without a fix every bot is kicked for "invalid player movement" about a second after joining ([mineflayer#4189](https://github.com/PrismarineJS/mineflayer/issues/4189)). `packages/body/src/tickEnd.ts` sends `tick_end` after each movement packet. Remove it once Mineflayer ships its own fix.
 
