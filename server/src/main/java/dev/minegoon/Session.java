@@ -360,7 +360,7 @@ public final class Session {
         db = new Database(folder.resolve("minegoon.db"));
         Zones zones = new Zones(db);
         BreakPolicy policy = new BreakPolicy(db, zones);
-        helper = new Helper(plugin, helperName, worldName);
+        helper = new Helper(plugin, helperName, settings.nicknames(), worldName);
         Body body = new Body(main, helper, policy);
 
         Logger log = plugin.getLogger();
@@ -418,7 +418,7 @@ public final class Session {
         commands = new Commands(helper, foreman, zones, watch, peek);
         desk = new FrontDesk(shared.router(), settings.agent().deskModel(),
             new DeskTools(commands, foreman, missions, senses).all(), missions, foreman, results, fires, helper::say,
-            log, helperName);
+            log, helper.names());
         listen(helper);
         listen(watch);
         listen(peek);

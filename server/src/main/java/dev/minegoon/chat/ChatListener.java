@@ -6,6 +6,7 @@ import dev.minegoon.agent.FrontDesk;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -15,7 +16,7 @@ import org.bukkit.event.Listener;
 /**
  * Reads chat. A sentence for the helper, such as "get me 5 diamonds" or one
  * that names it, goes to its front desk: a model reads it and picks the code
- * to run. Three kinds skip the model: a ! line, which runs that command as
+ * to run. Its nicknames count as naming it. Three kinds skip the model: a ! line, which runs that command as
  * typed; a plain stop, pause, resume or come, which must act at once; and,
  * with no key, any plain command. One helper hears every player. Several
  * helpers each hear the world they are standing in.
@@ -63,8 +64,8 @@ public final class ChatListener implements Listener {
     }
 
     private boolean mentions(Session session, String text) {
-        Pattern mention = Pattern.compile("\\b" + Pattern.quote(session.helper().name()) + "\\b", Pattern.CASE_INSENSITIVE);
-        return mention.matcher(text).find();
+        String names = session.helper().names().stream().map(Pattern::quote).collect(Collectors.joining("|"));
+        return Pattern.compile("\\b(" + names + ")\\b", Pattern.CASE_INSENSITIVE).matcher(text).find();
     }
 
     private Commands.Speaker speaker(Player player) {

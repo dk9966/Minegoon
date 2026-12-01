@@ -28,7 +28,7 @@ public final class FrontDesk {
     private static final int RECENT_LINES = 3;
 
     private static final String SYSTEM = """
-        You read Minecraft chat aimed at %s, a helper player in Minecraft Java 26.3 survival, and pick one tool.
+        You read Minecraft chat aimed at a helper player called %s in Minecraft Java 26.3 survival, and pick one tool.
         Questions and greetings: answer, from what the briefing says. What it is carrying: inventory. What is
         around: look_around. How the work is going: status.
         A request for some of one item and nothing more: get ("a few" is 3, "some" is 8, "a stack" is 64).
@@ -47,11 +47,11 @@ public final class FrontDesk {
     private final ModelFires fires;
     private final Consumer<String> say;
     private final Logger log;
-    private final String helperName;
+    private final String system;
 
     public FrontDesk(ModelClient model, String deskModel, List<Tool<Speaker>> tools, MissionBoard missions,
                      Foreman foreman, Results results, ModelFires fires, Consumer<String> say, Logger log,
-                     String helperName) {
+                     List<String> names) {
         this.model = model;
         this.deskModel = deskModel;
         this.toolbox = new Toolbox<>(tools, () -> "");
@@ -61,7 +61,7 @@ public final class FrontDesk {
         this.fires = fires;
         this.say = say;
         this.log = log;
-        this.helperName = helperName;
+        this.system = SYSTEM.formatted(String.join(" or ", names));
     }
 
     public boolean enabled() {
@@ -74,7 +74,7 @@ public final class FrontDesk {
         ToolCall call;
         fires.calling(false, "desk", deskModel);
         try {
-            call = model.pick(deskModel, SYSTEM.formatted(helperName), briefing(speaker, text, mission),
+            call = model.pick(deskModel, system, briefing(speaker, text, mission),
                 toolbox.specs());
         } catch (IOException e) {
             log.warning("Could not read chat with the model: " + e.getMessage());

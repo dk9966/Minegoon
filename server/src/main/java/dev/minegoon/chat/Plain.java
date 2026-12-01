@@ -20,7 +20,7 @@ final class Plain {
     }
 
     private static final Set<String> LEADING = Set.of(
-        "please", "hey", "hi", "hello", "ok", "okay", "um", "can", "could", "would", "will", "you", "just", "now");
+        "please", "hey", "hi", "hello", "yo", "ok", "okay", "um", "can", "could", "would", "will", "you", "just", "now");
 
     private static final Set<String> GET_SKIP = Set.of(
         "me", "us", "please", "the", "of", "my", "your", "to", "for", "just", "now");
@@ -44,9 +44,9 @@ final class Plain {
     }
 
     /** strict is for a ! line: extra words are ignored instead of rejecting the line. */
-    static Optional<Order> read(String line, String helperName, boolean strict) {
+    static Optional<Order> read(String line, List<String> names, boolean strict) {
         List<String> words = words(line);
-        int at = skipLeading(words, helperName);
+        int at = skipLeading(words, names);
         if (at >= words.size()) {
             return Optional.empty();
         }
@@ -65,8 +65,8 @@ final class Plain {
         };
     }
 
-    static boolean isControl(String line, String helperName) {
-        return read(line, helperName, false).map(order -> CONTROLS.contains(order.verb())).orElse(false);
+    static boolean isControl(String line, List<String> names) {
+        return read(line, names, false).map(order -> CONTROLS.contains(order.verb())).orElse(false);
     }
 
     private static Optional<Order> readGet(List<String> rest, boolean strict) {
@@ -159,18 +159,14 @@ final class Plain {
         };
     }
 
-    private static int skipLeading(List<String> words, String helperName) {
-        List<String> name = new ArrayList<>();
-        for (String part : helperName.toLowerCase(Locale.ROOT).split("\\s+")) {
-            String clean = part.replaceAll("^[^a-z0-9]+|[^a-z0-9]+$", "");
-            if (!clean.isEmpty()) {
-                name.add(clean);
-            }
-        }
+    private static int skipLeading(List<String> words, List<String> names) {
+        List<List<String>> phrases = names.stream().map(Plain::words).filter(phrase -> !phrase.isEmpty()).toList();
         int i = 0;
         while (i < words.size()) {
-            if (!name.isEmpty() && matches(words, i, name)) {
-                i += name.size();
+            int at = i;
+            Optional<List<String>> name = phrases.stream().filter(phrase -> matches(words, at, phrase)).findFirst();
+            if (name.isPresent()) {
+                i += name.get().size();
             } else if (LEADING.contains(words.get(i))) {
                 i++;
             } else {
