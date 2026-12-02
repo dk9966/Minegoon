@@ -84,8 +84,6 @@ public final class Planner {
             case Step.Deliver deliver -> null;
             case Step.Recover recover -> null;
             case Step.Meal meal -> null;
-            case Step.Sleep sleep -> null;
-            case Step.Shelter shelter -> null;
         };
         if (way == null) {
             return Set.of();

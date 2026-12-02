@@ -384,7 +384,7 @@ public final class Session {
             new Farmer(body, mover, miner, pickup, retreat, vision, prospector),
             new Farmhand(body, mover, pickup, retreat),
             new Filler(body, mover, retreat, vision, prospector),
-            new Sleeper(body, miner, mover, placer, pickup),
+            new Sleeper(body, miner, pickup),
             fighter,
             prospector);
         results = new Results(folder.resolve("results.jsonl"));

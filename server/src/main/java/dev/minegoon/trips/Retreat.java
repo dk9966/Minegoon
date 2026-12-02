@@ -7,11 +7,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
-import dev.minegoon.world.Blocks;
 import org.bukkit.Material;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
-import org.bukkit.block.Block;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -20,17 +16,14 @@ import org.bukkit.inventory.meta.Damageable;
 
 /**
  * The rules trips check between moves. Most trouble is handled on the spot:
- * anything attacking is run from (see {@link Fighter#defend}), low health is waited out while eating, and a
- * full inventory drops its junk. What needs other work first is thrown as
+ * anything attacking is run from (see {@link Fighter#defend}), and a full
+ * inventory drops its junk. What needs other work first is thrown as
  * {@link Needed}: no food left, no room even after dropping junk, or the last
  * tool for the job about to break.
  */
 public final class Retreat implements Checkpoint {
 
-    private static final double LOW_HEALTH = 10;
-    private static final double HEALED = 16;
     static final int REGENERATES_AT = 18;
-    private static final int HEAL_SECONDS = 90;
     private static final int HUNGRY = 6;
     private static final int MEAL = 10;
     private static final double WORN = 0.05;
@@ -41,7 +34,7 @@ public final class Retreat implements Checkpoint {
         Material.COBBLESTONE, Material.COBBLED_DEEPSLATE,
         Material.ROTTEN_FLESH, Material.POISONOUS_POTATO, Material.SPIDER_EYE);
 
-    public enum Reason { HUNGRY, FULL, TOOL, NIGHT }
+    public enum Reason { HUNGRY, FULL, TOOL }
 
     public static final class Needed extends RuntimeException {
         private final Reason reason;
@@ -59,7 +52,6 @@ public final class Retreat implements Checkpoint {
     private final MainThread main;
     private final Helper helper;
     private final Fighter fighter;
-    private volatile boolean nightCovered;
     private volatile Set<Material> keep = Set.of();
     private volatile boolean spendingLastTool;
 
@@ -84,12 +76,9 @@ public final class Retreat implements Checkpoint {
         return () -> steady(true);
     }
 
-    /** Fights and heals, but needs nothing: on the way home the trip is over. */
+    /** Fights, but needs nothing: on the way home the trip is over. */
     public Checkpoint homeward() {
-        return () -> {
-            fighter.defend();
-            heal(true);
-        };
+        return fighter::defend;
     }
 
     /** While a replacement is being made, the worn tool may be used to the end to make it. */
@@ -157,105 +146,14 @@ public final class Retreat implements Checkpoint {
         });
     }
 
-    /** Tonight is taken care of: the helper is dug in or asleep, or chose to carry on. */
-    public void nightCovered() {
-        nightCovered = true;
-    }
-
     private void steady(boolean hungerIsFine) {
         fighter.defend();
-        heal(hungerIsFine);
         if (!hungerIsFine && main.call(this::starving)) {
             throw new Needed(Reason.HUNGRY, "I ran out of food");
-        }
-        if (!hungerIsFine && main.call(this::exposed)) {
-            throw new Needed(Reason.NIGHT, "It's getting dark and I have no armor");
         }
         if (main.call(this::stillFull)) {
             throw new Needed(Reason.FULL, "my inventory is full of things I need");
         }
-    }
-
-    /** Waits for health to come back, fighting off anything that comes and eating to keep it coming. */
-    private void heal(boolean hungerIsFine) {
-        if (main.call(() -> health() >= LOW_HEALTH)) {
-            return;
-        }
-        if (hungerIsFine && main.call(this::cannotMend)) {
-            return;
-        }
-        helper.say("I'm hurt, so I'll stop and heal.");
-        for (int second = 0; second < HEAL_SECONDS; second++) {
-            main.run(this::digOut);
-            fighter.defend();
-            switch (main.call(this::mend)) {
-                case HEALED -> {
-                    return;
-                }
-                case STARVING -> {
-                    if (!hungerIsFine) {
-                        throw new Needed(Reason.HUNGRY, "I'm hurt and have nothing to eat");
-                    }
-                    return;
-                }
-                case HEALING -> {
-                }
-            }
-            main.sleep(20);
-        }
-    }
-
-    private enum Mend { HEALED, HEALING, STARVING }
-
-    /** A body left inside a block keeps taking damage until that block is gone. */
-    private void digOut() {
-        Player player = helper.player();
-        if (player == null || player.isDead()) {
-            return;
-        }
-        Block feet = player.getLocation().getBlock();
-        for (Block block : new Block[] {feet.getRelative(0, 1, 0), feet}) {
-            if (!Blocks.passable(block.getType())) {
-                player.breakBlock(block);
-            }
-        }
-    }
-
-    /** Health only comes back on a nearly full food bar, so keep eating while waiting. */
-    private Mend mend() {
-        Player player = helper.player();
-        if (player == null || player.isDead() || player.getHealth() >= HEALED) {
-            return Mend.HEALED;
-        }
-        boolean fed = Reflexes.eat(player, 20) || player.getFoodLevel() >= REGENERATES_AT;
-        return fed ? Mend.HEALING : Mend.STARVING;
-    }
-
-    /** Nothing to eat and too hungry to heal on its own, so waiting brings no health back. */
-    private boolean cannotMend() {
-        Player player = helper.player();
-        return player != null && !player.isDead() && player.getFoodLevel() < REGENERATES_AT && !Food.any(player);
-    }
-
-    private double health() {
-        Player player = helper.player();
-        return player == null || player.isDead() ? Double.MAX_VALUE : player.getHealth();
-    }
-
-    /**
-     * Night under the open sky with no armor. Out there mobs spawn on every
-     * dark patch of ground and come from all sides, more than a bare body
-     * outlasts.
-     */
-    private boolean exposed() {
-        Player player = helper.player();
-        if (player == null || player.isDead() || !Sleeper.nightNow(player)) {
-            nightCovered = false;
-            return false;
-        }
-        AttributeInstance armor = player.getAttribute(Attribute.ARMOR);
-        return !nightCovered && (armor == null || armor.getValue() < 1)
-            && player.getEyeLocation().getBlock().getLightFromSky() > 0;
     }
 
     private boolean starving() {

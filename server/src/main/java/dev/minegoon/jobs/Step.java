@@ -76,28 +76,6 @@ public sealed interface Step {
         }
     }
 
-    /** Place a bed and sleep through the night. */
-    record Sleep() implements Step {
-        public String describe() {
-            return "sleep until morning";
-        }
-
-        public ItemSet counted() {
-            return null;
-        }
-    }
-
-    /** Dig in and wait out the night, for a helper with nothing to fight with. */
-    record Shelter() implements Step {
-        public String describe() {
-            return "dig in until morning";
-        }
-
-        public ItemSet counted() {
-            return null;
-        }
-    }
-
     /** Craft {@code times} times with the first recipe the inventory can fill. */
     record Craft(ItemSet output, List<String> recipes, int times, int yield) implements Step {
         public String describe() {

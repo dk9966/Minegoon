@@ -41,8 +41,6 @@ public final class Inspector {
             case Step.Smelt smelt -> have(smelt.output()) >= start + smelt.count();
             case Step.Deliver deliver -> have(deliver.item()) <= start - deliver.count();
             case Step.Meal meal -> fed();
-            case Step.Sleep sleep -> !night();
-            case Step.Shelter shelter -> !night();
             case Step.Recover recover -> System.currentTimeMillis() > recover.until() || nothingLeft(recover);
         };
     }
@@ -51,17 +49,6 @@ public final class Inspector {
         return main.call(() -> {
             Player player = helper.player();
             return player != null && player.getFoodLevel() >= 15;
-        });
-    }
-
-    private boolean night() {
-        return main.call(() -> {
-            Player player = helper.player();
-            if (player == null) {
-                return false;
-            }
-            long time = player.getWorld().getTime() % 24000;
-            return time >= 12542 && time <= 23459;
         });
     }
 

@@ -6,9 +6,7 @@ import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Miner;
-import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
-import dev.minegoon.actions.Placer;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Pos;
@@ -28,44 +26,14 @@ public final class Sleeper {
     private static final int NIGHT_START = 12542;
     private static final int NIGHT_END = 23459;
 
-    private static final int SHELTER_DEPTH = 2;
-    private static final int PICKUP_TICKS = 20;
-
     private final Body body;
     private final Miner miner;
-    private final Mover mover;
-    private final Placer placer;
     private final Pickup pickup;
 
-    public Sleeper(Body body, Miner miner, Mover mover, Placer placer, Pickup pickup) {
+    public Sleeper(Body body, Miner miner, Pickup pickup) {
         this.body = body;
         this.miner = miner;
-        this.mover = mover;
-        this.placer = placer;
         this.pickup = pickup;
-    }
-
-    /**
-     * Waits out the night dug in: two blocks down, with a block over the head
-     * from what the digging dropped. What gets in anyway is fought on the checkpoint.
-     */
-    public void shelter(Checkpoint checkpoint) {
-        if (!night()) {
-            return;
-        }
-        for (int dug = 0; dug < SHELTER_DEPTH && mover.digDown(); dug++) {
-            body.main().sleep(PICKUP_TICKS);
-        }
-        Pos lid = mover.settle().offset(0, 2, 0);
-        body.main().run(() -> {
-            if (Blocks.passable(lid.block(body.world()).getType())) {
-                placer.placeAt(lid);
-            }
-        });
-        while (night()) {
-            checkpoint.check();
-            body.main().sleep(20);
-        }
     }
 
     public void sleep() {
@@ -99,16 +67,8 @@ public final class Sleeper {
         }
     }
 
-    public boolean nightOnSurface() {
-        return body.main().call(() -> nightNow(body.player()) && body.player().getEyeLocation().getBlock().getLightFromSky() > 0);
-    }
-
     public boolean night() {
         return body.main().call(() -> nightNow(body.player()));
-    }
-
-    public boolean hasBed() {
-        return body.main().call(() -> holdingBed(body.player()));
     }
 
     private Pos place(BedSpot spot) {
@@ -170,10 +130,6 @@ public final class Sleeper {
         return Blocks.passable(body.live().type(pos.x(), pos.y(), pos.z()));
     }
 
-    private static boolean holdingBed(Player player) {
-        return bedItem(player) != null;
-    }
-
     private static Material bedItem(Player player) {
         for (Material bed : Tag.ITEMS_BEDS.getValues()) {
             if (Hands.count(player, ItemSet.of(bed)) > 0) {
@@ -183,7 +139,7 @@ public final class Sleeper {
         return null;
     }
 
-    static boolean nightNow(Player player) {
+    private static boolean nightNow(Player player) {
         if (player == null) {
             return false;
         }
