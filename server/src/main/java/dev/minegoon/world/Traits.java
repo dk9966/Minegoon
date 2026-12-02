@@ -28,6 +28,8 @@ public final class Traits {
     public static final int UNKNOWN = 1 << 8;
     /** Farmland: landing on it from a jump tramples it back to dirt and drops the crop. */
     public static final int FRAGILE = 1 << 9;
+    /** A door or gate a hand opens. The body passes once it is open. */
+    public static final int OPENABLE = 1 << 10;
 
     private static final int KNOWN = 1 << 30;
     private static final int[] TABLE = new int[Material.values().length];
@@ -61,6 +63,7 @@ public final class Traits {
         traits |= Tag.CLIMBABLE.isTagged(material) ? CLIMBABLE : 0;
         traits |= material.hasGravity() ? LOOSE : 0;
         traits |= material == Material.FARMLAND ? FRAGILE : 0;
+        traits |= Tag.MOB_INTERACTABLE_DOORS.isTagged(material) || Tag.FENCE_GATES.isTagged(material) ? OPENABLE : 0;
         traits |= material.isAir() || Blocks.fluid(material) || Tag.REPLACEABLE.isTagged(material) ? REPLACEABLE : 0;
         return traits;
     }

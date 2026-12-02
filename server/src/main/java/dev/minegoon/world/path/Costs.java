@@ -23,6 +23,8 @@ public final class Costs {
     public static final double PLACE = 20;
     /** Breaking costs a little more than the dig itself: the block has to be faced and the drop waited for. */
     public static final double BREAK_EXTRA = 2;
+    /** A door or gate opens with one click, from where the body already stands. */
+    public static final double OPEN = 2;
     public static final double WALK_OFF_EDGE = WALK * 0.8;
     public static final double CENTER_AFTER_FALL = WALK * 0.2;
     /** Estimate per block of height, so a goal above or below pulls the search the right way. */

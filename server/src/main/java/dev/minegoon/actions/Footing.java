@@ -1,6 +1,7 @@
 package dev.minegoon.actions;
 
 import static dev.minegoon.world.Traits.CLIMBABLE;
+import static dev.minegoon.world.Traits.OPENABLE;
 import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.STANDABLE;
 import static dev.minegoon.world.Traits.has;
@@ -59,7 +60,7 @@ final class Footing {
     }
 
     private static boolean standable(BlockReader live, Pos feet) {
-        return has(traits(live, feet), PASSABLE) && has(traits(live, feet.offset(0, -1, 0)), STANDABLE);
+        return has(traits(live, feet), PASSABLE | OPENABLE) && has(traits(live, feet.offset(0, -1, 0)), STANDABLE);
     }
 
     private static int traits(BlockReader live, Pos cell) {
