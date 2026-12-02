@@ -341,6 +341,15 @@ def a_gate_built_where_the_helper_once_placed_a_fence_is_spared(bench: Bench) ->
     expect(bench.holds("oak_fence") == 0, "a fence was broken")
 
 
+@check
+def walks_away_from_beside_a_fence_post(bench: Bench) -> None:
+    """Pressed against a corner post, the body is inside the post's cell but not inside the post."""
+    bench.cmd("fill 2 -60 2 4 -60 4 oak_fence")
+    bench.cmd(f"tp {HELPER} 2.075 -60 2.497")
+    away = bench.tool("go_to", {"at": [-3, -60, -3], "within": 1})
+    expect(away["ok"], say(away))
+
+
 def main() -> None:
     data = Path(sys.argv[1])
     wanted = sys.argv[2:] or list(CHECKS)
