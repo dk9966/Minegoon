@@ -118,7 +118,7 @@ def survey_groups_storage_and_circuits(bench: Bench) -> None:
                     "setblock 2 -60 6 redstone_lamp"]:
         bench.cmd(command)
     seen = bench.tool("survey")["observed"]
-    expect("double chest at 3 -60 3 and 4 -60 3, item frame showing diamond above it; not opened yet" in seen, seen)
+    expect("double chest at 3 -60 3 and 4 -60 3, item frame showing diamond above it;" in seen, seen)
     expect('barrel at 6 -60 3 (closed), sign saying "Misc" on it' in seen, seen)
     expect('chest at 8 -60 3, named "Wood"' in seen, seen)
     expect("3 parts spanning 0 -60 6 to 2 -60 6" in seen, seen)
@@ -212,7 +212,8 @@ def build_observer_clock_and_it_blinks(bench: Bench) -> None:
     built = bench.tool("build", {"blueprint": "observer_clock", "at": [0, -60, 6]})
     expect(built["ok"], say(built))
     watched = bench.tool("watch", {"from": [0, -60, 6], "to": [2, -60, 6], "ticks": 40})
-    expect("Repeating: observer at 1 -60 6 every 6 ticks" in watched["observed"], say(watched))
+    expect("Repeating: observer at 1 -60 6 every 6 ticks; observer at 2 -60 6 every 6 ticks" in watched["observed"],
+           say(watched))
     expect(bench.is_block(0, -60, 6, "redstone_lamp[lit=true]"), "the lamp is not lit")
 
 

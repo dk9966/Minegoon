@@ -112,27 +112,43 @@ def shear_the_sheep_and_breed_the_cows(bench: Bench, run: Missions) -> None:
     finally:
         bench.cmd("gamerule advance_time true")
     expect(record["status"] == "done", record.get("reason") or record["status"])
+    # Sheep grow wool back by eating grass, often within a minute, so the shearing is judged from the receipts.
+    sheared = sum(receipt.count(", sheared") for receipt in run.receipts(record["mission"]))
+    expect(sheared >= 3, f"{sheared} sheep sheared, not 3")
+    wool = re.search(r"count: (\d+)", bench.cmd(f"execute if items entity {HELPER} container.* #minecraft:wool"),
+                     re.IGNORECASE)
+    expect(wool and int(wool[1]) >= 3, "the wool was not picked up")
     pen = "x=3,y=-60,z=3,dx=6,dy=1,dz=6"
-    expect("Count: 3" in bench.cmd(f"execute if entity @e[type=sheep,{pen},nbt={{Sheared:1b}}]"),
-           "not every sheep in the pen was sheared")
     deadline = time.time() + 15
     while time.time() < deadline and "Count: 3" not in bench.cmd(f"execute if entity @e[type=cow,{pen}]"):
         time.sleep(1)
     expect("Count: 3" in bench.cmd(f"execute if entity @e[type=cow,{pen}]"), "no calf in the pen")
+    expect(bench.is_block(2, -60, 6, "oak_fence_gate[open=false]"), "the gate was left open or broken")
 
 
 @mission
-def a_long_walk_is_cut_short_and_a_note_interrupts(bench: Bench, run: Missions) -> None:
-    """The bench config sets agent.max-tool-minutes to 1, so a 400-block walk is stopped part way."""
+def a_note_stops_the_walk_under_way(bench: Bench, run: Missions) -> None:
     def amend_later():
         time.sleep(25)
         bench.cmd("minegoon ask and also grab one dirt block on the way")
     threading.Thread(target=amend_later, daemon=True).start()
     record = run.ask("walk east to 400 -60 0", timeout=600)
-    receipts = run.receipts(record["mission"])
-    expect(any("added:" in receipt for receipt in receipts), "no tool call was stopped by the note")
-    expect(any("still going after" in receipt for receipt in receipts), "no tool call was stopped by the time cap")
     expect(record["status"] == "done", record.get("reason") or record["status"])
+    expect(any("added:" in receipt for receipt in run.receipts(record["mission"])),
+           "no tool call was stopped by the note")
+    expect(bench.holds("dirt") >= 1, "no dirt was picked up")
+
+
+@mission
+def a_long_wait_stops_at_the_time_cap_and_carries_on(bench: Bench, run: Missions) -> None:
+    """The bench config sets agent.max-tool-minutes to 1; morning is about 100 seconds away."""
+    bench.cmd("time set 21500")
+    record = run.ask("it is night and you have no bed: hide underground until morning", timeout=600)
+    expect(record["status"] == "done", record.get("reason") or record["status"])
+    expect(any("still going after a minute" in receipt for receipt in run.receipts(record["mission"])),
+           "no tool call was stopped by the time cap")
+    daytime = int(re.search(r"\d+", bench.cmd("time query day"))[0]) % 24000
+    expect(not 12542 <= daytime <= 23459, f"it is still night ({daytime})")
 
 
 def main() -> None:
