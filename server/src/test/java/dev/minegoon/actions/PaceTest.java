@@ -1,5 +1,6 @@
 package dev.minegoon.actions;
 
+import static dev.minegoon.world.Traits.FRAGILE;
 import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.STANDABLE;
 import static dev.minegoon.world.Traits.UNKNOWN;
@@ -76,6 +77,15 @@ class PaceTest {
     }
 
     @Test
+    void runsOnTheGroundWhereAJumpCouldLandOnFarmland() {
+        List<Step> steps = line(8, Move.TRAVERSE, 1, 0);
+        assertEquals(Pace.Kind.NONE, Pace.kind(steps, 0, farmlandAt(5)));
+        assertEquals(Pace.Kind.NONE, Pace.kind(steps, 4, farmlandAt(5)));
+        assertEquals(Pace.Kind.OPEN, Pace.kind(steps, 5, farmlandAt(5)));
+        assertEquals(Pace.Kind.OPEN, Pace.kind(steps, 0, farmlandAt(6)));
+    }
+
+    @Test
     void holdsTheJumpOnAStraightDiagonal() {
         assertEquals(Pace.Kind.OPEN, Pace.kind(line(6, Move.DIAGONAL, 1, 1), 0, flat(false)));
     }
@@ -86,6 +96,16 @@ class PaceTest {
                 return STANDABLE;
             }
             return ceiling && y >= 2 ? STANDABLE : PASSABLE;
+        };
+    }
+
+    /** Open ground with a strip of farmland under the feet at {@code column}. */
+    private static Pace.World farmlandAt(int column) {
+        return (x, y, z) -> {
+            if (y < 0) {
+                return x == column ? STANDABLE | FRAGILE : STANDABLE;
+            }
+            return PASSABLE;
         };
     }
 
