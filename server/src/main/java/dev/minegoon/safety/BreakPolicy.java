@@ -3,7 +3,7 @@ package dev.minegoon.safety;
 import dev.minegoon.Database;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Material;
 import org.bukkit.Tag;
@@ -28,14 +28,19 @@ public final class BreakPolicy {
 
     private final Database db;
     private final Zones zones;
-    private final Set<String> placed = ConcurrentHashMap.newKeySet();
+    /** What the helper put where. A cell counts as its own only while that block is still there. */
+    private final Map<String, Material> placed = new ConcurrentHashMap<>();
     private volatile boolean gentle;
 
     public BreakPolicy(Database db, Zones zones) {
         this.db = db;
         this.zones = zones;
-        placed.addAll(db.query("SELECT world, x, y, z FROM placed_blocks",
-            row -> key(row.getString("world"), row.getInt("x"), row.getInt("y"), row.getInt("z"))));
+        db.query("SELECT world, x, y, z, material FROM placed_blocks WHERE material IS NOT NULL",
+            row -> new Placed(key(row.getString("world"), row.getInt("x"), row.getInt("y"), row.getInt("z")),
+                Material.matchMaterial(row.getString("material"))))
+            .stream()
+            .filter(row -> row.material() != null)
+            .forEach(row -> placed.put(row.key(), row.material()));
     }
 
     public boolean mayBreak(BlockReader world, int x, int y, int z) {
@@ -49,7 +54,7 @@ public final class BreakPolicy {
         if (gentle) {
             return Blocks.crop(material) && Blocks.ripe(world.data(x, y, z));
         }
-        if (placed.contains(key(world.world(), x, y, z)) || zones.allows(world.world(), x, z)) {
+        if (material == placed.get(key(world.world(), x, y, z)) || zones.allows(world.world(), x, z)) {
             return true;
         }
         if (PlayerMade.is(material)) {
@@ -81,18 +86,18 @@ public final class BreakPolicy {
     /** Remembers blocks the helper put down itself, such as its crafting table, so it may take them back. */
     public void recordPlaced(Block block) {
         String key = key(block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
-        if (placed.add(key)) {
-            db.update("INSERT OR IGNORE INTO placed_blocks (world, x, y, z) VALUES (?, ?, ?, ?)",
-                block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
+        if (placed.put(key, block.getType()) != block.getType()) {
+            db.update("INSERT OR REPLACE INTO placed_blocks (world, x, y, z, material) VALUES (?, ?, ?, ?, ?)",
+                block.getWorld().getName(), block.getX(), block.getY(), block.getZ(), block.getType().name());
         }
     }
 
     public boolean placedByHelper(Block block) {
-        return placed.contains(key(block.getWorld().getName(), block.getX(), block.getY(), block.getZ()));
+        return block.getType() == placed.get(key(block.getWorld().getName(), block.getX(), block.getY(), block.getZ()));
     }
 
     public void forgetPlaced(Block block) {
-        if (placed.remove(key(block.getWorld().getName(), block.getX(), block.getY(), block.getZ()))) {
+        if (placed.remove(key(block.getWorld().getName(), block.getX(), block.getY(), block.getZ())) != null) {
             db.update("DELETE FROM placed_blocks WHERE world = ? AND x = ? AND y = ? AND z = ?",
                 block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
         }
@@ -117,6 +122,9 @@ public final class BreakPolicy {
             }
         }
         return false;
+    }
+
+    private record Placed(String key, Material material) {
     }
 
     private static String key(String world, int x, int y, int z) {

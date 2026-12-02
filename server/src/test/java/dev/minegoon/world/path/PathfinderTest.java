@@ -3,6 +3,7 @@ package dev.minegoon.world.path;
 import static dev.minegoon.world.Traits.CLIMBABLE;
 import static dev.minegoon.world.Traits.HARMFUL;
 import static dev.minegoon.world.Traits.LAVA;
+import static dev.minegoon.world.Traits.OPENABLE;
 import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.REPLACEABLE;
 import static dev.minegoon.world.Traits.WATER;
@@ -26,6 +27,8 @@ class PathfinderTest {
     private static final int MAGMA = LAVA | HARMFUL | REPLACEABLE;
     private static final int LADDER = PASSABLE | CLIMBABLE;
     private static final int VINE = PASSABLE | CLIMBABLE | REPLACEABLE;
+    /** Neither passable nor standable, so neither walked through nor stood on. */
+    private static final int FENCE = 0;
     private static final Pos START = new Pos(0, 0, 0);
     private static final Kit BLOCKS = new Kit(64, false, true);
 
@@ -155,6 +158,14 @@ class PathfinderTest {
         Path path = find(grid, Kit.BARE, new Pos(8, 0, 0));
         assertTrue(path.complete());
         assertTrue(path.steps().stream().allMatch(step -> Math.abs(step.to().z()) <= 1));
+    }
+
+    @Test
+    void goesThroughAGateInAFence() {
+        Grid grid = new Grid().fill(3, 0, -40, 3, 0, 40, FENCE).fill(3, 0, 5, 3, 0, 5, OPENABLE);
+        Path path = find(grid, Kit.BARE, new Pos(6, 0, 0));
+        assertTrue(path.complete());
+        assertTrue(path.steps().stream().anyMatch(step -> step.to().equals(new Pos(3, 0, 5))));
     }
 
     @Test

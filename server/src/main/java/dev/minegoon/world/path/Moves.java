@@ -3,6 +3,7 @@ package dev.minegoon.world.path;
 import static dev.minegoon.world.Traits.CLIMBABLE;
 import static dev.minegoon.world.Traits.HARMFUL;
 import static dev.minegoon.world.Traits.LOOSE;
+import static dev.minegoon.world.Traits.OPENABLE;
 import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.REPLACEABLE;
 import static dev.minegoon.world.Traits.STANDABLE;
@@ -263,6 +264,9 @@ final class Moves {
         }
         if (has(cell, UNKNOWN | HARMFUL)) {
             return INF;
+        }
+        if (has(cell, OPENABLE)) {
+            return Costs.OPEN;
         }
         double ticks = terrain.breakTicks(x, y, z);
         return ticks == INF ? INF : ticks + Costs.BREAK_EXTRA;
