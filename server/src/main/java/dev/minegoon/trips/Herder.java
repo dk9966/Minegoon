@@ -111,6 +111,7 @@ public final class Herder {
             + (change.isEmpty() ? "" : "; the helper " + change) + ".";
     }
 
+    /** {@code used} when the game took the click and the creature or the helper's inventory changed. */
     private record Click(boolean used, String was, String now, Pos at) {
     }
 
@@ -123,12 +124,15 @@ public final class Herder {
                 throw new ActionFailed("has no " + Scene.name(holding) + " left to use");
             }
             String was = Creatures.details(creature);
+            Map<Material, Integer> held = Hands.counts(player);
             Look.at(player, creature.getEyeLocation());
-            boolean used = FakePlayer.useOn(player, creature);
+            boolean taken = FakePlayer.useOn(player, creature);
             if (player.getOpenInventory().getTopInventory().getType() != InventoryType.CRAFTING) {
                 player.closeInventory();
             }
-            return new Click(used, was, Creatures.details(creature), Pos.of(creature.getLocation()));
+            String now = Creatures.details(creature);
+            boolean changed = !now.equals(was) || !Hands.counts(player).equals(held);
+            return new Click(taken && changed, was, now, Pos.of(creature.getLocation()));
         });
     }
 
