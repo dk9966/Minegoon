@@ -27,6 +27,8 @@ done
 : "${APEX_FTP_PASSWORD:?Set APEX_FTP_PASSWORD to the FTP password from the Apex panel}"
 url="ftp://$APEX_FTP_HOST:${APEX_FTP_PORT:-21}"
 plugins=default/plugins
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 
 # The server takes a data connection only from the address that logged in, and a
 # cloud machine's address can differ between the two, so transfers are retried.
@@ -36,13 +38,14 @@ ftp() {
   for _ in $(seq 40); do
     code=0
     printf 'user = "%s:%s"\n' "$APEX_FTP_USER" "$APEX_FTP_PASSWORD" |
-      curl --config - --fail --silent --show-error --max-time 120 "$@" "$url/$path" || code=$?
+      curl --config - --fail --silent --show-error --max-time 120 "$@" "$url/$path" 2> "$work/error" || code=$?
     case $code in
       0) return 0 ;;
       7|13|17|19|25|28|35|56) sleep 1 ;;
-      *) return "$code" ;;
+      *) break ;;
     esac
   done
+  cat "$work/error" >&2
   return 1
 }
 
@@ -60,8 +63,6 @@ fi
 
 (cd server && ./gradlew build -q)
 jar="$root/server/build/libs/minegoon-0.1.0.jar"
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
 {
   echo "$commit"
   git log --no-merges --format='%h %s' origin/main..HEAD
