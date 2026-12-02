@@ -33,6 +33,7 @@ public final class Database implements AutoCloseable {
             x INTEGER NOT NULL,
             y INTEGER NOT NULL,
             z INTEGER NOT NULL,
+            material TEXT,
             PRIMARY KEY (world, x, y, z)
         );
         CREATE TABLE IF NOT EXISTS missions (
@@ -71,7 +72,8 @@ public final class Database implements AutoCloseable {
     private static final List<Added> ADDED = List.of(
         new Added("events", "mission_id", "INTEGER"),
         new Added("zones", "mission_id", "INTEGER"),
-        new Added("missions", "deaths", "INTEGER NOT NULL DEFAULT 0"));
+        new Added("missions", "deaths", "INTEGER NOT NULL DEFAULT 0"),
+        new Added("placed_blocks", "material", "TEXT"));
 
     private final Connection connection;
 
