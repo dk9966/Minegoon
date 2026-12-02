@@ -369,6 +369,31 @@ Next:
 - Sheep, amethyst, and diamonds, worked on in parallel.
 - Then **M0** (the panel switch, yours to do) and the M1 to M4 checks in the table.
 
+### Phase: seeing things, and doing anything
+
+Started December 2, 2026.
+
+The short story: the helper knows how to get items, and almost nothing else. It cannot open a chest, flip a lever, or put a block where it is told, and what it sees is a list of block names. Asked to sort the chests, it would not know there were chests.
+
+One tool per skill would never catch up with everything Minecraft has. So the helper gets three things instead.
+
+1. **Eyes that see things, not blocks.** Code groups the blocks in sight into the things a player would name, each with its exact place. A chest and the chest beside it are one double chest. An item frame showing a diamond above it, a sign on it, or a name given in an anvil is that chest's label. What the helper found inside the last time it opened it is shown as well. Levers, wire, repeaters and pistons near each other are one circuit, each part with its state (on or off, facing which way, what delay). Crops next to each other are one field, with how many are ripe. Everything else in sight is counted by kind. Code only does the geometry, which models are bad at. The meaning, such as "this chest is for diamonds" or "the one with a bit of everything is for miscellaneous", is the model's to work out.
+2. **A few verbs that cover nearly everything.** Go to a spot, open a container, put in, take out, right-click a block (with something in hand or not), place a block facing a way, break a block. Sorting chests, lighting a furnace, flipping a lever, opening a door and setting a repeater's delay are all made of these. A scan gives the exact layout of a small box, layer by layer, in the same format a blueprint will use later. That is how the model reads a contraption precisely, and how it will build one.
+3. **Know-how as words, not code.** Guides in a data file say how things are done: how storage is usually labelled, how redstone power works, and later the designs of farms. The model reads the guide it needs when it needs it. A new skill is mostly a new guide, not new Java.
+
+Later steps add one kind of verb at a time, each only after its lab test:
+
+- **Building.** A `build` tool that places a blueprint (the scan format) block by block, with scaffolding. Blueprints for common farms and redstone pieces, and the model can save a scan as a new blueprint. Then it builds and checks its own contraptions: build, flip the lever, scan, compare.
+- **Creatures.** Shearing, breeding, milking, leads, naming and villager trades: the pieces mob farms and iron farms need.
+- **Watching a circuit over time.** Sampling a circuit's states for some ticks, so clocks and timers can be checked.
+
+Building now:
+
+- The survey: storage with its labels and remembered contents, workstations, circuits, fields, beds, doors, signs and frames, and a count of everything else in sight.
+- `scan`, `go_to`, `open`, `put`, `take`, `use_block`, `place_block`, `break_block` and `guide`.
+- The first guides: storage, redstone, and how to place blocks facing a way.
+- Unit tests for the grouping, the scan format, and the guides.
+
 ### How to run it
 
 - Build: `cd server && ./gradlew build`. The jar is `server/build/libs/minegoon-0.1.0.jar`. Gradle fetches Java 25 itself if needed.
