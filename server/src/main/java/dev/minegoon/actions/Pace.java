@@ -1,5 +1,6 @@
 package dev.minegoon.actions;
 
+import static dev.minegoon.world.Traits.FRAGILE;
 import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.STANDABLE;
 import static dev.minegoon.world.Traits.UNKNOWN;
@@ -17,15 +18,21 @@ import java.util.List;
  * An open ceiling holds the jump, so the body leaves the ground again on the
  * tick it lands. A two-block ceiling is faster still, but only when the jump is
  * tapped every {@link #HEADHITTER} ticks. Holding the key there meets the ceiling
- * at once and the run stutters instead of picking up speed.
+ * at once and the run stutters instead of picking up speed. Near farmland the
+ * body runs on the ground, the way a player crosses a field without trampling it.
  */
 final class Pace {
 
     /** Ticks between jumps under a two-block ceiling. */
     static final int HEADHITTER = 3;
+    /** Steps, from the one it leaves on, that a held sprint-jump can carry the body before it lands. */
+    private static final int CARRY = 5;
 
     enum Kind {
-        /** No sprint-jump: the landing is missing, the ceiling is unknown, or this is a stop, a fall, or a timed leap. */
+        /**
+         * No sprint-jump: the landing is missing, the ceiling is unknown, farmland is within a jump,
+         * or this is a stop, a fall, or a timed leap.
+         */
         NONE,
         /** Ceiling high enough to jump and land at full stretch. */
         OPEN,
@@ -57,7 +64,7 @@ final class Pace {
         }
         Step step = steps.get(index);
         Step next = steps.get(index + 1);
-        if (!flat(step) || !jumpable(world, step) || timed(next)) {
+        if (!flat(step) || !jumpable(world, step) || timed(next) || farmland(world, steps, index)) {
             return Kind.NONE;
         }
         boolean low = low(world, step);
@@ -79,6 +86,16 @@ final class Pace {
         return step.move() == Move.PARKOUR || step.move() == Move.FALL;
     }
 
+    /** Farmland under any step a jump from this one could land on. */
+    private static boolean farmland(World world, List<Step> steps, int index) {
+        for (int i = index; i < Math.min(steps.size(), index + CARRY); i++) {
+            if (has(under(world, steps.get(i).to()), FRAGILE)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean jumpable(World world, Step step) {
         return floor(world, step.to()) && head(world, step.from()) && head(world, step.to())
             && roof(world, step.from()) != Roof.UNKNOWN && roof(world, step.to()) != Roof.UNKNOWN;
@@ -89,7 +106,11 @@ final class Pace {
     }
 
     private static boolean floor(World world, Pos feet) {
-        return has(world.traits(feet.x(), feet.y() - 1, feet.z()), STANDABLE);
+        return has(under(world, feet), STANDABLE);
+    }
+
+    private static int under(World world, Pos feet) {
+        return world.traits(feet.x(), feet.y() - 1, feet.z());
     }
 
     private static boolean head(World world, Pos feet) {
