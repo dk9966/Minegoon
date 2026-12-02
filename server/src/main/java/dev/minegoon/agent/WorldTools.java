@@ -83,7 +83,9 @@ public final class WorldTools {
     }
 
     private Tool<Speaker> goTo() {
-        return Tool.of("go_to", "Walks to within some blocks of a spot.", """
+        return Tool.of("go_to", """
+            Walks to within some blocks of a spot. Wooden doors and gates on the way are opened and shut \
+            again behind it.""", """
             {"type": "object", "properties": {
               %s,
               "within": {"type": "integer", "minimum": 1, "maximum": 16, "description": "How close, %d if left out"}

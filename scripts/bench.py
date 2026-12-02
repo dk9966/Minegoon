@@ -342,6 +342,25 @@ def a_gate_built_where_the_helper_once_placed_a_fence_is_spared(bench: Bench) ->
 
 
 @check
+def walks_through_a_gate_and_a_door_and_closes_them(bench: Bench) -> None:
+    """A pen and a stone hut, each closed all round, so the only way in is the gate or the door."""
+    bench.cmd("fill 2 -60 2 6 -60 6 oak_fence")
+    bench.cmd("fill 3 -60 3 5 -60 5 air")
+    bench.cmd("setblock 2 -60 4 oak_fence_gate[facing=west]")
+    bench.cmd("fill 2 -61 -6 6 -57 -2 stone")
+    bench.cmd("fill 3 -60 -5 5 -58 -3 air")
+    bench.cmd("setblock 2 -60 -4 oak_door[facing=west,half=lower]")
+    bench.cmd("setblock 2 -59 -4 oak_door[facing=west,half=upper]")
+    for goal, name, closed in (([4, -60, 4], "gate", "oak_fence_gate[open=false]"),
+                               ([4, -60, -4], "door", "oak_door[open=false]")):
+        inside = bench.tool("go_to", {"at": goal, "within": 1})
+        at = re.search(r"Now at (-?\d+) (-?\d+) (-?\d+)", inside["observed"])
+        expect(inside["ok"] and at and 3 <= int(at[1]) <= 5 and abs(int(at[3]) - goal[2]) <= 1, say(inside))
+        expect(bench.is_block(2, -60, goal[2], closed), f"the {name} was left open or broken")
+    expect(bench.holds("dirt") + bench.holds("stone") + bench.holds("cobblestone") == 0, "it dug its way in")
+
+
+@check
 def walks_away_from_beside_a_fence_post(bench: Bench) -> None:
     """Pressed against a corner post, the body is inside the post's cell but not inside the post."""
     bench.cmd("fill 2 -60 2 4 -60 4 oak_fence")
