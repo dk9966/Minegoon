@@ -161,7 +161,11 @@ public final class Helper implements Listener {
         }
         controls = null;
         onDeath.accept(event.getPlayer().getLocation());
-        Bukkit.getScheduler().runTask(plugin, () -> player.spigot().respawn());
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (online()) {
+                player.spigot().respawn();
+            }
+        });
     }
 
     /** Back in its own world: the server would send it to the main one unless its bed is here. */
