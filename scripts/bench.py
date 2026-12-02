@@ -131,7 +131,7 @@ def open_put_take_and_remember(bench: Bench) -> None:
     put = bench.tool("put", {"at": [4, -60, 3], "item": "diamond"})
     expect(put["ok"] and "put in 5 diamond" in put["observed"], say(put))
     taken = bench.tool("take", {"at": [6, -60, 3], "item": "cobblestone", "count": 4})
-    expect(taken["ok"] and "it now holds 6 cobblestone" in taken["observed"], say(taken))
+    expect(taken["ok"] and "now it holds 6 cobblestone" in taken["observed"], say(taken))
     expect(bench.holds("diamond") == 0 and bench.holds("cobblestone") == 4, "inventory after put and take")
     empty = bench.tool("take", {"at": [8, -60, 3]})
     expect(not empty["ok"] and "it is empty" in empty["observed"], say(empty))

@@ -156,7 +156,9 @@ public final class Retreat implements Checkpoint, Guard {
     private void onTime() {
         String why = recalled;
         if (why == null && clock.getAsLong() > deadline) {
-            why = "still going after " + limit / 60_000 + " minutes, so it stopped for you to decide whether to go on";
+            long minutes = limit / 60_000;
+            why = "still going after " + (minutes == 1 ? "a minute" : minutes + " minutes")
+                + ", so it stopped for you to decide whether to go on";
         }
         if (why != null) {
             recalled = null;

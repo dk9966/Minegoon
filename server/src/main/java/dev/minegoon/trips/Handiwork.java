@@ -127,7 +127,7 @@ public final class Handiwork {
             }
             return "put in " + (moved - stayed) + " " + Scene.name(item)
                 + (stayed > 0 ? ", and kept " + stayed + " because it is full" : "")
-                + "; it now " + ContainerMemory.contents(counts(items));
+                + "; now it " + ContainerMemory.contents(counts(items));
         });
     }
 
@@ -161,7 +161,7 @@ public final class Handiwork {
             }
             return "took out " + ContainerMemory.list(took)
                 + (full ? ", then the helper's inventory was full" : "")
-                + "; it now " + ContainerMemory.contents(counts(items));
+                + "; now it " + ContainerMemory.contents(counts(items));
         });
     }
 
