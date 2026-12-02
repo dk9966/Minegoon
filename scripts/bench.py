@@ -154,6 +154,29 @@ def repeater_delay_goes_up_by_one(bench: Bench) -> None:
     expect(used["ok"] and bench.is_block(0, -60, 4, "repeater[delay=2]"), say(used))
 
 
+@check
+def watch_times_a_button_pulse_through_a_repeater(bench: Bench) -> None:
+    for command in ["setblock 0 -60 6 stone_button[face=floor,facing=north]",
+                    "setblock 1 -60 6 repeater[facing=west,delay=4]", "setblock 2 -60 6 redstone_lamp"]:
+        bench.cmd(command)
+    watched = bench.tool("watch", {"from": [0, -60, 6], "to": [2, -60, 6], "ticks": 60, "use": [0, -60, 6]})
+    seen = watched["observed"]
+    expect(watched["ok"] and "tick 0: stone_button at 0 -60 6 powered=true" in seen, seen)
+    lit = re.search(r"tick (\d+): [^\n]*redstone_lamp at 2 -60 6 lit=true", seen)
+    expect(lit is not None and 6 <= int(lit.group(1)) <= 12, seen)
+    expect(re.search(r"tick \d+: [^\n]*stone_button at 0 -60 6 powered=false", seen) is not None, seen)
+
+
+@check
+def watch_catches_every_pulse_of_an_observer_clock(bench: Bench) -> None:
+    bench.cmd("setblock 0 -60 8 observer[facing=east]")
+    bench.cmd("setblock 1 -60 8 observer[facing=west]")
+    watched = bench.tool("watch", {"from": [0, -60, 8], "to": [1, -60, 8], "ticks": 40})
+    seen = watched["observed"]
+    expect(watched["ok"] and "Watched 40 ticks" in seen, seen)
+    expect(re.search(r"Repeating: observer at 0 -60 8 every \d+ ticks", seen) is not None, seen)
+
+
 PLACEMENTS = [
     ("repeater", [-4, -60, -3], "west", "repeater[facing=west]"),
     ("piston", [-2, -60, -3], "up", "piston[facing=up]"),

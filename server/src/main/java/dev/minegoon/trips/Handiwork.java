@@ -18,18 +18,22 @@ import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Scene;
 import dev.minegoon.world.Surveyor;
+import dev.minegoon.world.Timeline;
+import dev.minegoon.world.Timeline.Frame;
 import dev.minegoon.world.Vision;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import org.bukkit.Axis;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -293,6 +297,42 @@ public final class Handiwork {
             throw new ActionFailed(otherwise + ": " + undone.observed());
         }
         pickup.collect(pos, DROPS, retreat);
+    }
+
+    /**
+     * Watches the box from {@code from} to {@code to} for {@code ticks},
+     * after right-clicking {@code use} when given, and says what changed on
+     * which tick.
+     */
+    public String watch(Pos from, Pos to, int ticks, Pos use) {
+        if (use != null) {
+            reach(use);
+        }
+        List<Frame> frames = new ArrayList<>(body.main().call(() -> {
+            Frame before = frame(from, to);
+            if (use == null) {
+                return List.of(before);
+            }
+            Hands.holdNothing(body.player());
+            click(body.player(), use.block(body.world()));
+            return List.of(before, frame(from, to));
+        }));
+        frames.addAll(body.main().everyTick(ticks, () -> frame(from, to)));
+        return (use == null ? "" : "Clicked the block at " + use + " on tick 0. ") + Timeline.describe(frames);
+    }
+
+    /** Every block in the box now, in a fixed order. Main thread. */
+    private Frame frame(Pos a, Pos b) {
+        Map<Pos, String> blocks = new LinkedHashMap<>();
+        for (int y = Math.min(a.y(), b.y()); y <= Math.max(a.y(), b.y()); y++) {
+            for (int z = Math.min(a.z(), b.z()); z <= Math.max(a.z(), b.z()); z++) {
+                for (int x = Math.min(a.x(), b.x()); x <= Math.max(a.x(), b.x()); x++) {
+                    Pos pos = new Pos(x, y, z);
+                    blocks.put(pos, data(pos.block(body.world())));
+                }
+            }
+        }
+        return new Frame(Bukkit.getCurrentTick(), blocks);
     }
 
     public String breakAt(Pos pos) {

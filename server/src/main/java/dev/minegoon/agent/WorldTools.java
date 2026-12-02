@@ -22,6 +22,8 @@ public final class WorldTools {
 
     /** A double chest's worth of items, the most one put or take can move. */
     private static final int MOST = 54 * 64;
+    private static final int MOST_WATCHED = 1024;
+    private static final int MOST_TICKS = 200;
     private static final String AT = """
         "at": {"type": "array", "items": {"type": "integer"}, "minItems": 3, "maxItems": 3,
                "description": "The block's x, y and z, as survey and scan give them"}""";
@@ -38,7 +40,7 @@ public final class WorldTools {
 
     public List<Tool<Speaker>> all() {
         return List.of(survey(), scan(), goTo(), open(), put(), take(), useBlock(), placeBlock(), breakBlock(),
-            guide());
+            watch(), guide());
     }
 
     private Tool<Speaker> survey() {
@@ -153,6 +155,35 @@ public final class WorldTools {
     private Tool<Speaker> breakBlock() {
         return Tool.of("break_block", "Walks up to one block, breaks it with the best tool held, and picks up the drop.",
             atOnly(), (args, speaker) -> Receipt.confirmed("break_block", hands.breakAt(args.pos("at"))));
+    }
+
+    private Tool<Speaker> watch() {
+        return Tool.of("watch", """
+            Watches the blocks in a box tick by tick and says what changed on which tick: how a circuit \
+            behaves, how long a pulse lasts, how fast a clock runs, whether a piston fires. With use, it \
+            first right-clicks that block, such as a lever or button, so the watch starts from the click. \
+            The helper stays where it is. At most %d blocks in the box and %d ticks (20 ticks to a second).\
+            """.formatted(MOST_WATCHED, MOST_TICKS), """
+            {"type": "object", "properties": {
+              "from": {"type": "array", "items": {"type": "integer"}, "minItems": 3, "maxItems": 3,
+                       "description": "One corner's x, y and z"},
+              "to": {"type": "array", "items": {"type": "integer"}, "minItems": 3, "maxItems": 3,
+                     "description": "The opposite corner's x, y and z"},
+              "ticks": {"type": "integer", "minimum": 1, "maximum": %d, "description": "How long, 40 if left out"},
+              "use": {"type": "array", "items": {"type": "integer"}, "minItems": 3, "maxItems": 3,
+                      "description": "A block to right-click as the watch starts"}
+            }, "required": ["from", "to"]}""".formatted(MOST_TICKS), (args, speaker) -> {
+                Pos from = args.pos("from");
+                Pos to = args.pos("to");
+                int cells = (Math.abs(from.x() - to.x()) + 1) * (Math.abs(from.y() - to.y()) + 1)
+                    * (Math.abs(from.z() - to.z()) + 1);
+                if (cells > MOST_WATCHED) {
+                    throw new Args.Refused("that box has " + cells + " blocks; watch at most " + MOST_WATCHED);
+                }
+                int ticks = args.number("ticks", 1, MOST_TICKS, 40);
+                Pos use = args.has("use") ? args.pos("use") : null;
+                return Receipt.confirmed("watch", hands.watch(from, to, ticks, use));
+            });
     }
 
     private Tool<Speaker> guide() {

@@ -63,7 +63,7 @@ class ToolboxTest {
     @Test
     void theWorldVerbsAreTools() {
         assertEquals(List.of("survey", "scan", "go_to", "open", "put", "take", "use_block", "place_block",
-            "break_block", "guide"), WORLD.stream().map(Tool::name).toList());
+            "break_block", "watch", "guide"), WORLD.stream().map(Tool::name).toList());
     }
 
     @Test
