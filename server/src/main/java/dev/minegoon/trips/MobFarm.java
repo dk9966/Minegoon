@@ -33,7 +33,25 @@ public final class MobFarm {
      */
     public static final Pos WAIT = new Pos(0, 0, -2);
 
-    public enum Part { COBBLESTONE, TRAPDOOR, HOPPER, CHEST }
+    /**
+     * What goes in a cell, with its block state in the game's syntax. An open
+     * trapdoor facing north has its panel along the south edge, out of the way
+     * of a mob walking down the middle of the corridor, and the hopper feeds
+     * the chest to its north.
+     */
+    public enum Part {
+        COBBLESTONE(""), TRAPDOOR("[facing=north,open=true]"), HOPPER("[facing=north]"), CHEST("[facing=north]");
+
+        private final String state;
+
+        Part(String state) {
+            this.state = state;
+        }
+
+        public String state() {
+            return state;
+        }
+    }
 
     /** One thing the builder does, standing where the stages before it left it. */
     public sealed interface Stage {

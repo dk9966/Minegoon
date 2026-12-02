@@ -34,6 +34,7 @@ import dev.minegoon.safety.BreakPolicy;
 import dev.minegoon.safety.Zones;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
+import dev.minegoon.trips.FarmBuilder;
 import dev.minegoon.trips.Farmer;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
@@ -384,7 +385,8 @@ public final class Session {
             new Filler(body, mover, retreat, vision, prospector),
             new Sleeper(body, miner, mover, placer, pickup),
             fighter,
-            prospector);
+            prospector,
+            new FarmBuilder(body, mover, placer));
         results = new Results(folder.resolve("results.jsonl"));
         ModelFires fires = new ModelFires(results::modelFire, log, helper::say);
         Tutor tutor = new Tutor(knowledge, shared.lessons(),

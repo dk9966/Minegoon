@@ -13,6 +13,7 @@ import dev.minegoon.planner.Cookbook;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.safety.Zones;
 import dev.minegoon.trips.Bestiary;
+import dev.minegoon.trips.FarmBuilder;
 import dev.minegoon.trips.Farmer;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
@@ -21,6 +22,7 @@ import dev.minegoon.trips.Homecoming;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -63,7 +65,8 @@ public final class Foreman {
 
     /** The trips and actions the foreman hands work to. */
     public record Crew(Gatherer gatherer, Crafter crafter, Homecoming homecoming, Retreat retreat, Farmer farmer,
-                       Filler filler, Sleeper sleeper, Fighter fighter, Prospector prospector) {
+                       Filler filler, Sleeper sleeper, Fighter fighter, Prospector prospector,
+                       FarmBuilder farmBuilder) {
     }
 
     private static final int SETTLE_AFTER = 4;
@@ -346,6 +349,21 @@ public final class Foreman {
         launch("give", () -> {
             int handed = goal.map(items -> crew.homecoming().deliver(player, null, items, Integer.MAX_VALUE)).orElse(0);
             say(handed == 0 ? "I have nothing to hand over." : "Here you go: " + handed + " " + goal.get().name() + ".");
+        });
+    }
+
+    /** Builds the mob farm in place of the current job, or says what it still needs for one. */
+    public synchronized void buildFarm() {
+        pauseActive("building a mob farm");
+        launch("farm", () -> {
+            List<String> missing = crew.farmBuilder().missing();
+            if (!missing.isEmpty()) {
+                say("For a mob farm I still need " + String.join(", ", missing) + ".");
+                return;
+            }
+            say("Building a mob farm.");
+            Pos wait = crew.farmBuilder().build();
+            say("The mob farm is built. It runs while someone waits at " + wait + ", by the chest.");
         });
     }
 
