@@ -6,6 +6,7 @@ import dev.minegoon.knowledge.Blueprints;
 import dev.minegoon.knowledge.Guides;
 import dev.minegoon.knowledge.Guides.Guide;
 import dev.minegoon.trips.Handiwork;
+import dev.minegoon.trips.Herder;
 import dev.minegoon.world.Blueprint;
 import dev.minegoon.world.Layout;
 import dev.minegoon.world.Pos;
@@ -35,17 +36,19 @@ public final class WorldTools {
     private final Handiwork hands;
     private final Guides guides;
     private final Blueprints blueprints;
+    private final Herder herder;
 
-    public WorldTools(Surveyor surveyor, Handiwork hands, Guides guides, Blueprints blueprints) {
+    public WorldTools(Surveyor surveyor, Handiwork hands, Herder herder, Guides guides, Blueprints blueprints) {
         this.surveyor = surveyor;
         this.hands = hands;
+        this.herder = herder;
         this.guides = guides;
         this.blueprints = blueprints;
     }
 
     public List<Tool<Speaker>> all() {
         return List.of(survey(), scan(), goTo(), open(), put(), take(), useBlock(), placeBlock(), breakBlock(),
-            watch(), build(), blueprints(), saveBlueprint(), guide());
+            watch(), build(), blueprints(), saveBlueprint(), useCreature(), trade(), guide());
     }
 
     private Tool<Speaker> survey() {
@@ -279,6 +282,46 @@ public final class WorldTools {
     private static String describe(Blueprints.Entry entry) {
         Pos size = Blueprint.parse(entry.layout()).size();
         return entry.name() + " (" + size.x() + " east, " + size.y() + " up, " + size.z() + " south): " + entry.about();
+    }
+
+    private Tool<Speaker> useCreature() {
+        return Tool.of("use_creature", """
+            Walks up to creatures of a kind, nearest first, and right-clicks each, holding an item or with an \
+            empty hand: shears sheep, feeds animals their food (two fed nearby breed), milks a cow with a \
+            bucket, ties a lead, names one with a name tag. One a click does nothing to, such as a sheep \
+            already sheared, is passed over for the next. Picks up what drops, and says how each creature and \
+            the helper's inventory changed. Survey lists the creatures in sight.""", """
+            {"type": "object", "properties": {
+              "kind": {"type": "string", "description": "A creature id such as sheep, cow or villager"},
+              "holding": {"type": "string", "description": "An item id to use on it; leave out for an empty hand"},
+              "count": {"type": "integer", "minimum": 1, "maximum": 32, "description": "How many to use it on, 1 if left out"},
+              "near": {"type": "array", "items": {"type": "integer"}, "minItems": 3, "maxItems": 3,
+                       "description": "Pick the one nearest this spot instead of nearest the helper"}
+            }, "required": ["kind"]}""", (args, speaker) -> {
+                Pos near = args.has("near") ? args.pos("near") : null;
+                String kind = args.text("kind");
+                int count = args.number("count", 1, 32, 1);
+                Material holding = args.has("holding") ? args.item("holding") : null;
+                return Receipt.confirmed("use_creature", herder.use(kind, holding, near, count));
+            });
+    }
+
+    private Tool<Speaker> trade() {
+        return Tool.of("trade", """
+            Opens the trades of the nearest villager or wandering trader. Without an offer it lists what it \
+            sells and buys, with prices; with an offer number it makes that trade up to times times, paying \
+            from the helper's inventory, and says what the helper gained and paid.""", """
+            {"type": "object", "properties": {
+              "offer": {"type": "integer", "minimum": 1, "maximum": 20, "description": "An offer number from the list"},
+              "times": {"type": "integer", "minimum": 1, "maximum": 64, "description": "How many times, 1 if left out"},
+              "near": {"type": "array", "items": {"type": "integer"}, "minItems": 3, "maxItems": 3,
+                       "description": "Pick the trader nearest this spot instead of nearest the helper"}
+            }}""", (args, speaker) -> {
+                Pos near = args.has("near") ? args.pos("near") : null;
+                Integer offer = args.has("offer") ? args.number("offer", 1, 20, 1) : null;
+                int times = args.number("times", 1, 64, 1);
+                return Receipt.confirmed("trade", herder.trade(near, offer, times));
+            });
     }
 
     private Tool<Speaker> guide() {

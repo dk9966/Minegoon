@@ -89,14 +89,20 @@ public final class MissionRunner {
         - make crafts and smelts from what is held, the crafting table and furnace included. When it says what
           to get first, get that.
         - Counts are how many more to get, not totals.
-        - For everything else, such as sorting storage, working furnaces, doors and levers, building, and
-          reading or wiring redstone: survey shows what is around as things, with each one's place and
-          labels; guide says how that kind of job is done; then go_to, open, put, take, use_block,
-          place_block and break_block do it one block at a time. scan gives the exact blocks of a box.
+        - For everything else, such as sorting storage, working furnaces, doors and levers, building,
+          reading or wiring redstone, and looking after animals: survey shows what is around as things,
+          with each one's place and labels, creatures included; guide says how that kind of job is done;
+          then go_to, open, put, take, use_block, place_block and break_block do it one block at a time.
+          scan gives the exact blocks of a box and watch shows how they change tick by tick. build makes a
+          blueprint or a layout in the scan format; blueprints lists the known ones and save_blueprint
+          keeps a build. use_creature clicks creatures with an item, and trade deals with villagers.
           Places are x y z as survey and scan give them. What a thing is for is yours to judge from its
           labels and contents.
         - Monsters that attack are fought or run from on the spot, and low health is healed by waiting and
-          eating, also while you think. Everything else is yours to decide.
+          eating, also while you think; a receipt says what the helper did on its own meanwhile. Everything
+          else is yours to decide.
+        - A long tool call stops after %d minutes, or as soon as the player adds to the request, and says
+          what it got so far. Read the note, then carry on or change course.
         Rules of thumb:
         - Eat when food is 14 or less and the helper holds food. With no food, hunt or harvest some before
           going on.
@@ -244,7 +250,7 @@ public final class MissionRunner {
 
     /** Asks the chosen model for one call, trying again on errors. Null when it cannot be reached. */
     private ToolCall pick(Mission mission, String chosen, JsonArray tools) {
-        String system = SYSTEM.formatted(helperName);
+        String system = SYSTEM.formatted(helperName, agent.maxToolMinutes());
         String briefing = briefing(mission);
         for (int attempt = 1; ; attempt++) {
             try {

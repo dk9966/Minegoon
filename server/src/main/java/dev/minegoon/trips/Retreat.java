@@ -3,15 +3,10 @@ package dev.minegoon.trips;
 import dev.minegoon.MainThread;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Checkpoint;
+import dev.minegoon.actions.Hands;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.world.Blocks;
-import dev.minegoon.world.ContainerMemory;
-import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.EnumSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -166,46 +161,14 @@ public final class Retreat implements Checkpoint, Guard {
         if (why != null) {
             recalled = null;
             deadline = Long.MAX_VALUE;
-            throw new Stopped(why + "; so far it " + progress(heldAtStart, main.call(this::held)));
+            String change = Hands.change(heldAtStart, main.call(this::held));
+            throw new Stopped(why + "; so far it " + (change.isEmpty() ? "has the same things as before" : change));
         }
-    }
-
-    /** What changed in the helper's hands, such as "gained 12 cobblestone and used 1 bread". */
-    static String progress(Map<Material, Integer> before, Map<Material, Integer> after) {
-        Map<Material, Integer> gained = new EnumMap<>(Material.class);
-        Map<Material, Integer> used = new EnumMap<>(Material.class);
-        Set<Material> items = EnumSet.noneOf(Material.class);
-        items.addAll(before.keySet());
-        items.addAll(after.keySet());
-        for (Material item : items) {
-            int change = after.getOrDefault(item, 0) - before.getOrDefault(item, 0);
-            if (change > 0) {
-                gained.put(item, change);
-            } else if (change < 0) {
-                used.put(item, -change);
-            }
-        }
-        List<String> parts = new ArrayList<>();
-        if (!gained.isEmpty()) {
-            parts.add("gained " + ContainerMemory.list(gained));
-        }
-        if (!used.isEmpty()) {
-            parts.add("used " + ContainerMemory.list(used));
-        }
-        return parts.isEmpty() ? "has the same things as before" : String.join(" and ", parts);
     }
 
     private Map<Material, Integer> held() {
-        Map<Material, Integer> held = new EnumMap<>(Material.class);
         Player player = helper.player();
-        if (player != null) {
-            for (ItemStack stack : player.getInventory().getContents()) {
-                if (stack != null && !stack.getType().isAir()) {
-                    held.merge(stack.getType(), stack.getAmount(), Integer::sum);
-                }
-            }
-        }
-        return held;
+        return player == null ? Map.of() : Hands.counts(player);
     }
 
     private void steady(boolean hungerIsFine) {

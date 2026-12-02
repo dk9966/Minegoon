@@ -40,7 +40,7 @@ class ToolboxTest {
     private static final List<Tool<Speaker>> DESK = new DeskTools(null, null, null,
         new Senses(null, null, null, null, null)).all();
     private static final Guides GUIDES = GuidesTest.shipped();
-    private static final List<Tool<Speaker>> WORLD = new WorldTools(null, null, GUIDES,
+    private static final List<Tool<Speaker>> WORLD = new WorldTools(null, null, null, GUIDES,
         BlueprintsTest.shipped(Path.of("unused.json"))).all();
 
     @Test
@@ -66,7 +66,7 @@ class ToolboxTest {
     @Test
     void theWorldVerbsAreTools() {
         assertEquals(List.of("survey", "scan", "go_to", "open", "put", "take", "use_block", "place_block",
-            "break_block", "watch", "build", "blueprints", "save_blueprint", "guide"), WORLD.stream().map(Tool::name).toList());
+            "break_block", "watch", "build", "blueprints", "save_blueprint", "use_creature", "trade", "guide"), WORLD.stream().map(Tool::name).toList());
     }
 
     @Test

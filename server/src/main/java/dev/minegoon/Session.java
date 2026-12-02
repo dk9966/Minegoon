@@ -38,6 +38,7 @@ import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
 import dev.minegoon.trips.Crew;
 import dev.minegoon.trips.Diary;
+import dev.minegoon.trips.Herder;
 import dev.minegoon.trips.Farmer;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
@@ -403,7 +404,8 @@ public final class Session {
             new HelperTools(crew, new Planner(shared.cookbook()), shared.cookbook(), knowledge, shared.lessons(), vision,
                 senses, body, Names::biome).all().stream(),
             new WorldTools(new Surveyor(main, helper::player, vision, containers),
-                new Handiwork(body, mover, miner, placer, pickup, vision, containers, retreat), shared.guides(), shared.blueprints()).all().stream())
+                new Handiwork(body, mover, miner, placer, pickup, vision, containers, retreat),
+                new Herder(body, mover, pickup, retreat), shared.guides(), shared.blueprints()).all().stream())
             .toList();
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             tools.stream().map(tool -> tool.on(Mission::asker)).toList(), senses::state,

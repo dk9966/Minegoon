@@ -2,6 +2,7 @@ package dev.minegoon.trips;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import dev.minegoon.actions.Hands;
 import java.util.Map;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
@@ -29,10 +30,10 @@ class GuardTest {
     }
 
     @Test
-    void progressSaysWhatWasGainedAndUsed() {
+    void handsSayWhatWasGainedAndUsed() {
         Map<Material, Integer> before = Map.of(Material.BREAD, 3, Material.COBBLESTONE, 4);
         Map<Material, Integer> after = Map.of(Material.BREAD, 2, Material.COBBLESTONE, 16, Material.COAL, 5);
-        assertEquals("gained 12 cobblestone, 5 coal and used 1 bread", Retreat.progress(before, after));
-        assertEquals("has the same things as before", Retreat.progress(before, before));
+        assertEquals("gained 12 cobblestone, 5 coal and used 1 bread", Hands.change(before, after));
+        assertEquals("", Hands.change(before, before));
     }
 }

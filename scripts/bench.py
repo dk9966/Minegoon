@@ -52,6 +52,10 @@ class Bench:
         found = re.search(r"Found (\d+)", out)
         return int(found.group(1)) if found else 0
 
+    def count(self, entity: str) -> int:
+        found = re.search(r"Count: (\d+)", self.cmd(f"execute if entity @e[type={entity}]"))
+        return int(found.group(1)) if found else 0
+
     def is_block(self, x: int, y: int, z: int, block: str) -> bool:
         return "passed" in self.cmd(f"execute if block {x} {y} {z} {block}")
 
@@ -65,8 +69,8 @@ class Bench:
         self.cmd(f"tp {HELPER} 0.5 -60 0.5 0 0")
         self.cmd("time set day")
         self.cmd("weather clear")
-        self.cmd("kill @e[type=item]")
         time.sleep(1)
+        self.cmd("kill @e[type=item]")
 
     def _lines(self) -> list[str]:
         if not self.results.exists():
@@ -234,6 +238,52 @@ def save_a_build_and_make_it_again_elsewhere(bench: Bench) -> None:
     for x, block in [(0, "lever[face=floor,facing=east]"), (1, "redstone_wire"),
                      (2, "repeater[facing=west,delay=2]"), (3, "redstone_lamp")]:
         expect(bench.is_block(x, -60, -6, block), f"{block} is missing at {x} -60 -6: {say(built)}")
+
+
+@check
+def survey_lists_creatures_and_the_helper_shears_leads_and_names_one(bench: Bench) -> None:
+    bench.cmd("summon sheep 3 -60 3 {NoAI:1b,Color:14b}")
+    seen = bench.tool("survey")["observed"]
+    expect("1 sheep (red, has wool) at 3 -60 3" in seen, seen)
+    give(bench, {"shears": 1, "lead": 1})
+    bench.cmd(f'give {HELPER} name_tag[custom_name="Dolly"]')
+    sheared = bench.tool("use_creature", {"kind": "sheep", "holding": "shears"})
+    expect(sheared["ok"] and "is now red, sheared" in sheared["observed"] and "gained" in sheared["observed"]
+           and "red_wool" in sheared["observed"], say(sheared))
+    led = bench.tool("use_creature", {"kind": "sheep", "holding": "lead"})
+    expect(led["ok"] and "on a lead" in led["observed"], say(led))
+    named = bench.tool("use_creature", {"kind": "sheep", "holding": "name_tag"})
+    expect(named["ok"] and 'named "Dolly"' in named["observed"], say(named))
+
+
+@check
+def milk_a_cow_and_breed_two(bench: Bench) -> None:
+    bench.cmd("summon cow 3 -60 3")
+    bench.cmd("summon cow 4 -60 3")
+    expect(bench.count("cow") == 2, f"{bench.count('cow')} cows at the start, not 2")
+    give(bench, {"bucket": 1, "wheat": 2})
+    milked = bench.tool("use_creature", {"kind": "cow", "holding": "bucket"})
+    expect(milked["ok"] and "gained 1 milk_bucket and used 1 bucket" in milked["observed"], say(milked))
+    fed = bench.tool("use_creature", {"kind": "cow", "holding": "wheat", "count": 2})
+    expect(fed["ok"] and fed["observed"].count("in love") == 2 and bench.holds("wheat") == 0, say(fed))
+    deadline = time.time() + 20
+    while time.time() < deadline and bench.count("cow") < 3:
+        time.sleep(1)
+    expect(bench.count("cow") == 3, f"{bench.count('cow')} cows, not 3 after breeding")
+
+
+@check
+def trade_lists_offers_and_buys(bench: Bench) -> None:
+    bench.cmd('summon villager 3 -60 3 {NoAI:1b,VillagerData:{profession:"minecraft:farmer",level:1,'
+              'type:"minecraft:plains"},Offers:{Recipes:[{buy:{id:"minecraft:wheat",count:20},'
+              'sell:{id:"minecraft:emerald",count:1},maxUses:16}]}}')
+    give(bench, {"wheat": 64})
+    listed = bench.tool("trade")
+    expect(listed["ok"] and "1. 20 wheat -> 1 emerald (made 0 of 16" in listed["observed"], say(listed))
+    traded = bench.tool("trade", {"offer": 1, "times": 2})
+    expect(traded["ok"] and "Traded 2 times" in traded["observed"]
+           and "gained 2 emerald and used 40 wheat" in traded["observed"], say(traded))
+    expect(bench.holds("emerald") == 2 and bench.holds("wheat") == 24, "inventory after trading")
 
 
 PLACEMENTS = [
