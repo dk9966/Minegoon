@@ -17,8 +17,9 @@ import org.bukkit.event.Listener;
  * that names it, goes to its front desk: a model reads it and picks the code
  * to run. Three kinds skip the model: a ! line, which runs that command as
  * typed; a plain stop, pause, resume or come, which must act at once; and,
- * with no key, any plain command. One helper hears every player. Several
- * helpers each hear the world they are standing in.
+ * with no key, any plain command. While the helper waits on questions it asked
+ * a player, anything else that player says is the answer. One helper hears
+ * every player. Several helpers each hear the world they are standing in.
  */
 public final class ChatListener implements Listener {
 
@@ -45,6 +46,8 @@ public final class ChatListener implements Listener {
         FrontDesk desk = session.desk();
         if (text.startsWith("!") || commands.controls(text) || (!desk.enabled() && commands.understands(text))) {
             Thread.ofVirtual().start(() -> commands.handle(speaker(player), text));
+        } else if (session.questions().waiting(player.getUniqueId())) {
+            session.questions().typed(player.getUniqueId(), text);
         } else if (desk.enabled() && (commands.understands(text) || mentions(session, text))) {
             Thread.ofVirtual().start(() -> desk.hear(speaker(player), text));
         }

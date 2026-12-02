@@ -40,8 +40,9 @@ public final class MissionRunner {
     static final String WRITE_PLAN = "write_plan";
     static final String FINISH = "finish";
     static final String GIVE_UP = "give_up";
-    /** Before there is a plan: writing one, giving up, and the calls that only look. */
-    private static final Set<String> PLANNING = Set.of(WRITE_PLAN, GIVE_UP, "plan_preview", "look_around", "inventory");
+    /** Before there is a plan: writing one, giving up, the calls that only look, and asking the player. */
+    private static final Set<String> PLANNING = Set.of(WRITE_PLAN, GIVE_UP, "plan_preview", "look_around", "inventory",
+        MissionTools.ASK_PLAYER);
     private static final int MODEL_TRIES = 3;
     private static final int NEAR_BY_DEFAULT = 4;
     private static final int MAX_NEAR = 64;
@@ -80,6 +81,9 @@ public final class MissionRunner {
         goes down once, then ask for each item.
         Give get_items a search only when the player said how or where to look, and use the dig way only when
         they asked for strip or branch mining.
+        When the request leaves a choice open that changes the plan, such as which kind or where, and a wrong
+        guess would waste a long trip, ask_player, best before write_plan; otherwise decide yourself. Never ask
+        what look_around, inventory or plan_preview can tell, or what the player already answered.
         When a step fails, read why, then try another way or write a new plan.
         Call finish with a one-sentence summary once the request is done; it checks done_when first. Call
         give_up with the reason when the request cannot be done in survival or keeps failing. Both are said in

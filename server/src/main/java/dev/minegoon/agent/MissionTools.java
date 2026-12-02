@@ -1,6 +1,7 @@
 package dev.minegoon.agent;
 
 import dev.minegoon.ItemSet;
+import dev.minegoon.MainThread.Cancelled;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands;
 import dev.minegoon.jobs.Foreman;
@@ -18,12 +19,18 @@ import dev.minegoon.trips.Fighter;
 import dev.minegoon.world.Vision;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -37,6 +44,8 @@ import org.bukkit.entity.EntityType;
  * game shows happened.
  */
 public final class MissionTools {
+
+    static final String ASK_PLAYER = "ask_player";
 
     /** The moves a player can order. Visiting needs a structure, which orders do not name. */
     static final List<Way> ORDERABLE = Arrays.stream(Way.values()).filter(way -> way != Way.VISIT).toList();
@@ -59,10 +68,11 @@ public final class MissionTools {
     private final Vision vision;
     private final Senses senses;
     private final Helper helper;
+    private final Questions questions;
     private final Predicate<String> knownBiome;
 
     public MissionTools(Foreman foreman, Foreman.Crew crew, MissionBoard missions, Inspector inspector, Vision vision,
-                        Senses senses, Helper helper, Predicate<String> knownBiome) {
+                        Senses senses, Helper helper, Questions questions, Predicate<String> knownBiome) {
         this.foreman = foreman;
         this.crew = crew;
         this.missions = missions;
@@ -70,12 +80,13 @@ public final class MissionTools {
         this.vision = vision;
         this.senses = senses;
         this.helper = helper;
+        this.questions = questions;
         this.knownBiome = knownBiome;
     }
 
     public List<Tool<Mission>> all() {
         return List.of(getItems(), bringBack(), give(), comeTo(), sleep(), fight(), planPreview(),
-            senses.lookAroundTool(), senses.inventoryTool(), say());
+            senses.lookAroundTool(), senses.inventoryTool(), say(), askPlayer(questions, Questions.WAIT));
     }
 
     private Tool<Mission> getItems() {
@@ -236,6 +247,33 @@ public final class MissionTools {
             (args, mission) -> {
                 helper.say(args.text("text"));
                 return Receipt.confirmed("say", "Said it.");
+            });
+    }
+
+    /** Waits on the worker thread, so the helper stands still until the answer, the wait running out, or a stop. */
+    static Tool<Mission> askPlayer(Questions questions, Duration wait) {
+        return Tool.of(ASK_PLAYER, """
+            Asks the player who gave the request a few questions with options each, and waits for the answer, \
+            standing still. Only for a choice that changes the plan, that the request does not settle, and that \
+            a wrong guess would waste a long trip on.""", Questions.SCHEMA, (args, mission) -> {
+                List<Questions.Question> asked = Questions.read(args);
+                if (mission.owner() == null) {
+                    throw new Args.Refused("the request came from the console, so nobody can answer; decide yourself");
+                }
+                CompletableFuture<String> answer = questions.ask(mission.owner(), asked);
+                try {
+                    return Receipt.confirmed(ASK_PLAYER, mission.ownerName() + " answered: "
+                        + answer.get(wait.toMillis(), TimeUnit.MILLISECONDS));
+                } catch (TimeoutException silent) {
+                    return Receipt.confirmed(ASK_PLAYER, "No answer in time; go with your best judgment.");
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    throw new Cancelled();
+                } catch (CancellationException | ExecutionException dropped) {
+                    return Receipt.refused(ASK_PLAYER, "The questions were dropped before an answer came.");
+                } finally {
+                    answer.cancel(false);
+                }
             });
     }
 
