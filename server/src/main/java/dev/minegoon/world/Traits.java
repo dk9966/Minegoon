@@ -26,6 +26,8 @@ public final class Traits {
     public static final int REPLACEABLE = 1 << 7;
     /** Unloaded or out of bounds. */
     public static final int UNKNOWN = 1 << 8;
+    /** A door or gate a hand opens. The body passes once it is open. */
+    public static final int OPENABLE = 1 << 9;
 
     private static final int KNOWN = 1 << 30;
     private static final int[] TABLE = new int[Material.values().length];
@@ -58,6 +60,7 @@ public final class Traits {
         traits |= Blocks.harmful(material) ? HARMFUL : 0;
         traits |= Tag.CLIMBABLE.isTagged(material) ? CLIMBABLE : 0;
         traits |= material.hasGravity() ? LOOSE : 0;
+        traits |= Tag.MOB_INTERACTABLE_DOORS.isTagged(material) || Tag.FENCE_GATES.isTagged(material) ? OPENABLE : 0;
         traits |= material.isAir() || Blocks.fluid(material) || Tag.REPLACEABLE.isTagged(material) ? REPLACEABLE : 0;
         return traits;
     }

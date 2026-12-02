@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,6 +30,7 @@ public final class Scene {
     private static final int CIRCUIT_GAP = 2;
     private static final int PARTS_SHOWN = 16;
     private static final int OTHERS_SHOWN = 20;
+    private static final int PLACES_SHOWN = 4;
 
     public enum Kind {
         STORAGE, WORKSTATION, REDSTONE, CROP, BED, ENTRANCE, SIGN, OTHER
@@ -54,6 +56,10 @@ public final class Scene {
     public record Label(Pos at, Pos on, String shows) {
     }
 
+    /** A creature in sight: its kind such as "sheep", what is notable about it in words, and where it stands. */
+    public record Creature(String kind, String details, Pos at) {
+    }
+
     /** How many of a kind of block are in sight, and the nearest one. */
     public record Tally(int count, Pos nearest) {
     }
@@ -72,13 +78,23 @@ public final class Scene {
     private final List<Label> labels;
     private final Map<Pos, String> names;
     private final Map<Material, Tally> others;
+    private final List<Creature> creatures;
 
-    /** {@code names} are names given to containers in an anvil, by any cell of the container. */
-    public Scene(List<Part> parts, List<Label> labels, Map<Pos, String> names, Map<Material, Tally> others) {
+    /**
+     * {@code names} are names given to containers in an anvil, by any cell of
+     * the container. {@code creatures} come nearest first.
+     */
+    public Scene(List<Part> parts, List<Label> labels, Map<Pos, String> names, Map<Material, Tally> others,
+                 List<Creature> creatures) {
         this.parts = parts;
         this.labels = labels;
         this.names = names;
         this.others = others;
+        this.creatures = creatures;
+    }
+
+    public Scene(List<Part> parts, List<Label> labels, Map<Pos, String> names, Map<Material, Tally> others) {
+        this(parts, labels, names, others, List.of());
     }
 
     public static Kind kind(Material type) {
@@ -125,6 +141,7 @@ public final class Scene {
             List.of(joined(of(Kind.ENTRANCE).stream().filter(door -> !door.state().contains("upper")).toList())));
         section(lines, "Signs and frames", List.of(loose.stream()
             .map(label -> label.shows() + " at " + label.at()).collect(Collectors.joining("; "))));
+        section(lines, "Creatures", herds());
         section(lines, "Other blocks in sight", List.of(others()));
         return lines.isEmpty() ? "Nothing but open air in sight." : String.join("\n", lines);
     }
@@ -221,6 +238,20 @@ public final class Scene {
                 .map(entry -> entry.getValue()[0] + " " + entry.getKey() + " (" + entry.getValue()[1] + " ripe)")
                 .collect(Collectors.joining(", ")) + " spanning " + span(field));
         }
+        return lines;
+    }
+
+    /** Creatures alike in kind and details, together, nearest first. */
+    private List<String> herds() {
+        Map<String, List<Pos>> herds = new LinkedHashMap<>();
+        for (Creature creature : creatures) {
+            String key = creature.kind() + (creature.details().isEmpty() ? "" : " (" + creature.details() + ")");
+            herds.computeIfAbsent(key, k -> new ArrayList<>()).add(creature.at());
+        }
+        List<String> lines = new ArrayList<>();
+        herds.forEach((herd, where) -> lines.add("- " + where.size() + " " + herd + " at "
+            + where.stream().limit(PLACES_SHOWN).map(Pos::toString).collect(Collectors.joining(", "))
+            + (where.size() > PLACES_SHOWN ? " and " + (where.size() - PLACES_SHOWN) + " more" : "")));
         return lines;
     }
 

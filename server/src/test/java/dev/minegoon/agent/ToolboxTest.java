@@ -11,13 +11,16 @@ import com.google.gson.JsonParser;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands.Speaker;
+import dev.minegoon.knowledge.BlueprintsTest;
 import dev.minegoon.knowledge.Guides;
 import dev.minegoon.knowledge.GuidesTest;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelClient.Usage;
+import dev.minegoon.trips.Retreat;
 import java.io.StringReader;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -38,7 +41,8 @@ class ToolboxTest {
     private static final List<Tool<Speaker>> DESK = new DeskTools(null, null, null,
         new Senses(null, null, null, null, null)).all();
     private static final Guides GUIDES = GuidesTest.shipped();
-    private static final List<Tool<Speaker>> WORLD = new WorldTools(null, null, GUIDES).all();
+    private static final List<Tool<Speaker>> WORLD = new WorldTools(null, null, null, GUIDES,
+        BlueprintsTest.shipped(Path.of("unused.json"))).all();
 
     @Test
     void everySchemaIsAnObjectSchemaWhoseRequiredFieldsExist() {
@@ -63,7 +67,7 @@ class ToolboxTest {
     @Test
     void theWorldVerbsAreTools() {
         assertEquals(List.of("survey", "scan", "go_to", "open", "put", "take", "use_block", "place_block",
-            "break_block", "guide"), WORLD.stream().map(Tool::name).toList());
+            "break_block", "watch", "build", "blueprints", "save_blueprint", "use_creature", "trade", "guide"), WORLD.stream().map(Tool::name).toList());
     }
 
     @Test
@@ -125,6 +129,21 @@ class ToolboxTest {
         assertEquals(new Receipt("fly", false, "there is no such tool Now at 1 2 3."), toolbox.run(call("fly", "{}"), ""));
         assertEquals(new Receipt("work", true, "Done. Now at 1 2 3."), toolbox.run(call("work", "{}"), ""));
         assertEquals(1, toolbox.specs(Set.of("work")).size());
+    }
+
+    @Test
+    void aCallCutShortOnPurposeIsNotAFailure() {
+        Tool<String> hungry = Tool.of("walk", "stops for trouble", (args, context) -> {
+            throw new Retreat.Stopped("I'm hungry");
+        });
+        Tool<String> slow = Tool.of("dig", "runs out of time", (args, context) -> {
+            throw new Retreat.Stopped("still going after a minute", true).adding("; it dug 3 blocks first");
+        });
+        Toolbox<String> toolbox = new Toolbox<>(List.of(hungry, slow), () -> "at 1 2 3");
+
+        assertEquals(new Receipt("walk", false, "I'm hungry Now at 1 2 3."), toolbox.run(call("walk", "{}"), ""));
+        assertEquals(new Receipt("dig", true, "still going after a minute; it dug 3 blocks first Now at 1 2 3."),
+            toolbox.run(call("dig", "{}"), ""));
     }
 
     private static <C> void assertRefused(Toolbox<C> toolbox, String tool, String arguments, String because) {

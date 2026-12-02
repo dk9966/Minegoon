@@ -65,21 +65,29 @@ redstone:
     - Hopper: pulls items from a container above or items dropped on it, and pushes them into the
       container it points at, 2.5 items a second. Power locks it.
     To read a circuit: survey lists its parts and their states and the box around it; scan that box
-    for the exact layout. To test it: use_block on its lever or button, then survey or scan again
-    and compare.
+    for the exact layout. To test it: watch the box with use set to its lever or button. Watch says
+    which block changed on which game tick (20 to a second, so a redstone tick is 2), how long a
+    pulse lasts, and the beat of anything that repeats, such as a clock.
 
 building:
-  about: building from a layout, one block at a time
+  about: building from a layout or a blueprint, and saving a build
   text: |
     scan writes a box layer by layer: one layer per y from the bottom, rows going south, cells going
-    east, with a key from letters to blocks. A layout to build from is read the same way.
-    To build: gather every block first (plan_preview and mine, or take from storage), then place
-    layer by layer from the bottom up, so each block has something under or beside it. In a layer,
-    place the solid blocks first, then what hangs on them: torches, levers, buttons, dust,
-    repeaters, signs. Give place_block the facing from the layout's brackets.
-    A block that floats with nothing beside it needs a temporary block to place against: place
-    dirt or cobblestone under it, place the block, then break the temporary one.
-    Scan when done and compare with the layout. Fix a wrong block by breaking it and placing again.
+    east, with a key from letters to blocks. A layout to build from is written the same way:
+      Key: a stone, b repeater[facing=west,delay=2], c redstone_lamp
+      y 0:
+      a b c
+    "." and "?" cells are left as they are, so a build never clears around itself.
+    blueprints lists builds known by name, tried and working, with what each does. build makes a
+    blueprint or a layout with its low north-west corner (least x, y and z) at the spot given; for a
+    build on the ground give the height just above the ground. It first says what blocks are
+    missing, so gather those (plan_preview and mine, or take from storage) and build again. It sets
+    facings, repeater delays and comparator modes, breaks what is in the way, and says which blocks
+    it could not place and why. Building again skips what is already right, so it also repairs.
+    To copy a build a player made: scan it, then save_blueprint with a name and what it does, from a
+    spot that sees all of it; build makes it again anywhere.
+    For one block, place_block with the facing from the layout's brackets; a block with nothing to
+    click against gets a throwaway block for the click, taken away after.
 
 farms:
   about: crop farms and where monsters spawn
@@ -93,3 +101,26 @@ farms:
     Monsters spawn in the dark: on a solid block with no light from torches or lamps, more than 24
     blocks from any player. Light up an area to keep them away; a mob farm is the opposite, a dark
     platform that leads them into a trap.
+
+creatures:
+  about: breeding, shearing, milking, leads, names and trading with villagers
+  text: |
+    Survey lists the creatures in sight with what matters about each: baby, sheared or has wool, in
+    love, tame, on a lead, a name, a villager's job and level. use_creature clicks them, nearest first.
+    - Breeding: feed two adults of a kind their food and they make a baby nearby; give count 2.
+      Cows, sheep, goats and mooshrooms eat wheat; pigs carrots, potatoes or beetroots; chickens
+      seeds; rabbits carrots or dandelions; horses and donkeys golden carrots or golden apples;
+      wolves (tame) meat; cats raw cod or salmon; llamas hay bales; foxes sweet berries; bees flowers;
+      turtles seagrass; camels cactus; armadillos spider eyes; frogs slime balls. After breeding an
+      animal waits 5 minutes before it can again; a baby grows up in about 20 minutes.
+    - Shears on a sheep give 1 to 3 wool of its color; the wool grows back once it eats grass. Dye
+      used on a sheep colors it.
+    - A bucket on a cow, goat or mooshroom gives milk; a bowl on a mooshroom gives stew.
+    - A lead ties a creature to the helper, and it follows as the helper walks; a lead stretched too far
+      snaps. To pen animals, lead them in, or walk in holding their food: they follow food.
+    - A name tag renamed in an anvil names a creature, and a named creature never despawns.
+    - Villagers take the job of a free workstation nearby: composter farmer, lectern librarian,
+      smoker butcher, blast furnace armorer, and so on. A baby or a villager with no job does not
+      trade. trade lists offers with prices; trading gives the villager experience, and levelling
+      up unlocks more offers. An offer sells out after its uses and restocks when the villager works
+      at its workstation, at most twice a day. Wandering traders never restock.

@@ -12,6 +12,7 @@ import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.models.ModelClient;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelFires;
+import dev.minegoon.trips.Guard;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -88,14 +89,20 @@ public final class MissionRunner {
         - make crafts and smelts from what is held, the crafting table and furnace included. When it says what
           to get first, get that.
         - Counts are how many more to get, not totals.
-        - For everything else, such as sorting storage, working furnaces, doors and levers, building, and
-          reading or wiring redstone: survey shows what is around as things, with each one's place and
-          labels; guide says how that kind of job is done; then go_to, open, put, take, use_block,
-          place_block and break_block do it one block at a time. scan gives the exact blocks of a box.
+        - For everything else, such as sorting storage, working furnaces, doors and levers, building,
+          reading or wiring redstone, and looking after animals: survey shows what is around as things,
+          with each one's place and labels, creatures included; guide says how that kind of job is done;
+          then go_to, open, put, take, use_block, place_block and break_block do it one block at a time.
+          scan gives the exact blocks of a box and watch shows how they change tick by tick. build makes a
+          blueprint or a layout in the scan format; blueprints lists the known ones and save_blueprint
+          keeps a build. use_creature clicks creatures with an item, and trade deals with villagers.
           Places are x y z as survey and scan give them. What a thing is for is yours to judge from its
           labels and contents.
         - Monsters that attack are fought or run from on the spot, and low health is healed by waiting and
-          eating, also while you think. Everything else is yours to decide.
+          eating, also while you think; a receipt says what the helper did on its own meanwhile. Everything
+          else is yours to decide.
+        - A long tool call stops after %d minutes, or as soon as the player adds to the request, and says
+          what it got so far. Read the note, then carry on or change course.
         Rules of thumb:
         - Eat when food is 14 or less and the helper holds food. With no food, hunt or harvest some before
           going on.
@@ -127,18 +134,19 @@ public final class MissionRunner {
     private final BiPredicate<Check, Mission> met;
     private final Consumer<String> say;
     private final LongSupplier clock;
-    private final Runnable guard;
+    private final Guard guard;
     private final String helperName;
     private final ModelFires fires;
 
     /**
      * {@code tools} are what the helper can do; the runner adds write_plan,
      * finish, and give_up. {@code met} tells whether a check holds in the game.
-     * {@code guard} runs over and over while the model thinks, about a tick each.
+     * {@code guard} stands guard while the model thinks, and keeps each tool
+     * call to {@link Settings.Agent#maxToolMinutes()}.
      */
     public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
-                         LongSupplier clock, Runnable guard, String helperName, ModelFires fires) {
+                         LongSupplier clock, Guard guard, String helperName, ModelFires fires) {
         this.model = model;
         this.agent = agent;
         this.missions = missions;
@@ -210,7 +218,8 @@ public final class MissionRunner {
 
     /** Runs a call and saves its receipt. A finish or give_up that went through then ends the mission. */
     private void act(long id, ToolCall call, String by) {
-        Receipt receipt = toolbox.run(call, mission(id));
+        guard.startCall(agent.maxToolMinutes() * 60_000L);
+        Receipt receipt = meanwhile(toolbox.run(call, mission(id)), guard.endCall());
         close(id, call, receipt, by);
         if (!receipt.confirmed()) {
             return;
@@ -241,7 +250,7 @@ public final class MissionRunner {
 
     /** Asks the chosen model for one call, trying again on errors. Null when it cannot be reached. */
     private ToolCall pick(Mission mission, String chosen, JsonArray tools) {
-        String system = SYSTEM.formatted(helperName);
+        String system = SYSTEM.formatted(helperName, agent.maxToolMinutes());
         String briefing = briefing(mission);
         for (int attempt = 1; ; attempt++) {
             try {
@@ -259,13 +268,18 @@ public final class MissionRunner {
         }
     }
 
+    private static Receipt meanwhile(Receipt receipt, String diary) {
+        return diary.isEmpty() ? receipt
+            : new Receipt(receipt.action(), receipt.confirmed(), receipt.observed() + " Meanwhile, on its own: " + diary + ".");
+    }
+
     /** Waits for the model on its own thread, standing guard on this one until it answers. */
     private ToolCall guarded(Callable<ToolCall> ask) throws IOException {
         FutureTask<ToolCall> answer = new FutureTask<>(ask);
         Thread.ofVirtual().name("minegoon-model").start(answer);
         try {
             while (!answer.isDone()) {
-                guard.run();
+                guard.standGuard();
             }
             return answer.get();
         } catch (InterruptedException stopped) {

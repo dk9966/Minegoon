@@ -18,7 +18,7 @@ public class GuidesTest {
     @Test
     void theShippedGuidesReadCleanly() {
         Guides guides = shipped();
-        assertEquals(List.of("storage", "facing", "redstone", "building", "farms"),
+        assertEquals(List.of("storage", "facing", "redstone", "building", "farms", "creatures"),
             guides.all().stream().map(Guides.Guide::topic).toList());
         for (Guides.Guide guide : guides.all()) {
             assertFalse(guide.about().isBlank(), guide.topic());

@@ -23,6 +23,7 @@ import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
 import dev.minegoon.jobs.Worker;
+import dev.minegoon.knowledge.Blueprints;
 import dev.minegoon.knowledge.Guides;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Lessons;
@@ -36,6 +37,8 @@ import dev.minegoon.safety.Zones;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
 import dev.minegoon.trips.Crew;
+import dev.minegoon.trips.Diary;
+import dev.minegoon.trips.Herder;
 import dev.minegoon.trips.Farmer;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
@@ -92,7 +95,7 @@ public final class Session {
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
-                         Knowledge knowledge, Guides guides, Lessons lessons) {
+                         Knowledge knowledge, Guides guides, Blueprints blueprints, Lessons lessons) {
     }
 
     private final Plugin plugin;
@@ -374,8 +377,9 @@ public final class Session {
         Structures structures = new Structures(vision, knowledge.structures(), folder.resolve("structures.json"), log);
         Tunneler tunneler = new Tunneler(body, mover, vision);
         prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helperName, log);
-        fighter = new Fighter(body, mover);
-        retreat = new Retreat(main, helper, fighter);
+        Diary diary = new Diary();
+        fighter = new Fighter(body, mover, diary);
+        retreat = new Retreat(main, helper, fighter, diary, System::currentTimeMillis);
         Crew crew = new Crew(
             new Gatherer(body, mover, miner, pickup, retreat, vision),
             new Crafter(body, miner, placer, pickup),
@@ -400,11 +404,12 @@ public final class Session {
             new HelperTools(crew, new Planner(shared.cookbook()), shared.cookbook(), knowledge, shared.lessons(), vision,
                 senses, body, Names::biome).all().stream(),
             new WorldTools(new Surveyor(main, helper::player, vision, containers),
-                new Handiwork(body, mover, miner, pickup, vision, containers, retreat), shared.guides()).all().stream())
+                new Handiwork(body, mover, miner, placer, pickup, vision, containers, retreat),
+                new Herder(body, mover, pickup, retreat), shared.guides(), shared.blueprints()).all().stream())
             .toList();
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             tools.stream().map(tool -> tool.on(Mission::asker)).toList(), senses::state,
-            new DoneWhen(main, helper, senses)::met, helper::say, System::currentTimeMillis, retreat::standGuard,
+            new DoneWhen(main, helper, senses)::met, helper::say, System::currentTimeMillis, retreat,
             helperName, fires);
         worker.runMissionsWith(runner::run);
         helper.onDeath(spot -> {

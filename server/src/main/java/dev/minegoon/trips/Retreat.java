@@ -3,10 +3,14 @@ package dev.minegoon.trips;
 import dev.minegoon.MainThread;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Checkpoint;
+import dev.minegoon.actions.Hands;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.world.Blocks;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
@@ -21,8 +25,10 @@ import org.bukkit.inventory.meta.Damageable;
  * a choice ends the trip as {@link Stopped}, with the reason, for the model to
  * decide: hungry with nothing to eat, a full inventory, the last tool for the
  * job about to break, and night falling on a helper in the open without armor.
+ * It also ends a mission's tool call when the call is recalled or runs too
+ * long (see {@link Guard}).
  */
-public final class Retreat implements Checkpoint {
+public final class Retreat implements Checkpoint, Guard {
 
     private static final double LOW_HEALTH = 10;
     private static final double HEALED = 16;
@@ -34,21 +40,45 @@ public final class Retreat implements Checkpoint {
 
     /** A trip ended for something the model should choose about. */
     public static final class Stopped extends RuntimeException {
+        private final boolean cutShort;
+
         public Stopped(String message) {
+            this(message, false);
+        }
+
+        public Stopped(String message, boolean cutShort) {
             super(message);
+            this.cutShort = cutShort;
+        }
+
+        /** Ended on purpose, by the call's time limit or a note from the player, rather than by trouble. */
+        public boolean cutShort() {
+            return cutShort;
+        }
+
+        public Stopped adding(String more) {
+            return new Stopped(getMessage() + more, cutShort);
         }
     }
 
     private final MainThread main;
     private final Helper helper;
     private final Fighter fighter;
+    private final Diary diary;
+    private final LongSupplier clock;
     /** Night in the open was already reported tonight, so a trip the model sends out anyway carries on. */
     private volatile boolean nightReported;
+    private volatile String recalled;
+    private volatile long deadline = Long.MAX_VALUE;
+    private volatile long limit;
+    private volatile Map<Material, Integer> heldAtStart = Map.of();
 
-    public Retreat(MainThread main, Helper helper, Fighter fighter) {
+    public Retreat(MainThread main, Helper helper, Fighter fighter, Diary diary, LongSupplier clock) {
         this.main = main;
         this.helper = helper;
         this.fighter = fighter;
+        this.diary = diary;
+        this.clock = clock;
     }
 
     @Override
@@ -61,15 +91,35 @@ public final class Retreat implements Checkpoint {
         return () -> steady(true);
     }
 
-    /** Fights and heals, but stops for nothing: on the way home, and while the model thinks. */
+    /** Fights and heals, and stops for nothing but the model: on the way home. */
     public Checkpoint homeward() {
         return () -> {
+            onTime();
             fighter.defend();
             heal(true);
         };
     }
 
-    /** One tick of standing guard while the helper waits on the model: fights off what attacks, and heals. */
+    @Override
+    public void startCall(long limitMillis) {
+        limit = limitMillis;
+        deadline = clock.getAsLong() + limitMillis;
+        heldAtStart = main.call(this::held);
+    }
+
+    @Override
+    public String endCall() {
+        deadline = Long.MAX_VALUE;
+        recalled = null;
+        return diary.read();
+    }
+
+    @Override
+    public void recall(String reason) {
+        recalled = reason;
+    }
+
+    @Override
     public void standGuard() {
         if (main.call(() -> helper.online() && !helper.player().isDead())) {
             fighter.defend();
@@ -118,7 +168,29 @@ public final class Retreat implements Checkpoint {
         return bites;
     }
 
+    /** Ends the call when it was recalled or ran out of time, with what it got so far. */
+    private void onTime() {
+        String why = recalled;
+        if (why == null && clock.getAsLong() > deadline) {
+            long minutes = limit / 60_000;
+            why = "still going after " + (minutes == 1 ? "a minute" : minutes + " minutes")
+                + ", so it stopped for you to decide whether to go on";
+        }
+        if (why != null) {
+            recalled = null;
+            deadline = Long.MAX_VALUE;
+            String change = Hands.change(heldAtStart, main.call(this::held));
+            throw new Stopped(why + "; so far it " + (change.isEmpty() ? "has the same things as before" : change), true);
+        }
+    }
+
+    private Map<Material, Integer> held() {
+        Player player = helper.player();
+        return player == null ? Map.of() : Hands.counts(player);
+    }
+
     private void steady(boolean hungerIsFine) {
+        onTime();
         fighter.defend();
         heal(hungerIsFine);
         if (!hungerIsFine && main.call(this::starving)) {
@@ -142,6 +214,7 @@ public final class Retreat implements Checkpoint {
             return;
         }
         helper.say("I'm hurt, so I'll stop and heal.");
+        diary.write("stopped to heal");
         for (int second = 0; second < HEAL_SECONDS; second++) {
             main.run(this::digOut);
             fighter.defend();

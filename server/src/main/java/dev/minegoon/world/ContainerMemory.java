@@ -41,9 +41,9 @@ public final class ContainerMemory {
         return memory.contents() + " (opened " + (minutes == 0 ? "just now" : minutes + " min ago") + ")";
     }
 
-    /** Items most first, such as "holds 23 diamond, 4 emerald", or "empty". */
+    /** Items most first, such as "holds 23 diamond, 4 emerald", or "is empty". */
     public static String contents(Map<Material, Integer> items) {
-        return items.isEmpty() ? "empty" : "holds " + list(items);
+        return items.isEmpty() ? "is empty" : "holds " + list(items);
     }
 
     /** Items most first, such as "23 diamond, 4 emerald". */

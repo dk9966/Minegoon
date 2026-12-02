@@ -2,6 +2,7 @@ package dev.minegoon.actions;
 
 import static dev.minegoon.world.Traits.CLIMBABLE;
 import static dev.minegoon.world.Traits.HARMFUL;
+import static dev.minegoon.world.Traits.OPENABLE;
 import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.REPLACEABLE;
 import static dev.minegoon.world.Traits.STANDABLE;
@@ -20,20 +21,24 @@ import dev.minegoon.world.Traits;
 import dev.minegoon.world.path.Move;
 import dev.minegoon.world.path.Path;
 import dev.minegoon.world.path.Step;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import org.bukkit.Location;
+import org.bukkit.block.data.Openable;
 import org.bukkit.entity.Player;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
 /**
  * Drives the body along a route with the keys a player would press, one game
  * tick at a time: forward, sprint and jump, head turned the way it goes. Blocks
- * in the way are dug, and missing floors placed, from the live world just before
- * the step that needs them. Every tick it works out which step the body is on
+ * in the way are dug, doors and gates opened and closed again behind, and
+ * missing floors placed, from the live world just before the step that needs
+ * them. Every tick it works out which step the body is on
  * from where the body really is, so being pushed back or carried ahead does not
  * derail it. It gives up, for a replan, when the body is somewhere the route
  * does not go, or a step runs well over its planned ticks.
@@ -92,6 +97,8 @@ public final class PathExecutor {
     private final Set<Pos> refused = ConcurrentHashMap.newKeySet();
     private final Set<Pos> untrusted = ConcurrentHashMap.newKeySet();
     private final Map<Pos, Integer> failures = new ConcurrentHashMap<>();
+    /** Doors and gates opened on the way, to close once the body is through, on this route or the next. Main thread. */
+    private final List<Pos> opened = new ArrayList<>();
 
     public PathExecutor(Body body, Miner miner, Placer placer) {
         this.body = body;
@@ -217,6 +224,7 @@ public final class PathExecutor {
         Order tick() {
             Player player = body.player();
             Location at = player.getLocation();
+            closeBehind(player);
             Step step = steps.get(index);
             // A vine under the feet makes forward climb instead of walk. Break it before the step is judged,
             // but only over a floor: a body hanging on the vine would fall.
@@ -382,6 +390,13 @@ public final class PathExecutor {
                 if (has(traits, PASSABLE)) {
                     continue;
                 }
+                if (has(traits, OPENABLE)) {
+                    if (!isOpen(live, cell) && !open(player, cell)) {
+                        flaky(cell);
+                        return new Failed("could not open the " + name(live, cell) + " at " + cell + " for " + step);
+                    }
+                    continue;
+                }
                 if (has(traits, HARMFUL | UNKNOWN) || ++digs > MAX_DIGS) {
                     refused.add(cell);
                     return new Failed("cannot clear " + cell + " for " + step);
@@ -487,6 +502,30 @@ public final class PathExecutor {
             }
         }
 
+        /** Clicking the lower half of a door opens the upper half too. */
+        private boolean open(Player player, Pos cell) {
+            FakePlayer.useOn(player, cell.block(player.getWorld()));
+            boolean open = isOpen(body.live(), cell);
+            if (open) {
+                opened.add(cell);
+            }
+            return open;
+        }
+
+        /** Shuts each door or gate this route opened as soon as no part of the body is in its doorway. */
+        private void closeBehind(Player player) {
+            opened.removeIf(cell -> {
+                BoundingBox doorway = new BoundingBox(cell.x(), cell.y(), cell.z(), cell.x() + 1, cell.y() + 2, cell.z() + 1);
+                if (player.getBoundingBox().overlaps(doorway)) {
+                    return false;
+                }
+                if (isOpen(body.live(), cell) && inReach(player, cell)) {
+                    FakePlayer.useOn(player, cell.block(player.getWorld()));
+                }
+                return true;
+            });
+        }
+
         private boolean openAbove(Location at) {
             Pos feet = Pos.standing(at);
             int above = traits(body.live(), feet.offset(0, 2, 0));
@@ -530,6 +569,10 @@ public final class PathExecutor {
 
     private static String name(BlockReader live, Pos cell) {
         return live.type(cell.x(), cell.y(), cell.z()).getKey().value();
+    }
+
+    private static boolean isOpen(BlockReader live, Pos cell) {
+        return live.data(cell.x(), cell.y(), cell.z()) instanceof Openable door && door.isOpen();
     }
 
     private static int traits(BlockReader live, Pos cell) {

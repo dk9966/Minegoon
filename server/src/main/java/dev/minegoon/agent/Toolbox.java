@@ -67,7 +67,8 @@ public final class Toolbox<C> {
             if (Thread.currentThread().isInterrupted()) {
                 throw new Cancelled();
             }
-            return Receipt.refused(call.name(), failure.getMessage());
+            boolean cutShort = failure instanceof Retreat.Stopped stop && stop.cutShort();
+            return new Receipt(call.name(), cutShort, failure.getMessage());
         }
     }
 }

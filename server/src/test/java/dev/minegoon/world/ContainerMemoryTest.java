@@ -23,6 +23,6 @@ class ContainerMemoryTest {
 
     @Test
     void anEmptyContainerSaysSo() {
-        assertEquals("empty", ContainerMemory.contents(Map.of()));
+        assertEquals("is empty", ContainerMemory.contents(Map.of()));
     }
 }

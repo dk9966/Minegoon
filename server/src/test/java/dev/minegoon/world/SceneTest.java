@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.minegoon.world.Scene.Creature;
 import dev.minegoon.world.Scene.Kind;
 import dev.minegoon.world.Scene.Label;
 import dev.minegoon.world.Scene.Part;
 import dev.minegoon.world.Scene.Tally;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.bukkit.Material;
@@ -106,6 +108,22 @@ class SceneTest {
             Material.STONE, new Tally(40, new Pos(0, 60, 0))));
         assertEquals("Other blocks in sight: 40 stone (nearest 0 60 0), 5 dirt (nearest 1 63 0).",
             scene.describe(pos -> null));
+    }
+
+    @Test
+    void creaturesAlikeAreHerdedTogetherNearestFirst() {
+        List<Creature> creatures = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            creatures.add(new Creature("sheep", "white, has wool", new Pos(i, 64, 0)));
+        }
+        creatures.add(1, new Creature("villager", "farmer, novice", new Pos(0, 64, 5)));
+        creatures.add(new Creature("sheep", "white, sheared", new Pos(9, 64, 9)));
+        Scene scene = new Scene(List.of(), List.of(), Map.of(), Map.of(), creatures);
+        assertEquals("""
+            Creatures:
+            - 6 sheep (white, has wool) at 0 64 0, 1 64 0, 2 64 0, 3 64 0 and 2 more
+            - 1 villager (farmer, novice) at 0 64 5
+            - 1 sheep (white, sheared) at 9 64 9""", scene.describe(pos -> null));
     }
 
     @Test

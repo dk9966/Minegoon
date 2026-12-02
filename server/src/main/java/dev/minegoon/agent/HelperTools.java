@@ -404,24 +404,28 @@ public final class HelperTools {
 
     /**
      * Runs work that gets an item until {@code count} more are held, and says
-     * how many it got. Work that stopped short, for any reason, is a refused
-     * receipt with the reason and the tally.
+     * how many it got. Work that stopped short is a refused receipt with the
+     * reason and the tally, unless it was cut short on purpose.
      */
     private Receipt collected(String tool, Material item, int count, IntConsumer work) {
         ItemSet items = ItemSet.of(item);
         int before = senses.have(items);
-        String stopped = null;
+        RuntimeException stopped = null;
         try {
             work.accept(before + count);
         } catch (ActionFailed | Retreat.Stopped stop) {
             if (Thread.currentThread().isInterrupted()) {
                 throw new Cancelled();
             }
-            stopped = stop.getMessage();
+            stopped = stop;
         }
         int after = senses.have(items);
         String tally = "Got " + Math.max(0, after - before) + " " + ItemSet.key(item) + ", holding " + after + ".";
-        return stopped == null ? Receipt.confirmed(tool, tally) : Receipt.refused(tool, "Stopped: " + stopped + ". " + tally);
+        if (stopped == null) {
+            return Receipt.confirmed(tool, tally);
+        }
+        boolean cutShort = stopped instanceof Retreat.Stopped stop && stop.cutShort();
+        return new Receipt(tool, cutShort, "Stopped: " + stopped.getMessage() + ". " + tally);
     }
 
     /** The steps to {@code count} more of an item than the helper holds. */

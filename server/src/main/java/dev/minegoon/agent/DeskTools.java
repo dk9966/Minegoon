@@ -86,11 +86,13 @@ public final class DeskTools {
     private Tool<Speaker> amendMission() {
         return Tool.of("amend_mission", """
             Adds what the speaker just said to the mission that is running, such as "and bring a bucket too". \
-            It is read before the mission's next step. To drop the work now, use the stop command instead.""", """
+            The step running now stops so it is read first. To drop the work now, use the stop command instead.""", """
             {"type": "object", "properties": {"change": {"type": "string"}}, "required": ["change"]}""",
             (args, speaker) -> {
                 Mission mission = missions.current().orElseThrow(() -> new Args.Refused("there is no mission to change"));
-                missions.append(mission.id(), Mission.Line.note(speaker.name() + " added: " + args.text("change")));
+                String note = speaker.name() + " added: " + args.text("change");
+                missions.append(mission.id(), Mission.Line.note(note));
+                worker.recall(note);
                 return Receipt.confirmed("amend_mission", "Got it.");
             });
     }

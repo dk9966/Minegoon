@@ -1,0 +1,37 @@
+# Builds the helper knows by name, in the layout format scan gives: a key from
+# symbols to blocks, then layers from the bottom up, rows going south and cells
+# going east. "." and "?" cells are left as they are. Each one here was built
+# on a test server and works as its "about" says.
+
+lever_lamp:
+  about: >
+    A floor lever at the west end, a repeater set to 3, and a lamp at the east
+    end, on the ground in one row. Flip the lever and the lamp lights 3 redstone
+    ticks (6 game ticks) later. The smallest circuit; good for learning delay.
+  layout: |
+    Key: a lever[face=floor,facing=east], b repeater[delay=3,facing=west], c redstone_lamp
+    y 0:
+    a b c
+
+observer_clock:
+  about: >
+    Two observers watching each other, with a lamp behind the west one. They
+    pulse each other forever: each sends a 2-tick pulse out of its back every
+    6 game ticks. The lamp stays lit while the clock runs, since a lamp takes
+    4 ticks to go out. Put a dispenser, piston or note block where the lamp is
+    to drive it fast. Break one observer to stop the clock.
+  layout: |
+    Key: a redstone_lamp, b observer[facing=east], c observer[facing=west]
+    y 0:
+    a b c
+
+hopper_chest:
+  about: >
+    A chest with a hopper on top feeding into it. Items dropped on or put into
+    the hopper end up in the chest: the collecting end of most farms.
+  layout: |
+    Key: a chest[facing=north], b hopper[facing=down]
+    y 0:
+    a
+    y 1:
+    b

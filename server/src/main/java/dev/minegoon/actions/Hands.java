@@ -1,8 +1,13 @@
 package dev.minegoon.actions;
 
 import dev.minegoon.ItemSet;
+import dev.minegoon.world.ContainerMemory;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.data.BlockData;
@@ -28,6 +33,42 @@ public final class Hands {
             }
         }
         return total;
+    }
+
+    /** Everything the player holds, counted by item. */
+    public static Map<Material, Integer> counts(Player player) {
+        Map<Material, Integer> counts = new EnumMap<>(Material.class);
+        for (ItemStack stack : player.getInventory().getContents()) {
+            if (stack != null && !stack.getType().isAir()) {
+                counts.merge(stack.getType(), stack.getAmount(), Integer::sum);
+            }
+        }
+        return counts;
+    }
+
+    /** What changed between two {@link #counts}, such as "gained 12 cobblestone and used 1 bread", or empty. */
+    public static String change(Map<Material, Integer> before, Map<Material, Integer> after) {
+        Map<Material, Integer> gained = new EnumMap<>(Material.class);
+        Map<Material, Integer> used = new EnumMap<>(Material.class);
+        Set<Material> items = EnumSet.noneOf(Material.class);
+        items.addAll(before.keySet());
+        items.addAll(after.keySet());
+        for (Material item : items) {
+            int change = after.getOrDefault(item, 0) - before.getOrDefault(item, 0);
+            if (change > 0) {
+                gained.put(item, change);
+            } else if (change < 0) {
+                used.put(item, -change);
+            }
+        }
+        List<String> parts = new ArrayList<>();
+        if (!gained.isEmpty()) {
+            parts.add("gained " + ContainerMemory.list(gained));
+        }
+        if (!used.isEmpty()) {
+            parts.add("used " + ContainerMemory.list(used));
+        }
+        return String.join(" and ", parts);
     }
 
     /** Removes up to {@code amount} matching items and returns how many were taken. */

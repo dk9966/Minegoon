@@ -1,6 +1,7 @@
 package dev.minegoon.world;
 
 import dev.minegoon.MainThread;
+import dev.minegoon.world.Scene.Creature;
 import dev.minegoon.world.Scene.Kind;
 import dev.minegoon.world.Scene.Label;
 import dev.minegoon.world.Scene.Part;
@@ -43,6 +44,7 @@ import org.bukkit.block.data.type.WallSign;
 import org.bukkit.block.sign.Side;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.ItemFrame;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
@@ -100,6 +102,7 @@ public final class Surveyor {
         parts.sort(Comparator.comparingDouble(part -> part.pos().distanceSquared(center)));
         List<Label> labels = new ArrayList<>();
         Map<Pos, String> names = new HashMap<>();
+        List<Creature> creatures = new ArrayList<>();
         main.call(() -> {
             Player self = player.get();
             World world = self.getWorld();
@@ -123,10 +126,15 @@ public final class Surveyor {
                     labels.add(new Label(at, at.offset(back.getModX(), back.getModY(), back.getModZ()), frameText(frame)));
                 }
             }
+            world.getNearbyEntitiesByType(LivingEntity.class, eyes, RADIUS).stream()
+                .filter(creature -> Creatures.creature(creature) && self.hasLineOfSight(creature))
+                .sorted(Comparator.comparingDouble(creature -> creature.getLocation().distanceSquared(eyes)))
+                .forEach(creature -> creatures.add(new Creature(Creatures.kind(creature), Creatures.details(creature),
+                    Pos.of(creature.getLocation()))));
             return null;
         });
         String world = view.world();
-        return new Scene(parts, labels, names, others).describe(pos -> memory.recall(world, pos));
+        return new Scene(parts, labels, names, others, creatures).describe(pos -> memory.recall(world, pos));
     }
 
     /** The exact blocks in the box, with what the helper cannot see from here marked hidden. Worker thread. */

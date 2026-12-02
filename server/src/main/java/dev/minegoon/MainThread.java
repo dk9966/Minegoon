@@ -1,10 +1,13 @@
 package dev.minegoon;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitTask;
 
 /**
  * Lets helper work run as plain sequential code on a virtual thread while every
@@ -42,6 +45,30 @@ public final class MainThread {
         CompletableFuture<T> result = new CompletableFuture<>();
         Bukkit.getScheduler().runTaskLater(plugin, () -> complete(result, task), 1);
         return await(result);
+    }
+
+    /**
+     * Runs on the server thread once in each of the next {@code ticks} ticks,
+     * missing none, and returns what each run gave, in order.
+     */
+    public <T> List<T> everyTick(int ticks, Supplier<T> task) {
+        List<T> results = new ArrayList<>();
+        CompletableFuture<List<T>> done = new CompletableFuture<>();
+        BukkitTask timer = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            try {
+                results.add(task.get());
+            } catch (Throwable t) {
+                done.completeExceptionally(t);
+            }
+            if (results.size() == ticks) {
+                done.complete(results);
+            }
+        }, 1, 1);
+        try {
+            return await(done);
+        } finally {
+            timer.cancel();
+        }
     }
 
     public void run(Runnable task) {

@@ -387,7 +387,7 @@ Later steps add one kind of verb at a time, each only after its lab test:
 - **Creatures.** Shearing, breeding, milking, leads, naming and villager trades: the pieces mob farms and iron farms need.
 - **Watching a circuit over time.** Sampling a circuit's states for some ticks, so clocks and timers can be checked.
 
-Done December 2, 2026. Built and unit tested; it has not had a lab pass yet.
+Done December 2, 2026. Built, unit tested, and checked in the lab (see the next phase).
 
 - **`survey`** (`world/Scene.java` groups, `world/Surveyor.java` reads the world). It looks at every block within 12 blocks of the eyes that has a clear line of sight, and says, in sections: storage, workstations, circuits, crops, beds, doors and gates, loose signs and frames, and a count of every other block with the nearest one. A label goes to the container it hangs on first, then one it sits right above, then one it is beside. States are in words: lit, on or off, power 7, facing north, delay 2, open, extended, ripe. Each circuit and field gives the box around it, ready to hand to `scan`.
 - **`scan`** (`world/Layout.java`). The exact blocks in a box of up to 32 along a side and 4096 in all: a key from letters to full block states (`repeater[delay=2,facing=east,...]`), then one grid per height. Air is `.`, and a block the helper cannot see from where it stands is `?`, so it never claims to know what is behind a wall.
@@ -403,18 +403,50 @@ Changed from the plan while building:
 - `put` needs an item named. "Put everything" would empty the helper's tools and food into the chest.
 - Furnaces, brewing stands and the like are worked with `use_block` and `make`, not `put` and `take`, because their slots mean different things.
 
+The lab checks it listed next (sorting, `place_block` facing) are done; see the next phase.
+
+### Phase: building, creatures, watching, and when the model runs again
+
+Started and done December 2, 2026. This finishes the redesign.
+
+The short story: the helper could see things and use its hands, but it could not build a contraption from a design, could not touch an animal, and could only take one look at a circuit, not watch it run. The model also had no way to hear about something new while a tool was running: a long walk ran to the end even if the player changed their mind halfway, and whatever the helper did on its own along the way (fighting a zombie, stopping to heal) was never mentioned.
+
+Now the helper builds from blueprints and checks its own work, works with animals and villagers, and can watch a circuit tick by tick. A tool call stops when the player adds to the request or when it runs too long, and its receipt says what it got so far and what the helper did on its own meanwhile. All of it was tested on a real Paper server, first one tool at a time and then in whole missions with the model choosing every step.
+
+- **Building** (`world/Blueprint.java`, `knowledge/Blueprints.java`, `trips/Handiwork.java`). A blueprint is the `scan` format: a key and one grid per layer, read from its low north-west corner. `build` checks the helper holds everything first ("needs 2 more repeater; nothing was built"), then places solid blocks before the ones that hang on them, lowest layer first. Each block is checked against the blueprint's facing and shape, and set states such as a repeater's delay are clicked until they match. Cells that are `.` or `?` are left alone. `blueprints` lists the library (`resources/blueprints.yml`: a lever lamp, an observer clock, a hopper into a chest), and `save_blueprint` keeps a scanned box as a new one (in `blueprints.json`, up to 64).
+- **Creatures** (`world/Creatures.java`, `trips/Herder.java`). `survey` lists creatures in sight with what matters: baby, sheared or has wool, in love, tame, on a lead, named, a villager's job and level. `use_creature` clicks the nearest ones of a kind with an item: shears, wheat, a bucket, a lead, a name tag. A click counts only if the creature or the inventory changed, so shearing a sheared sheep is not reported as done. `trade` lists a villager's offers or buys one.
+- **Watching** (`world/Timeline.java`). `watch` samples a box every tick for up to 200 ticks, optionally after clicking something, and says what changed on which tick. A clock is summed up by its beat ("observer at 1 -60 6 every 6 ticks") instead of 200 lines.
+- **When the model runs again** (`trips/Guard.java`, `trips/Diary.java`, `trips/Retreat.java`). Three triggers on top of "after every tool call":
+  - A player's note (`amend_mission` at the front desk) stops the running tool at its next check, and the planner takes the next turn.
+  - Each tool call has a time cap (`agent.max-tool-minutes`, 10 by default). At the cap the call stops and says what it has gained so far, for the model to decide whether to go on.
+  - What the helper did by itself during a call is written in a short diary and added to the receipt: "Meanwhile, on its own: fought off Zombie; stopped to heal."
+
+  A call stopped by a note or by the cap is an ok receipt, not a failure: it did what it was asked until it was stopped on purpose. Stops for trouble, such as "my last tool for this broke", are still failures.
+
+Found and fixed while testing with the model:
+
+- The helper broke a player's fence on the way into a pen. Its record of "blocks I placed" kept only positions, so a fence the player built where the helper once put a block counted as the helper's own. The record now keeps the block type too, and a cell is the helper's only while that block is still there.
+- There was no way through a gate or door except digging under or breaking it. Walks now open wooden doors and gates and shut them again behind, if the helper was the one who opened them.
+- Pressed against a fence post, the helper's position was the post's own cell, so every walk failed. It now starts from the open cell its body is actually in.
+- Time-cap stops used to count as failures, so three of them in a row ended the mission as "failed 3 times the same way".
+
+Tests:
+
+- `scripts/bench.py <data dir>` runs 18 tool checks against a bench server with no model: survey, containers, levers and repeaters, watch, the three blueprints and a saved one, shearing, leads, naming, milking, breeding, trading, facing, break safety, gates and doors. All pass.
+- `scripts/missions.py <data dir> [names]` runs whole missions with the model through `/minegoon ask`, the same path as chat, and checks the world afterwards. All five pass: sorting a messy chest into labelled storage (about $0.13), building a delayed lamp and watching it light (about $0.16), shearing sheep and breeding cows in a gated pen (about $0.12), a note stopping a walk under way (about $0.14), and the time cap stopping a long wait (about $0.09). The bench config sets the cap to 1 minute so the last one finishes quickly.
+
 Next:
 
-- A lab check for sorting: a row of chests with frames, signs, a named one and an unlabelled mixed one, and a helper holding a mix of items. Pass when every item lands in the right chest.
-- A lab check for `place_block` facing: a repeater, a piston, an observer, a hopper and a wall torch, each facing every way.
-- Then **building**: a `build` tool that takes the scan format, gathers what it lists, and places it layer by layer with temporary blocks for overhangs. A blueprint library, and `save_blueprint` to keep a scan.
-- Then creatures, then watching a circuit over time.
+- Mob farm and iron farm blueprints, and a guide for each, built and checked with `watch` the way the lamp was.
+- Building larger things needs scaffolding for overhangs; `build` today needs every block to have something to go against.
+- The panel switch (M0) and the M1 to M4 checks on the real world.
 
 ### How to run it
 
 - Build: `cd server && ./gradlew build`. The jar is `server/build/libs/minegoon-0.1.0.jar`. Gradle fetches Java 25 itself if needed.
 - Practice: `scripts/practice.sh 10 5 diamond` (needs an OpenRouter key) builds, boots the Docker server on `127.0.0.1:25565`, runs 10 trips, and saves one line per trip under `scripts/results/`. `FRESH=1` regenerates the world from the fixed seed. The script sets the time to day before each trip so runs are comparable.
 - Console: `/minegoon get|status|inventory|stop|pause|resume|come|give|protect|allow` mirror the chat commands, including the plain wording (`/minegoon get me a few diamonds`). `inventory` from the console prints the contents instead of opening a window. `/minegoon plan` prints the current mission's plan. `/minegoon tool <name> [json]` runs one of the helper's tools by hand, with no model, such as `tool plan_preview {"item": "diamond", "count": 5}`. `/minegoon ask <sentence>` sends a sentence to the front desk as if said in chat. `/minegoon results` lists recent missions. `/minegoon reset` (practice only, `lab: true`) sends the helper back to spawn empty-handed.
+- Bench: `scripts/bench-server.sh <data dir> flat` runs a local Paper server on a flat world with the remote console on `127.0.0.1:25575`. `scripts/bench.py <data dir>` runs the tool checks against it, and `scripts/missions.py <data dir>` the whole missions (needs `OPENROUTER_API_KEY`).
 - Model calls: put the OpenRouter key in `plugins/Minegoon/config.yml` on the server. Without it, the helper still comes, gives, protects, and lets you watch, but `get` and other sentences do nothing: every piece of work is a mission, and a model decides each step.
 
 ### What changed from the plan while building
@@ -446,7 +478,7 @@ Code knows and does:
 - Anything that cannot wait seconds for a model: running from or fighting what attacks, the water-bucket and lava reflexes, and waiting to heal when badly hurt. These also run while the model is thinking.
 - The checks: a tool stops and says why when it cannot go on, and `finish` is refused until the game confirms the plan's checks.
 
-Still not scripted, because they are a judgment or a different kind of action: building a shelter, fishing, villager trades, and killing creepers for gunpowder. Opening chests, flipping levers and placing a block at a spot are the hand verbs since December 2, 2026. A creeper chase that just walks up and hits it blows the helper up.
+Still not scripted, because they are a judgment or a different kind of action: building a shelter, fishing, and killing creepers for gunpowder. Opening chests, flipping levers and placing a block at a spot are the hand verbs since December 2, 2026, and building from blueprints, animals and villager trades are tools since the same day. A creeper chase that just walks up and hits it blows the helper up.
 
 ### Known gaps
 

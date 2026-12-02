@@ -17,8 +17,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.NameAndId;
+import net.minecraft.util.Prediction;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.MerchantMenu;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -28,6 +33,7 @@ import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 
@@ -37,6 +43,9 @@ import org.bukkit.entity.Player;
  * update should only ever break this file.
  */
 public final class FakePlayer {
+
+    /** The trading menu's slot holding what the picked offer buys. */
+    private static final int RESULT_SLOT = 2;
 
     private FakePlayer() {
     }
@@ -192,6 +201,51 @@ public final class FakePlayer {
         BlockHitResult at = new BlockHitResult(hit, direction, pos, false);
         var stack = handle.getItemInHand(InteractionHand.MAIN_HAND);
         return handle.gameMode.useItemOn(handle, handle.level(), stack, InteractionHand.MAIN_HAND, at).consumesAction();
+    }
+
+    /**
+     * Right-clicks a creature with the main-hand item: shears a sheep, feeds
+     * an animal, milks a cow, ties a lead, names it, or opens a villager's trades.
+     */
+    public static boolean useOn(Player player, org.bukkit.entity.Entity creature) {
+        Entity target = ((CraftEntity) creature).getHandle();
+        Vec3 hit = new Vec3(0, target.getBbHeight() / 2, 0);
+        return handle(player).interactOn(target, InteractionHand.MAIN_HAND, hit).consumesAction();
+    }
+
+    /**
+     * In an open trading menu, picks offer {@code index}, moves its price in
+     * from the inventory the way the game does when a player picks it, and
+     * takes what it buys once into the inventory. False when it cannot be paid.
+     */
+    public static boolean trade(Player player, int index) {
+        ServerPlayer handle = handle(player);
+        if (!(handle.containerMenu instanceof MerchantMenu menu)) {
+            return false;
+        }
+        menu.setSelectionHint(index);
+        menu.tryMoveItems(index);
+        if (menu.getSlot(RESULT_SLOT).getItem().isEmpty()) {
+            return false;
+        }
+        menu.clicked(RESULT_SLOT, 0, ContainerInput.PICKUP, handle);
+        handle.getInventory().placeItemBackInInventory(menu.getCarried(), Prediction.SERVER_ONLY);
+        menu.setCarried(ItemStack.EMPTY);
+        return true;
+    }
+
+    /**
+     * Places the main-hand item against one face of a block while sneaking,
+     * the way a player puts a block on a chest or a lamp without working it.
+     */
+    public static boolean placeOn(Player player, Block block, BlockFace face) {
+        boolean sneaking = player.isSneaking();
+        player.setSneaking(true);
+        try {
+            return useOn(player, block, face);
+        } finally {
+            player.setSneaking(sneaking);
+        }
     }
 
     /**
