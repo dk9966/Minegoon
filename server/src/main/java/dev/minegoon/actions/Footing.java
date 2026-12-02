@@ -1,6 +1,7 @@
 package dev.minegoon.actions;
 
 import static dev.minegoon.world.Traits.CLIMBABLE;
+import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.STANDABLE;
 import static dev.minegoon.world.Traits.has;
 
@@ -14,7 +15,8 @@ import org.bukkit.util.BoundingBox;
 
 /**
  * The feet block of a body that is held up. A body is 0.6 wide, so it can rest
- * on the edge of a block beside it with nothing under its centre. Holding on at
+ * on the edge of a block beside it with nothing under its centre, or stand in
+ * the cell of a thin block such as a fence post, beside the post. Holding on at
  * the top of a vine or ladder, it hovers just above the climbable block, in a
  * cell with nothing under it. A route has to start from the block that is
  * holding it up, or no move from there makes sense.
@@ -57,7 +59,7 @@ final class Footing {
     }
 
     private static boolean standable(BlockReader live, Pos feet) {
-        return has(traits(live, feet.offset(0, -1, 0)), STANDABLE);
+        return has(traits(live, feet), PASSABLE) && has(traits(live, feet.offset(0, -1, 0)), STANDABLE);
     }
 
     private static int traits(BlockReader live, Pos cell) {
