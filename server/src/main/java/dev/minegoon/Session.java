@@ -400,7 +400,7 @@ public final class Session {
             new HelperTools(crew, new Planner(shared.cookbook()), shared.cookbook(), knowledge, shared.lessons(), vision,
                 senses, body, Names::biome).all().stream(),
             new WorldTools(new Surveyor(main, helper::player, vision, containers),
-                new Handiwork(body, mover, miner, pickup, vision, containers, retreat), shared.guides()).all().stream())
+                new Handiwork(body, mover, miner, placer, pickup, vision, containers, retreat), shared.guides()).all().stream())
             .toList();
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             tools.stream().map(tool -> tool.on(Mission::asker)).toList(), senses::state,

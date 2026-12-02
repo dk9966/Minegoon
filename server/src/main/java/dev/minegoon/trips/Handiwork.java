@@ -8,6 +8,7 @@ import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
+import dev.minegoon.actions.Placer;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.BlockReader;
@@ -65,16 +66,18 @@ public final class Handiwork {
     private final Body body;
     private final Mover mover;
     private final Miner miner;
+    private final Placer placer;
     private final Pickup pickup;
     private final Vision vision;
     private final ContainerMemory memory;
     private final Retreat retreat;
 
-    public Handiwork(Body body, Mover mover, Miner miner, Pickup pickup, Vision vision, ContainerMemory memory,
-                     Retreat retreat) {
+    public Handiwork(Body body, Mover mover, Miner miner, Placer placer, Pickup pickup, Vision vision,
+                     ContainerMemory memory, Retreat retreat) {
         this.body = body;
         this.mover = mover;
         this.miner = miner;
+        this.placer = placer;
         this.pickup = pickup;
         this.vision = vision;
         this.memory = memory;
@@ -188,7 +191,9 @@ public final class Handiwork {
      * neighbour, the way a player does. A block takes its direction from where
      * the player looks or from the face clicked, depending on the block, so
      * with {@code facing} it tries the likely looks and faces in turn, checks
-     * each result, and breaks a wrong one back up.
+     * each result, and breaks a wrong one back up. When the face it needs to
+     * click has no block behind it, it puts a throwaway block there for the
+     * click and takes it away after.
      */
     public String place(Material item, Pos pos, BlockFace facing) {
         body.main().call(() -> {
@@ -205,35 +210,89 @@ public final class Handiwork {
         if (!mover.walk(beside(pos), retreat)) {
             throw new ActionFailed("found no spot within reach of " + pos);
         }
-        List<BlockFace> looks = facing == null ? Collections.singletonList(null)
-            : List.of(facing, facing.getOppositeFace());
-        int wrong = 0;
-        for (BlockFace look : looks) {
-            for (BlockFace side : supports(facing)) {
-                Placed placed = body.main().call(() -> placeOnce(item, pos, facing, look, side));
-                if (placed == Placed.MISSED) {
-                    continue;
-                }
-                vision.touched(pos);
-                String now = body.main().call(() -> data(pos.block(body.world())));
-                if (placed == Placed.RIGHT) {
-                    return "Placed " + now + " at " + pos + ".";
-                }
-                Receipt undone = miner.mine(pos);
-                vision.touched(pos);
-                if (!undone.confirmed()) {
-                    throw new ActionFailed("placed " + now + ", not facing " + name(facing)
-                        + ", and could not break it: " + undone.observed());
-                }
-                pickup.collect(pos, DROPS, retreat);
-                if (++wrong == WRONG_TRIES) {
-                    break;
+        Placement placement = new Placement(item, pos, facing);
+        String placed = placement.against(supports(facing));
+        if (placed == null && facing != null) {
+            placed = placement.withTemporarySupport();
+        }
+        if (placed != null) {
+            return placed;
+        }
+        throw new ActionFailed(placement.wrong == 0
+            ? "the game would not let " + Scene.name(item) + " go at " + pos + "; it may need a different block under or beside it"
+            : Scene.name(item) + " would not face " + name(facing) + " at " + pos + "; a throwaway block such as dirt "
+                + "or cobblestone held lets it click against the side it needs");
+    }
+
+    /** One block to place: the looks and faces tried so far, and how many came out wrong. */
+    private final class Placement {
+        private final Material item;
+        private final Pos pos;
+        private final BlockFace facing;
+        private final List<BlockFace> looks;
+        private int wrong;
+
+        Placement(Material item, Pos pos, BlockFace facing) {
+            this.item = item;
+            this.pos = pos;
+            this.facing = facing;
+            this.looks = facing == null ? Collections.singletonList(null) : List.of(facing, facing.getOppositeFace());
+        }
+
+        /** Tries every look against each of {@code sides}. The receipt text when placed right, else null. */
+        String against(List<BlockFace> sides) {
+            for (BlockFace look : looks) {
+                for (BlockFace side : sides) {
+                    if (wrong == WRONG_TRIES) {
+                        return null;
+                    }
+                    Placed placed = body.main().call(() -> placeOnce(item, pos, facing, look, side));
+                    if (placed == Placed.MISSED) {
+                        continue;
+                    }
+                    vision.touched(pos);
+                    String now = body.main().call(() -> data(pos.block(body.world())));
+                    if (placed == Placed.RIGHT) {
+                        return "Placed " + now + " at " + pos + ".";
+                    }
+                    wrong++;
+                    takeAway(pos, "placed " + now + ", not facing " + name(facing) + ", and could not break it");
                 }
             }
+            return null;
         }
-        throw new ActionFailed(wrong == 0
-            ? "the game would not let " + Scene.name(item) + " go at " + pos + "; it may need a different block under or beside it"
-            : Scene.name(item) + " would not face " + name(facing) + " at " + pos);
+
+        /** A throwaway block in front of or behind the cell, clicked against, then broken again. */
+        String withTemporarySupport() {
+            for (BlockFace side : List.of(facing, facing.getOppositeFace())) {
+                Pos cell = pos.offset(side.getModX(), side.getModY(), side.getModZ());
+                boolean put = body.main().call(() -> Blocks.passable(cell.block(body.world()).getType())
+                    && placer.placeAt(cell));
+                if (!put) {
+                    continue;
+                }
+                vision.touched(cell);
+                try {
+                    String placed = against(List.of(side));
+                    if (placed != null) {
+                        return placed + " A throwaway block at " + cell + " was used to click against and taken away.";
+                    }
+                } finally {
+                    takeAway(cell, "could not take away the throwaway block at " + cell);
+                }
+            }
+            return null;
+        }
+    }
+
+    /** Breaks what was just placed at {@code pos} and picks it back up. */
+    private void takeAway(Pos pos, String otherwise) {
+        Receipt undone = miner.mine(pos);
+        vision.touched(pos);
+        if (!undone.confirmed()) {
+            throw new ActionFailed(otherwise + ": " + undone.observed());
+        }
+        pickup.collect(pos, DROPS, retreat);
     }
 
     public String breakAt(Pos pos) {
