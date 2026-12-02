@@ -52,8 +52,10 @@ class Bench:
         found = re.search(r"Found (\d+)", out)
         return int(found.group(1)) if found else 0
 
-    def count(self, entity: str) -> int:
-        found = re.search(r"Count: (\d+)", self.cmd(f"execute if entity @e[type={entity}]"))
+    def count(self, entity: str, radius: int = 14) -> int:
+        """How many are on the reset floor; animals spawn on their own further out."""
+        found = re.search(r"Count: (\d+)",
+                          self.cmd(f"execute if entity @e[type={entity},x=0,y=-60,z=0,distance=..{radius}]"))
         return int(found.group(1)) if found else 0
 
     def is_block(self, x: int, y: int, z: int, block: str) -> bool:
@@ -323,6 +325,20 @@ def break_block_picks_up_the_drop_and_spares_builds(bench: Bench) -> None:
     bench.cmd("setblock 2 -60 2 oak_planks")
     spared = bench.tool("break_block", {"at": [2, -60, 2]})
     expect(not spared["ok"] and "not allowed" in spared["observed"], say(spared))
+
+
+@check
+def a_gate_built_where_the_helper_once_placed_a_fence_is_spared(bench: Bench) -> None:
+    give(bench, {"oak_fence": 1})
+    bench.tool("place_block", {"item": "oak_fence", "at": [2, -60, 6]})
+    bench.cmd("fill 2 -60 2 10 -60 10 oak_fence")
+    bench.cmd("fill 3 -60 3 9 -60 9 air")
+    bench.cmd("setblock 2 -60 6 oak_fence_gate[facing=west]")
+    bench.cmd(f"clear {HELPER}")
+    inside = bench.tool("go_to", {"at": [5, -60, 6], "within": 1})
+    expect(inside["ok"], say(inside))
+    expect(bench.is_block(2, -60, 6, "oak_fence_gate"), "the gate was broken")
+    expect(bench.holds("oak_fence") == 0, "a fence was broken")
 
 
 def main() -> None:
