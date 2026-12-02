@@ -387,12 +387,28 @@ Later steps add one kind of verb at a time, each only after its lab test:
 - **Creatures.** Shearing, breeding, milking, leads, naming and villager trades: the pieces mob farms and iron farms need.
 - **Watching a circuit over time.** Sampling a circuit's states for some ticks, so clocks and timers can be checked.
 
-Building now:
+Done December 2, 2026. Built and unit tested; it has not had a lab pass yet.
 
-- The survey: storage with its labels and remembered contents, workstations, circuits, fields, beds, doors, signs and frames, and a count of everything else in sight.
-- `scan`, `go_to`, `open`, `put`, `take`, `use_block`, `place_block`, `break_block` and `guide`.
-- The first guides: storage, redstone, and how to place blocks facing a way.
-- Unit tests for the grouping, the scan format, and the guides.
+- **`survey`** (`world/Scene.java` groups, `world/Surveyor.java` reads the world). It looks at every block within 12 blocks of the eyes that has a clear line of sight, and says, in sections: storage, workstations, circuits, crops, beds, doors and gates, loose signs and frames, and a count of every other block with the nearest one. A label goes to the container it hangs on first, then one it sits right above, then one it is beside. States are in words: lit, on or off, power 7, facing north, delay 2, open, extended, ripe. Each circuit and field gives the box around it, ready to hand to `scan`.
+- **`scan`** (`world/Layout.java`). The exact blocks in a box of up to 32 along a side and 4096 in all: a key from letters to full block states (`repeater[delay=2,facing=east,...]`), then one grid per height. Air is `.`, and a block the helper cannot see from where it stands is `?`, so it never claims to know what is behind a wall.
+- **The hand verbs** (`trips/Handiwork.java`): `go_to`, `open`, `put`, `take`, `use_block`, `place_block`, `break_block`. Each walks within reach first. `open`, `put` and `take` open the container the way a player does, with a click, so loot chests fill and a chest with a block on top stays shut. What a container held is remembered (`world/ContainerMemory.java`) and shown by later surveys with how long ago it was opened. `use_block` empties the hand unless told what to hold, so a click works the block and never places something by accident, and it says the block's state before and after.
+- **Placing facing a way.** Some blocks take their direction from where the player looks (pistons, repeaters, stairs), others from the face that was clicked (hoppers, logs, wall torches). `place_block` tries the likely look and clicked face in turn, checks the block's real state, and breaks a wrong one back up to try again, at most 4 times.
+- **Guides** (`resources/guides.yml`, `knowledge/Guides.java`): storage, facing, redstone, building, farms. The facts were checked against the Minecraft wiki. One that is easy to get wrong: a repeater's `facing` points at its input, the opposite of where the player looked.
+- **Instructions.** A request that is not about getting items starts with `survey` and a guide instead of `plan_preview`.
+
+Changed from the plan while building:
+
+- Scan symbols are separated by spaces and never run out (`a` to `Z`, then `a1`, and on), so a box with many kinds of blocks is never refused.
+- Container memory lasts until the server stops, not across restarts. Players change containers anyway, so each memory shows its age.
+- `put` needs an item named. "Put everything" would empty the helper's tools and food into the chest.
+- Furnaces, brewing stands and the like are worked with `use_block` and `make`, not `put` and `take`, because their slots mean different things.
+
+Next:
+
+- A lab check for sorting: a row of chests with frames, signs, a named one and an unlabelled mixed one, and a helper holding a mix of items. Pass when every item lands in the right chest.
+- A lab check for `place_block` facing: a repeater, a piston, an observer, a hopper and a wall torch, each facing every way.
+- Then **building**: a `build` tool that takes the scan format, gathers what it lists, and places it layer by layer with temporary blocks for overhangs. A blueprint library, and `save_blueprint` to keep a scan.
+- Then creatures, then watching a circuit over time.
 
 ### How to run it
 
@@ -430,7 +446,7 @@ Code knows and does:
 - Anything that cannot wait seconds for a model: running from or fighting what attacks, the water-bucket and lava reflexes, and waiting to heal when badly hurt. These also run while the model is thinking.
 - The checks: a tool stops and says why when it cannot go on, and `finish` is refused until the game confirms the plan's checks.
 
-Still not scripted, because they are a judgment or a different kind of action: building a shelter, fishing, villager trades, opening chests, and killing creepers for gunpowder. A creeper chase that just walks up and hits it blows the helper up.
+Still not scripted, because they are a judgment or a different kind of action: building a shelter, fishing, villager trades, and killing creepers for gunpowder. Opening chests, flipping levers and placing a block at a spot are the hand verbs since December 2, 2026. A creeper chase that just walks up and hits it blows the helper up.
 
 ### Known gaps
 
