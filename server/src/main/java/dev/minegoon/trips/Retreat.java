@@ -40,8 +40,24 @@ public final class Retreat implements Checkpoint, Guard {
 
     /** A trip ended for something the model should choose about. */
     public static final class Stopped extends RuntimeException {
+        private final boolean cutShort;
+
         public Stopped(String message) {
+            this(message, false);
+        }
+
+        public Stopped(String message, boolean cutShort) {
             super(message);
+            this.cutShort = cutShort;
+        }
+
+        /** Ended on purpose, by the call's time limit or a note from the player, rather than by trouble. */
+        public boolean cutShort() {
+            return cutShort;
+        }
+
+        public Stopped adding(String more) {
+            return new Stopped(getMessage() + more, cutShort);
         }
     }
 
@@ -164,7 +180,7 @@ public final class Retreat implements Checkpoint, Guard {
             recalled = null;
             deadline = Long.MAX_VALUE;
             String change = Hands.change(heldAtStart, main.call(this::held));
-            throw new Stopped(why + "; so far it " + (change.isEmpty() ? "has the same things as before" : change));
+            throw new Stopped(why + "; so far it " + (change.isEmpty() ? "has the same things as before" : change), true);
         }
     }
 

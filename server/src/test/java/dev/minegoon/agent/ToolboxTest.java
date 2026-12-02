@@ -18,6 +18,7 @@ import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelClient.Usage;
+import dev.minegoon.trips.Retreat;
 import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -128,6 +129,21 @@ class ToolboxTest {
         assertEquals(new Receipt("fly", false, "there is no such tool Now at 1 2 3."), toolbox.run(call("fly", "{}"), ""));
         assertEquals(new Receipt("work", true, "Done. Now at 1 2 3."), toolbox.run(call("work", "{}"), ""));
         assertEquals(1, toolbox.specs(Set.of("work")).size());
+    }
+
+    @Test
+    void aCallCutShortOnPurposeIsNotAFailure() {
+        Tool<String> hungry = Tool.of("walk", "stops for trouble", (args, context) -> {
+            throw new Retreat.Stopped("I'm hungry");
+        });
+        Tool<String> slow = Tool.of("dig", "runs out of time", (args, context) -> {
+            throw new Retreat.Stopped("still going after a minute", true).adding("; it dug 3 blocks first");
+        });
+        Toolbox<String> toolbox = new Toolbox<>(List.of(hungry, slow), () -> "at 1 2 3");
+
+        assertEquals(new Receipt("walk", false, "I'm hungry Now at 1 2 3."), toolbox.run(call("walk", "{}"), ""));
+        assertEquals(new Receipt("dig", true, "still going after a minute; it dug 3 blocks first Now at 1 2 3."),
+            toolbox.run(call("dig", "{}"), ""));
     }
 
     private static <C> void assertRefused(Toolbox<C> toolbox, String tool, String arguments, String because) {

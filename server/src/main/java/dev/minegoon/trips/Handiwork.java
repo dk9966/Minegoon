@@ -249,8 +249,7 @@ public final class Handiwork {
             } catch (ActionFailed failure) {
                 failed.add(BlockText.name(wanted.get(pos)) + " at " + pos + ": " + failure.getMessage());
             } catch (Retreat.Stopped stopped) {
-                throw new Retreat.Stopped(stopped.getMessage() + "; it built " + built + " of " + todo.size()
-                    + " blocks first");
+                throw stopped.adding("; it built " + built + " of " + todo.size() + " blocks first");
             }
         }
         String said = "Built " + built + " of " + todo.size() + " blocks" + where
