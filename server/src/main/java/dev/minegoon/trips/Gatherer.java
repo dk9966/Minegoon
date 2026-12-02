@@ -48,7 +48,6 @@ public final class Gatherer {
     private static final int RESCAN_EVERY = 8;
     private static final double HIT_RANGE = 2.8;
     private static final int MAX_CHASES = 24;
-    private static final int FED = Retreat.REGENERATES_AT;
     private static final int BITE_TICKS = 40;
     public static final Set<EntityType> MEALS = EnumSet.of(
         EntityType.COW, EntityType.PIG, EntityType.SHEEP, EntityType.CHICKEN);
@@ -88,6 +87,7 @@ public final class Gatherer {
         Checkpoint checkpoint = digging(minable, () -> !candidates.isEmpty());
         Prospector.Search search = prospector.search(step);
         Set<Pos> skipped = new HashSet<>();
+        Set<UUID> chased = new HashSet<>();
         int minedSinceLook = 0;
         while (count(step.item()) < target) {
             checkpoint.check();
@@ -103,6 +103,16 @@ public final class Gatherer {
                         vision.touched(side);
                         body.main().sleep(10);
                         pickup.collect(side, 4, checkpoint);
+                    }
+                    continue;
+                }
+                UUID meal = sideMeal(chased);
+                if (meal != null) {
+                    chased.add(meal);
+                    Pos fell = chase(meal, checkpoint);
+                    if (fell != null) {
+                        body.main().sleep(10);
+                        pickup.collect(fell, 5, checkpoint);
                     }
                     continue;
                 }
@@ -131,16 +141,15 @@ public final class Gatherer {
     }
 
     /**
-     * Eats until health can come back, hunting a cow, pig, sheep, or chicken
-     * whenever there is nothing left to eat. Stops when the helper is fed, not
-     * when the meat is still sitting in the inventory.
+     * Eats until health can come back, and hunts a cow, pig, sheep, or chicken
+     * until some food is carried, so the next dip in health has food to mend it.
      */
     public void forage() {
         Checkpoint checkpoint = retreat.ignoringHunger();
         Prospector.Search search = prospector.search("animals to eat", MEALS.stream().map(Prospector::key).toList());
-        while (foodLevel() < FED) {
+        while (!body.main().call(() -> Vitals.of(body.player()).fed())) {
             checkpoint.check();
-            if (body.main().call(() -> Food.any(body.player()) && Reflexes.eat(body.player(), FED))) {
+            if (body.main().call(this::biteToMend)) {
                 body.main().sleep(BITE_TICKS);
                 continue;
             }
@@ -258,6 +267,19 @@ public final class Gatherer {
     private record SideOre(Set<Material> blocks, ItemSet stock, int keep) {
     }
 
+    /**
+     * An animal to eat a few steps aside, while short of a full stock of food,
+     * so the stock fills on the way to work instead of on a hunt of its own.
+     */
+    private UUID sideMeal(Set<UUID> chased) {
+        if (body.main().call(() -> Vitals.of(body.player()).stocked())) {
+            return null;
+        }
+        return vision.creatures(MEALS, animal -> !chased.contains(animal.getUniqueId())
+                && animal.getLocation().distanceSquared(body.player().getLocation()) <= SIDE_REACH * SIDE_REACH, 1)
+            .stream().findFirst().orElse(null);
+    }
+
     private static Predicate<ItemStack> neededFor(Set<Material> blocks) {
         List<BlockData> picky = blocks.stream()
             .map(Material::createBlockData)
@@ -266,8 +288,11 @@ public final class Gatherer {
         return stack -> !picky.isEmpty() && picky.stream().anyMatch(data -> data.isPreferredTool(stack));
     }
 
-    private int foodLevel() {
-        return body.main().call(() -> body.player().getFoodLevel());
+    /** Takes a bite while the bar is too low for health to come back. Main thread. */
+    private boolean biteToMend() {
+        Player player = body.player();
+        return player.getFoodLevel() < Vitals.REGENERATES_AT && Food.any(player)
+            && Reflexes.eat(player, Vitals.REGENERATES_AT);
     }
 
     private static boolean mature(WorldView view, Pos pos) {

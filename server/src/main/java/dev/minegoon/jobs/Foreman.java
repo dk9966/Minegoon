@@ -506,7 +506,7 @@ public final class Foreman {
     }
 
     /**
-     * Standing rules that are just how the game works: eat before you collapse,
+     * Standing rules that are just how the game works: keep food on hand,
      * replace a dying tool, carry what a dangerous trip needs, and carry a weapon
      * after dark. Returns true when it queued that work in front.
      */
@@ -518,7 +518,7 @@ public final class Foreman {
             feeding = false;
         } else if (!feeding && !task.goal().isEdible()) {
             feeding = true;
-            say("I'm hungry, so I'll hunt something to eat first.");
+            say("I have nothing to eat, so I'll hunt something first.");
             board.addFront(task.id(), new Step.Meal());
             return true;
         }

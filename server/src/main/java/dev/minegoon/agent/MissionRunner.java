@@ -80,6 +80,12 @@ public final class MissionRunner {
         goes down once, then ask for each item.
         Give get_items a search only when the player said how or where to look, and use the dig way only when
         they asked for strip or branch mining.
+        The helper should never die. Every turn, before anything else, read its health, food, the food points it
+        carries, and Body in Now. Health only comes back while food is 18 or more, so food is what keeps it
+        alive; a full stock is 20 food points, about three cooked meats. On its own the helper eats whenever it
+        is hurt, picks off animals it passes while short of a full stock, and hunts once its food is gone, but
+        you choose what comes next: when Body names a need, call recover before anything that sends the helper
+        out into the world.
         When a step fails, read why, then try another way or write a new plan.
         Call finish with a one-sentence summary once the request is done; it checks done_when first. Call
         give_up with the reason when the request cannot be done in survival or keeps failing. Both are said in

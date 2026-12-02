@@ -7,6 +7,7 @@ import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.trips.Vitals;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Structures;
 import dev.minegoon.world.Vision;
@@ -50,7 +51,7 @@ public final class Senses {
         this.sleeper = sleeper;
     }
 
-    /** Where the helper is and how it is doing, in one line. */
+    /** Where the helper is and how it is doing, ending with what its body needs. */
     public String state() {
         if (!main.call(helper::online)) {
             return "not in the world";
@@ -60,9 +61,11 @@ public final class Senses {
         return main.call(() -> {
             Player player = helper.player();
             Location at = player.getLocation();
-            return "at %d %d %d in %s, health %.0f/20, food %d/20, %s, %s".formatted(at.getBlockX(), at.getBlockY(),
-                at.getBlockZ(), biome, player.getHealth(), player.getFoodLevel(), night ? "night" : "day",
-                Bestiary.nearby(player, NEARBY));
+            Vitals vitals = Vitals.of(player);
+            List<String> needs = vitals.needs();
+            return "at %d %d %d in %s, %s, %s, %s. Body: %s".formatted(at.getBlockX(), at.getBlockY(),
+                at.getBlockZ(), biome, vitals.describe(), night ? "night" : "day", Bestiary.nearby(player, NEARBY),
+                needs.isEmpty() ? "fine" : String.join("; ", needs));
         });
     }
 

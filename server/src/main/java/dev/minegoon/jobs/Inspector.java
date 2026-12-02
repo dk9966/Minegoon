@@ -4,6 +4,7 @@ import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.spawn.Helper;
+import dev.minegoon.trips.Vitals;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -48,7 +49,7 @@ public final class Inspector {
     private boolean fed() {
         return main.call(() -> {
             Player player = helper.player();
-            return player != null && player.getFoodLevel() >= 15;
+            return player != null && Vitals.of(player).fed();
         });
     }
 
