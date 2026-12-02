@@ -1,0 +1,215 @@
+"""Checks the helper's world tools on a local Paper server, without Docker or a model.
+
+Each check builds a small scene with commands, runs one or more tools by hand
+with /minegoon tool, and tests what the receipts say and what the world shows.
+The server must be running with RCON on 127.0.0.1:25575 (password "bench") in
+a flat world, the data folder given as the first argument.
+
+    python3 scripts/bench.py /path/to/server [check ...]
+"""
+
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from rcon import Rcon  # noqa: E402
+
+HELPER = "Builder"
+FLOOR = -61
+"""The top grass layer of a default flat world; the helper stands on y -60."""
+
+
+class Failed(Exception):
+    pass
+
+
+class Bench:
+    def __init__(self, data: Path):
+        self.results = data / "plugins" / "Minegoon" / "results.jsonl"
+        self.rcon = Rcon()
+
+    def cmd(self, command: str) -> str:
+        return re.sub(r"§.", "", self.rcon.run(command))
+
+    def tool(self, name: str, args: dict | None = None, timeout: float = 300) -> dict:
+        before = self._lines()
+        self.cmd(f"minegoon tool {name} {json.dumps(args or {})}")
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            for line in self._lines()[len(before):]:
+                record = json.loads(line)
+                if "tool" in record and record["tool"]["tool"] == name:
+                    return record["tool"]
+            time.sleep(0.25)
+        self.cmd("minegoon stop")
+        raise Failed(f"{name} did not finish in {timeout} seconds")
+
+    def holds(self, item: str) -> int:
+        out = self.cmd(f"clear {HELPER} minecraft:{item} 0")
+        found = re.search(r"Found (\d+)", out)
+        return int(found.group(1)) if found else 0
+
+    def is_block(self, x: int, y: int, z: int, block: str) -> bool:
+        return "passed" in self.cmd(f"execute if block {x} {y} {z} {block}")
+
+    def reset(self, radius: int = 14) -> None:
+        """An empty flat floor around spawn, the helper at 0 -60 0 holding nothing."""
+        self.cmd("kill @e[type=!player]")
+        r = radius
+        self.cmd(f"fill {-r} -60 {-r} {r} -50 {r} air")
+        self.cmd(f"fill {-r} {FLOOR} {-r} {r} {FLOOR} {r} grass_block")
+        self.cmd(f"clear {HELPER}")
+        self.cmd(f"tp {HELPER} 0.5 -60 0.5 0 0")
+        self.cmd("time set day")
+        self.cmd("weather clear")
+        self.cmd("kill @e[type=item]")
+        time.sleep(1)
+
+    def _lines(self) -> list[str]:
+        if not self.results.exists():
+            return []
+        return self.results.read_text().splitlines()
+
+
+def expect(condition: bool, what: str) -> None:
+    if not condition:
+        raise Failed(what)
+
+
+def say(receipt: dict) -> str:
+    return ("ok " if receipt["ok"] else "refused ") + receipt["observed"]
+
+
+CHECKS = {}
+
+
+def check(fn):
+    CHECKS[fn.__name__] = fn
+    return fn
+
+
+def storage_wall(bench: Bench) -> None:
+    """A double chest labelled by a diamond frame, a barrel with a Misc sign, a chest named Wood."""
+    for command in [
+        "setblock 3 -60 3 chest[facing=north,type=left]", "setblock 4 -60 3 chest[facing=north,type=right]",
+        "setblock 3 -59 4 stone", "setblock 4 -59 4 stone",
+        'summon item_frame 3 -59 3 {Facing:2b,Item:{id:"minecraft:diamond",count:1}}',
+        "setblock 6 -60 3 barrel[facing=up]",
+        'setblock 6 -60 2 oak_wall_sign[facing=north]{front_text:{messages:["Misc","","",""]}}',
+        'setblock 8 -60 3 chest[facing=north]{CustomName:"Wood"}',
+        "item replace block 6 -60 3 container.0 with cobblestone 10",
+    ]:
+        bench.cmd(command)
+
+
+@check
+def survey_groups_storage_and_circuits(bench: Bench) -> None:
+    storage_wall(bench)
+    for command in ["setblock 0 -60 6 lever[face=floor,facing=north]", "setblock 1 -60 6 redstone_wire",
+                    "setblock 2 -60 6 redstone_lamp"]:
+        bench.cmd(command)
+    seen = bench.tool("survey")["observed"]
+    expect("double chest at 3 -60 3 and 4 -60 3, item frame showing diamond above it; not opened yet" in seen, seen)
+    expect('barrel at 6 -60 3 (closed), sign saying "Misc" on it' in seen, seen)
+    expect('chest at 8 -60 3, named "Wood"' in seen, seen)
+    expect("3 parts spanning 0 -60 6 to 2 -60 6" in seen, seen)
+
+
+@check
+def open_put_take_and_remember(bench: Bench) -> None:
+    storage_wall(bench)
+    bench.cmd(f"give {HELPER} diamond 5")
+    opened = bench.tool("open", {"at": [6, -60, 3]})
+    expect(opened["ok"] and "holds 10 cobblestone" in opened["observed"], say(opened))
+    put = bench.tool("put", {"at": [4, -60, 3], "item": "diamond"})
+    expect(put["ok"] and "put in 5 diamond" in put["observed"], say(put))
+    taken = bench.tool("take", {"at": [6, -60, 3], "item": "cobblestone", "count": 4})
+    expect(taken["ok"] and "it now holds 6 cobblestone" in taken["observed"], say(taken))
+    expect(bench.holds("diamond") == 0 and bench.holds("cobblestone") == 4, "inventory after put and take")
+    empty = bench.tool("take", {"at": [8, -60, 3]})
+    expect(not empty["ok"] and "it is empty" in empty["observed"], say(empty))
+    seen = bench.tool("survey")["observed"]
+    expect("holds 5 diamond (opened" in seen and "holds 6 cobblestone (opened" in seen, seen)
+
+
+@check
+def lever_lights_a_lamp(bench: Bench) -> None:
+    for command in ["setblock 0 -60 6 lever[face=floor,facing=north]", "setblock 1 -60 6 redstone_wire",
+                    "setblock 2 -60 6 redstone_lamp"]:
+        bench.cmd(command)
+    used = bench.tool("use_block", {"at": [0, -60, 6]})
+    expect(used["ok"] and "powered=true" in used["observed"], say(used))
+    expect(bench.is_block(2, -60, 6, "redstone_lamp[lit=true]"), "the lamp did not light")
+    scanned = bench.tool("scan", {"from": [0, -60, 6], "to": [2, -60, 6]})["observed"]
+    expect("redstone_lamp[lit=true]" in scanned and "\ny -60:\na b c" in scanned, scanned)
+
+
+@check
+def repeater_delay_goes_up_by_one(bench: Bench) -> None:
+    bench.cmd("setblock 0 -60 4 repeater[facing=south,delay=1]")
+    used = bench.tool("use_block", {"at": [0, -60, 4]})
+    expect(used["ok"] and bench.is_block(0, -60, 4, "repeater[delay=2]"), say(used))
+
+
+PLACEMENTS = [
+    ("repeater", [-4, -60, -3], "west", "repeater[facing=west]"),
+    ("piston", [-2, -60, -3], "up", "piston[facing=up]"),
+    ("piston", [-2, -60, -1], "east", "piston[facing=east]"),
+    ("observer", [0, -60, -3], "south", "observer[facing=south]"),
+    ("hopper", [2, -60, -3], "east", "hopper[facing=east]"),
+    ("torch", [4, -60, -5], "south", "wall_torch[facing=south]"),
+    ("oak_stairs", [2, -60, 3], "west", "oak_stairs[facing=west]"),
+    ("oak_log", [4, -60, 3], "east", "oak_log[axis=x]"),
+    ("lever", [-4, -60, 3], None, "lever[face=floor]"),
+]
+
+
+@check
+def place_block_faces_the_way_asked(bench: Bench) -> None:
+    for item in {placement[0] for placement in PLACEMENTS} | {"dirt"}:
+        bench.cmd(f"give {HELPER} {item} 16")
+    bench.cmd("fill -6 -60 -6 6 -60 -6 stone")
+    wrong = []
+    for item, at, facing, want in PLACEMENTS:
+        args = {"item": item, "at": at} | ({"facing": facing} if facing else {})
+        receipt = bench.tool("place_block", args)
+        if not bench.is_block(*at, want):
+            wrong.append(f"{item} {facing}: {say(receipt)}")
+    expect(not wrong, "; ".join(wrong))
+    expect(bench.is_block(3, -60, -3, "air") and bench.is_block(5, -60, 3, "air"), "a throwaway block was left")
+
+
+@check
+def break_block_picks_up_the_drop_and_spares_builds(bench: Bench) -> None:
+    bench.cmd("setblock 2 -60 2 dirt")
+    broken = bench.tool("break_block", {"at": [2, -60, 2]})
+    expect(broken["ok"] and bench.is_block(2, -60, 2, "air"), say(broken))
+    expect(bench.holds("dirt") == 1, "the dirt was not picked up")
+    bench.cmd("setblock 2 -60 2 oak_planks")
+    spared = bench.tool("break_block", {"at": [2, -60, 2]})
+    expect(not spared["ok"] and "not allowed" in spared["observed"], say(spared))
+
+
+def main() -> None:
+    data = Path(sys.argv[1])
+    wanted = sys.argv[2:] or list(CHECKS)
+    bench = Bench(data)
+    passed = 0
+    for name in wanted:
+        bench.reset()
+        started = time.time()
+        try:
+            CHECKS[name](bench)
+            passed += 1
+            print(f"PASS {name} ({time.time() - started:.0f} s)", flush=True)
+        except Failed as failure:
+            print(f"FAIL {name}: {failure}", flush=True)
+    print(f"{passed} of {len(wanted)} passed")
+    sys.exit(0 if passed == len(wanted) else 1)
+
+
+if __name__ == "__main__":
+    main()
