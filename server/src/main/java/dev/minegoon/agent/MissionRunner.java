@@ -64,8 +64,9 @@ public final class MissionRunner {
         it stands now, with what it holds now, to the goal. Before writing it, call plan_preview for what the
         player wants (for a set of armor or tools, the shared material is enough) to see every step from the
         current inventory, where each raw material is found, the explore moves that suit it, and what to carry
-        for a dangerous trip; use inventory or look_around if you need more. Then write stages in order, each
-        with:
+        for a dangerous trip; use inventory or look_around if you need more. For a request that is not about
+        getting items, such as sorting chests, working a device or building, survey and read its guide instead.
+        Then write stages in order, each with:
         - aim: what the stage achieves, such as "a stone pickaxe and a sword" or "24 diamonds";
         - get: every item the stage gathers, crafts, smelts or hunts, with counts, including tools, fuel, food,
           torches and blocks the later stages need, not only the end product;
@@ -87,6 +88,12 @@ public final class MissionRunner {
         - make crafts and smelts from what is held, the crafting table and furnace included. When it says what
           to get first, get that.
         - Counts are how many more to get, not totals.
+        - For everything else, such as sorting storage, working furnaces, doors and levers, building, and
+          reading or wiring redstone: survey shows what is around as things, with each one's place and
+          labels; guide says how that kind of job is done; then go_to, open, put, take, use_block,
+          place_block and break_block do it one block at a time. scan gives the exact blocks of a box.
+          Places are x y z as survey and scan give them. What a thing is for is yours to judge from its
+          labels and contents.
         - Monsters that attack are fought or run from on the spot, and low health is healed by waiting and
           eating, also while you think. Everything else is yours to decide.
         Rules of thumb:

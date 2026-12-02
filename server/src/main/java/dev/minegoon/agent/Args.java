@@ -4,9 +4,12 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.minegoon.ItemSet;
 import dev.minegoon.chat.Commands;
+import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.bukkit.Material;
+import org.bukkit.block.BlockFace;
 
 /**
  * A tool call's arguments, read with the same checks as a typed command. An
@@ -96,6 +99,43 @@ public final class Args {
             throw new Refused("there is no item called " + words + "; use a Minecraft item id such as oak_log");
         }
         return item;
+    }
+
+    /** A block position, written [x, y, z] the way the helper's senses give them. */
+    public Pos pos(String name) {
+        if (!has(name)) {
+            throw new Refused(name + " is missing");
+        }
+        JsonElement value = json.get(name);
+        if (!value.isJsonArray() || value.getAsJsonArray().size() != 3) {
+            throw new Refused(name + " must be [x, y, z]");
+        }
+        int[] xyz = new int[3];
+        for (int i = 0; i < 3; i++) {
+            JsonElement axis = value.getAsJsonArray().get(i);
+            if (!axis.isJsonPrimitive() || !axis.getAsJsonPrimitive().isNumber()
+                    || axis.getAsDouble() != Math.rint(axis.getAsDouble())) {
+                throw new Refused(name + " must be [x, y, z] in whole numbers");
+            }
+            xyz[i] = axis.getAsInt();
+        }
+        return new Pos(xyz[0], xyz[1], xyz[2]);
+    }
+
+    /** North, south, east, west, up or down, or null when left out. */
+    public BlockFace face(String name) {
+        if (!has(name)) {
+            return null;
+        }
+        return switch (text(name).toLowerCase(Locale.ROOT)) {
+            case "north" -> BlockFace.NORTH;
+            case "south" -> BlockFace.SOUTH;
+            case "east" -> BlockFace.EAST;
+            case "west" -> BlockFace.WEST;
+            case "up" -> BlockFace.UP;
+            case "down" -> BlockFace.DOWN;
+            default -> throw new Refused(name + " must be north, south, east, west, up or down");
+        };
     }
 
     public List<String> texts(String name) {

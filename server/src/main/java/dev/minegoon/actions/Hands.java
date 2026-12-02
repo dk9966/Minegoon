@@ -116,6 +116,22 @@ public final class Hands {
         return false;
     }
 
+    /**
+     * Empties the main hand, so a click works the block and does not use or
+     * place what was held. Returns false when every slot is full.
+     */
+    public static boolean holdNothing(Player player) {
+        PlayerInventory inventory = player.getInventory();
+        for (int slot = 0; slot < inventory.getStorageContents().length; slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            if (stack == null || stack.getType().isAir()) {
+                hold(player, slot);
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static void hold(Player player, int slot) {
         PlayerInventory inventory = player.getInventory();
         if (slot < HOTBAR) {

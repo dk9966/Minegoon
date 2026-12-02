@@ -1,0 +1,95 @@
+# How things are done in Minecraft (Java Edition), in words for the model.
+# The guide tool reads one topic at a time. A new skill is mostly a new guide:
+# say which tools to use and what to check, not how the code works.
+# Keep facts to what the game does for sure; leave out what a version changed.
+
+storage:
+  about: sorting chests and finding where things belong
+  text: |
+    Start with survey. It lists each container once (a double chest is one), with its labels and what
+    was inside the last time the helper opened it.
+    How players mark what a container is for, strongest sign first:
+    - An item frame on it or right above it shows the item that goes there: a frame with a diamond
+      means diamonds, and usually other gems or ores of that kind.
+    - A sign on it, or a name given to the container in an anvil, says it in words.
+    - Without a label, the contents say it: mostly one kind of thing means that kind; a little of
+      everything means miscellaneous.
+    Containers next to each other often belong together: a wall of chests for one theme, such as
+    ores, wood, farm goods, mob drops, or tools.
+    To sort: open each container you do not know yet, decide what each is for, then take out what
+    does not belong and put it where it does. Leave a container's own kind in it. If nothing fits an
+    item, put it in the miscellaneous one, and say so. Never empty a labelled container to make room.
+    Check with open afterwards; the reply of put and take already says what the container holds now.
+
+facing:
+  about: what facing means for each block, for place_block
+  text: |
+    place_block takes facing as the block's own facing in the game, the value scan shows in
+    brackets. It is not always the way the front looks:
+    - Repeater and comparator: facing points to the input. Signal comes in from the facing side and
+      leaves from the opposite side. To send a signal east, place it facing west.
+    - Observer: facing is the side it watches. It pulses out of the opposite side.
+    - Piston and sticky piston: facing is the way it pushes.
+    - Dispenser and dropper: facing is the way it shoots items out.
+    - Hopper: facing is where its output points, down or sideways, never up.
+    - Wall torch, lever on a wall, button on a wall, ladder, wall sign: facing points away from the
+      wall it hangs on.
+    - Stairs, doors, chests, furnaces, beds: facing is the way their front looks.
+    - Logs and pillars have an axis instead: up or down for upright, east or west, north or south.
+    Levers and buttons on a floor or ceiling are placed on that block with no facing.
+    After placing, the reply shows the block's full state; scan to check a group of them.
+
+redstone:
+  about: how power moves, for reading and building circuits
+  text: |
+    Power has a strength from 0 to 15.
+    - Lever: on or off, stays. Button: a short pulse, 1 second for stone, 1.5 seconds for wood.
+      Pressure plate: on while something stands on it. Redstone block: always on.
+    - Redstone torch: on unless the block it is attached to is powered; it inverts a signal.
+    - Redstone dust: carries power, losing 1 strength per block, so up to 15 blocks. It only runs
+      into a block or part it points at.
+    - Repeater: takes power at its back and gives full strength 15 at its front after a delay of 1 to
+      4 redstone ticks (a redstone tick is 0.1 seconds). use_block on it adds one to the delay, and
+      after 4 it goes back to 1. A powered repeater or comparator pointing into its side locks it.
+    - Comparator: in compare mode its output is its back signal if no side signal is stronger; in
+      subtract mode (use_block toggles) its output is back minus the strongest side. It reads how
+      full a container behind it is.
+    - A block powered by a repeater, comparator or torch under it is strongly powered and powers
+      dust next to it. A block powered only by dust is weakly powered: it works parts next to it,
+      such as a lamp or a piston, but not dust.
+    - Piston: pushes up to 12 blocks; sticky pistons pull one back. Obsidian, bedrock and blocks
+      with an inventory, such as chests, cannot be moved.
+    - Pistons, dispensers and droppers also turn on from power in the cell right above them, but
+      only once something near them changes.
+    - Observer: a pulse of 2 game ticks out of its back when the block it watches changes.
+    - Hopper: pulls items from a container above or items dropped on it, and pushes them into the
+      container it points at, 2.5 items a second. Power locks it.
+    To read a circuit: survey lists its parts and their states and the box around it; scan that box
+    for the exact layout. To test it: use_block on its lever or button, then survey or scan again
+    and compare.
+
+building:
+  about: building from a layout, one block at a time
+  text: |
+    scan writes a box layer by layer: one layer per y from the bottom, rows going south, cells going
+    east, with a key from letters to blocks. A layout to build from is read the same way.
+    To build: gather every block first (plan_preview and mine, or take from storage), then place
+    layer by layer from the bottom up, so each block has something under or beside it. In a layer,
+    place the solid blocks first, then what hangs on them: torches, levers, buttons, dust,
+    repeaters, signs. Give place_block the facing from the layout's brackets.
+    A block that floats with nothing beside it needs a temporary block to place against: place
+    dirt or cobblestone under it, place the block, then break the temporary one.
+    Scan when done and compare with the layout. Fix a wrong block by breaking it and placing again.
+
+farms:
+  about: crop farms and where monsters spawn
+  text: |
+    Crops: wheat, carrots, potatoes and beetroots grow on farmland, which a hoe makes from dirt or
+    grass. Farmland stays wet within 4 blocks of water, and wet farmland grows crops faster. Crops
+    need light, from the sky or torches, to grow. Survey lists fields with how many plants are
+    ripe; harvest with mine, which only takes ripe ones, then plant seeds again.
+    Sugar cane grows on sand or dirt right beside water, up to 3 tall; cut it above the bottom
+    block and it grows back.
+    Monsters spawn in the dark: on a solid block with no light from torches or lamps, more than 24
+    blocks from any player. Light up an area to keep them away; a mob farm is the opposite, a dark
+    platform that leads them into a trap.

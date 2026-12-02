@@ -11,6 +11,8 @@ import com.google.gson.JsonParser;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands.Speaker;
+import dev.minegoon.knowledge.Guides;
+import dev.minegoon.knowledge.GuidesTest;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.models.ModelClient.ToolCall;
@@ -35,11 +37,14 @@ class ToolboxTest {
         new Senses(null, null, null, null, null), null, Set.of("plains")::contains).all();
     private static final List<Tool<Speaker>> DESK = new DeskTools(null, null, null,
         new Senses(null, null, null, null, null)).all();
+    private static final Guides GUIDES = GuidesTest.shipped();
+    private static final List<Tool<Speaker>> WORLD = new WorldTools(null, null, GUIDES).all();
 
     @Test
     void everySchemaIsAnObjectSchemaWhoseRequiredFieldsExist() {
         List<Tool<?>> all = new ArrayList<>(HELPER);
         all.addAll(DESK);
+        all.addAll(WORLD);
         for (Tool<?> tool : all) {
             assertTrue(tool.name().matches("[a-z_]+"), tool.name());
             assertFalse(tool.description().isBlank(), tool.name());
@@ -53,6 +58,33 @@ class ToolboxTest {
         assertEquals(List.of("inventory", "look_around", "plan_preview", "explore", "mine", "hunt", "farm", "fill",
             "make", "eat", "sleep", "dig_in", "fight", "drop", "recover_items", "come_to", "bring_back", "give", "say",
             "learn"), HELPER.stream().map(Tool::name).toList());
+    }
+
+    @Test
+    void theWorldVerbsAreTools() {
+        assertEquals(List.of("survey", "scan", "go_to", "open", "put", "take", "use_block", "place_block",
+            "break_block", "guide"), WORLD.stream().map(Tool::name).toList());
+    }
+
+    @Test
+    void theGuideToolOffersEveryTopic() {
+        List<String> found = new ArrayList<>();
+        GUIDES.all().forEach(guide -> WORLD.forEach(tool -> offers(tool.parameters(), guide.topic(), tool.name(), found)));
+        assertEquals(GUIDES.all().size(), found.stream().filter("guide.topic"::equals).count());
+    }
+
+    @Test
+    void badPositionsBoxesAndFacingsAreRefusedReceipts() {
+        Toolbox<Speaker> toolbox = new Toolbox<>(WORLD, () -> "");
+        assertRefused(toolbox, "open", "{}", "at is missing");
+        assertRefused(toolbox, "open", "{\"at\": [1, 64]}", "at must be [x, y, z]");
+        assertRefused(toolbox, "open", "{\"at\": [1.5, 64, 2]}", "whole numbers");
+        assertRefused(toolbox, "scan", "{\"from\": [0, 0, 0], \"to\": [40, 0, 0]}", "scan at most 32");
+        assertRefused(toolbox, "place_block", "{\"item\": \"stone\", \"at\": [0, 64, 0], \"facing\": \"left\"}",
+            "facing must be north, south, east, west, up or down");
+        assertRefused(toolbox, "go_to", "{\"at\": [0, 64, 0], \"within\": 40}", "within must be between 1 and 16");
+        assertRefused(toolbox, "guide", "{\"topic\": \"rocket science\"}", "no guide on rocket science");
+        assertTrue(toolbox.run(call("guide", "{\"topic\": \"facing\"}"), null).observed().contains("Repeater"));
     }
 
     @Test
