@@ -60,26 +60,26 @@ public final class Timeline {
         }
         List<String> rhythms = new ArrayList<>();
         reachedLast.forEach((pos, ticks) -> rhythm(ticks).ifPresent(every ->
-            rhythms.add(name(last.get(pos)) + " at " + pos + " every " + every + " ticks")));
+            rhythms.add(BlockText.name(last.get(pos)) + " at " + pos + " every " + every + " ticks")));
         if (!rhythms.isEmpty()) {
             text.append("\nRepeating: ").append(String.join("; ", rhythms)).append('.');
         }
         return text.toString();
     }
 
-    /** "lit=true" when only properties changed, or the whole new block when it became another. */
+    /** "lit=true" when only states changed, or the whole new block when it became another. */
     static String change(Pos pos, String was, String now) {
-        if (!name(was).equals(name(now))) {
+        if (!BlockText.name(was).equals(BlockText.name(now))) {
             return now + " at " + pos + " (was " + was + ")";
         }
-        Map<String, String> before = properties(was);
+        Map<String, String> before = BlockText.states(was);
         List<String> changed = new ArrayList<>();
-        properties(now).forEach((key, value) -> {
+        BlockText.states(now).forEach((key, value) -> {
             if (!value.equals(before.get(key))) {
                 changed.add(key + "=" + value);
             }
         });
-        return name(now) + " at " + pos + " " + String.join(",", changed);
+        return BlockText.name(now) + " at " + pos + " " + String.join(",", changed);
     }
 
     /**
@@ -94,23 +94,5 @@ public final class Timeline {
         }
         int gap = ticks.get(last) - ticks.get(last - 1);
         return ticks.get(last - 1) - ticks.get(last - 2) == gap ? Optional.of(gap) : Optional.empty();
-    }
-
-    private static String name(String data) {
-        int bracket = data.indexOf('[');
-        return bracket < 0 ? data : data.substring(0, bracket);
-    }
-
-    private static Map<String, String> properties(String data) {
-        Map<String, String> properties = new LinkedHashMap<>();
-        int bracket = data.indexOf('[');
-        if (bracket < 0) {
-            return properties;
-        }
-        for (String pair : data.substring(bracket + 1, data.length() - 1).split(",")) {
-            int equals = pair.indexOf('=');
-            properties.put(pair.substring(0, equals), pair.substring(equals + 1));
-        }
-        return properties;
     }
 }

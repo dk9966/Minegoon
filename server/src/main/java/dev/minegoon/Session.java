@@ -23,6 +23,7 @@ import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
 import dev.minegoon.jobs.Worker;
+import dev.minegoon.knowledge.Blueprints;
 import dev.minegoon.knowledge.Guides;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Lessons;
@@ -93,7 +94,7 @@ public final class Session {
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
-                         Knowledge knowledge, Guides guides, Lessons lessons) {
+                         Knowledge knowledge, Guides guides, Blueprints blueprints, Lessons lessons) {
     }
 
     private final Plugin plugin;
@@ -402,7 +403,7 @@ public final class Session {
             new HelperTools(crew, new Planner(shared.cookbook()), shared.cookbook(), knowledge, shared.lessons(), vision,
                 senses, body, Names::biome).all().stream(),
             new WorldTools(new Surveyor(main, helper::player, vision, containers),
-                new Handiwork(body, mover, miner, placer, pickup, vision, containers, retreat), shared.guides()).all().stream())
+                new Handiwork(body, mover, miner, placer, pickup, vision, containers, retreat), shared.guides(), shared.blueprints()).all().stream())
             .toList();
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             tools.stream().map(tool -> tool.on(Mission::asker)).toList(), senses::state,

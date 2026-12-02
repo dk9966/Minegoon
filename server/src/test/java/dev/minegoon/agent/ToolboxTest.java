@@ -11,6 +11,7 @@ import com.google.gson.JsonParser;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands.Speaker;
+import dev.minegoon.knowledge.BlueprintsTest;
 import dev.minegoon.knowledge.Guides;
 import dev.minegoon.knowledge.GuidesTest;
 import dev.minegoon.knowledge.Knowledge;
@@ -18,6 +19,7 @@ import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelClient.Usage;
 import java.io.StringReader;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -38,7 +40,8 @@ class ToolboxTest {
     private static final List<Tool<Speaker>> DESK = new DeskTools(null, null, null,
         new Senses(null, null, null, null, null)).all();
     private static final Guides GUIDES = GuidesTest.shipped();
-    private static final List<Tool<Speaker>> WORLD = new WorldTools(null, null, GUIDES).all();
+    private static final List<Tool<Speaker>> WORLD = new WorldTools(null, null, GUIDES,
+        BlueprintsTest.shipped(Path.of("unused.json"))).all();
 
     @Test
     void everySchemaIsAnObjectSchemaWhoseRequiredFieldsExist() {
@@ -63,7 +66,7 @@ class ToolboxTest {
     @Test
     void theWorldVerbsAreTools() {
         assertEquals(List.of("survey", "scan", "go_to", "open", "put", "take", "use_block", "place_block",
-            "break_block", "watch", "guide"), WORLD.stream().map(Tool::name).toList());
+            "break_block", "watch", "build", "blueprints", "save_blueprint", "guide"), WORLD.stream().map(Tool::name).toList());
     }
 
     @Test

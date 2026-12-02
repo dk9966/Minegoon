@@ -195,6 +195,20 @@ public final class FakePlayer {
     }
 
     /**
+     * Places the main-hand item against one face of a block while sneaking,
+     * the way a player puts a block on a chest or a lamp without working it.
+     */
+    public static boolean placeOn(Player player, Block block, BlockFace face) {
+        boolean sneaking = player.isSneaking();
+        player.setSneaking(true);
+        try {
+            return useOn(player, block, face);
+        } finally {
+            player.setSneaking(sneaking);
+        }
+    }
+
+    /**
      * Uses the main-hand item at whatever the helper is looking at, the way a
      * right-click into the air does. Buckets work like this: they pick the fluid
      * along the line of sight, not a clicked block.

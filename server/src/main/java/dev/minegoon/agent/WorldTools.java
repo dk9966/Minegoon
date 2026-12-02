@@ -2,12 +2,15 @@ package dev.minegoon.agent;
 
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands.Speaker;
+import dev.minegoon.knowledge.Blueprints;
 import dev.minegoon.knowledge.Guides;
 import dev.minegoon.knowledge.Guides.Guide;
 import dev.minegoon.trips.Handiwork;
+import dev.minegoon.world.Blueprint;
 import dev.minegoon.world.Layout;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Surveyor;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.bukkit.Material;
@@ -31,16 +34,18 @@ public final class WorldTools {
     private final Surveyor surveyor;
     private final Handiwork hands;
     private final Guides guides;
+    private final Blueprints blueprints;
 
-    public WorldTools(Surveyor surveyor, Handiwork hands, Guides guides) {
+    public WorldTools(Surveyor surveyor, Handiwork hands, Guides guides, Blueprints blueprints) {
         this.surveyor = surveyor;
         this.hands = hands;
         this.guides = guides;
+        this.blueprints = blueprints;
     }
 
     public List<Tool<Speaker>> all() {
         return List.of(survey(), scan(), goTo(), open(), put(), take(), useBlock(), placeBlock(), breakBlock(),
-            watch(), guide());
+            watch(), build(), blueprints(), saveBlueprint(), guide());
     }
 
     private Tool<Speaker> survey() {
@@ -184,6 +189,96 @@ public final class WorldTools {
                 Pos use = args.has("use") ? args.pos("use") : null;
                 return Receipt.confirmed("watch", hands.watch(from, to, ticks, use));
             });
+    }
+
+    private Tool<Speaker> build() {
+        return Tool.of("build", """
+            Builds a blueprint by name, or a layout written in the format scan gives, with its low north-west \
+            corner (least x, y and z) at the spot given. The bottom layer goes at that height, so for a build \
+            on the ground give the height just above it. Blocks are placed facing the way the layout says, \
+            repeaters and comparators clicked to their delay and mode, blocks in the way broken first, and \
+            air and hidden cells left alone. It first checks the helper holds every block needed and says \
+            what is missing. Says how many blocks it built and which it could not.""", """
+            {"type": "object", "properties": {
+              "blueprint": {"type": "string", "description": "A name from blueprints"},
+              "layout": {"type": "string", "description": "A layout to build instead of a named blueprint"},
+              %s
+            }, "required": ["at"]}""".formatted(AT), (args, speaker) -> {
+                Pos at = args.pos("at");
+                String layout = args.has("blueprint")
+                    ? blueprints.get(args.text("blueprint")).map(Blueprints.Entry::layout)
+                        .orElseThrow(() -> new Args.Refused("there is no blueprint called " + args.text("blueprint")
+                            + "; blueprints lists them"))
+                    : args.has("layout") ? args.text("layout")
+                    : null;
+                if (layout == null) {
+                    throw new Args.Refused("give a blueprint name or a layout");
+                }
+                return hands.build(read(layout), at);
+            });
+    }
+
+    private Tool<Speaker> blueprints() {
+        return Tool.of("blueprints", """
+            Lists the blueprints the helper knows, what each does and how big it is; with a name, gives that \
+            one's layout too.""", """
+            {"type": "object", "properties": {
+              "name": {"type": "string", "description": "A blueprint to show in full"}
+            }}""", (args, speaker) -> {
+                if (args.has("name")) {
+                    Blueprints.Entry entry = blueprints.get(args.text("name"))
+                        .orElseThrow(() -> new Args.Refused("there is no blueprint called " + args.text("name")));
+                    return Receipt.confirmed("blueprints", describe(entry) + "\n" + entry.layout());
+                }
+                return Receipt.confirmed("blueprints", blueprints.all().stream().map(WorldTools::describe)
+                    .collect(Collectors.joining("\n")));
+            });
+    }
+
+    private Tool<Speaker> saveBlueprint() {
+        return Tool.of("save_blueprint", """
+            Scans a box and saves what is in it as a blueprint under a name, so build can make it again \
+            elsewhere. Only what the helper can see is saved; hidden cells are left alone when it is built, \
+            so look from a spot that sees the whole build.""", """
+            {"type": "object", "properties": {
+              "name": {"type": "string", "description": "A short name such as wheat_farm"},
+              "about": {"type": "string", "description": "What it is and how it works, for whoever builds it later"},
+              "from": {"type": "array", "items": {"type": "integer"}, "minItems": 3, "maxItems": 3,
+                       "description": "One corner's x, y and z"},
+              "to": {"type": "array", "items": {"type": "integer"}, "minItems": 3, "maxItems": 3,
+                     "description": "The opposite corner's x, y and z"}
+            }, "required": ["name", "about", "from", "to"]}""", (args, speaker) -> {
+                Pos from = args.pos("from");
+                Pos to = args.pos("to");
+                Layout.problem(from, to).ifPresent(problem -> {
+                    throw new Args.Refused(problem);
+                });
+                String name = args.text("name");
+                String layout = surveyor.scan(from, to);
+                Blueprint blueprint = read(layout);
+                try {
+                    blueprints.save(new Blueprints.Entry(name, args.text("about"), layout));
+                } catch (IllegalArgumentException e) {
+                    throw new Args.Refused(e.getMessage());
+                }
+                long hidden = layout.lines().filter(line -> !line.startsWith("Key:"))
+                    .flatMap(line -> Arrays.stream(line.split(" "))).filter(Layout.HIDDEN::equals).count();
+                return Receipt.confirmed("save_blueprint", "Saved " + blueprint.cells().size() + " blocks as "
+                    + name + (hidden > 0 ? "; " + hidden + " cells were hidden and are left out" : "") + ".");
+            });
+    }
+
+    private static Blueprint read(String layout) {
+        try {
+            return Blueprint.parse(layout);
+        } catch (IllegalArgumentException e) {
+            throw new Args.Refused("the layout does not read: " + e.getMessage());
+        }
+    }
+
+    private static String describe(Blueprints.Entry entry) {
+        Pos size = Blueprint.parse(entry.layout()).size();
+        return entry.name() + " (" + size.x() + " east, " + size.y() + " up, " + size.z() + " south): " + entry.about();
     }
 
     private Tool<Speaker> guide() {

@@ -177,6 +177,65 @@ def watch_catches_every_pulse_of_an_observer_clock(bench: Bench) -> None:
     expect(re.search(r"Repeating: observer at 0 -60 8 every \d+ ticks", seen) is not None, seen)
 
 
+def give(bench: Bench, items: dict[str, int]) -> None:
+    for item, count in items.items():
+        bench.cmd(f"give {HELPER} {item} {count}")
+
+
+@check
+def build_lever_lamp_and_it_works(bench: Bench) -> None:
+    missing = bench.tool("build", {"blueprint": "lever_lamp", "at": [0, -60, 6]})
+    expect(not missing["ok"] and "needs" in missing["observed"] and "nothing was built" in missing["observed"],
+           say(missing))
+    give(bench, {"lever": 1, "repeater": 1, "redstone_lamp": 1})
+    bench.cmd("setblock 1 -60 6 stone")
+    built = bench.tool("build", {"blueprint": "lever_lamp", "at": [0, -60, 6]})
+    expect(built["ok"] and "Built 3 of 3" in built["observed"], say(built))
+    expect(bench.is_block(0, -60, 6, "lever[face=floor]"), "the lever is not on the floor")
+    expect(bench.is_block(1, -60, 6, "repeater[facing=west,delay=3]"), "the repeater is not set to 3 facing west")
+    watched = bench.tool("watch", {"from": [0, -60, 6], "to": [2, -60, 6], "ticks": 20, "use": [0, -60, 6]})
+    expect("tick 6: repeater at 1 -60 6 powered=true; redstone_lamp at 2 -60 6 lit=true" in watched["observed"],
+           say(watched))
+    again = bench.tool("build", {"blueprint": "lever_lamp", "at": [0, -60, 6]})
+    expect(again["ok"] and "already built" in again["observed"], say(again))
+
+
+@check
+def build_observer_clock_and_it_blinks(bench: Bench) -> None:
+    give(bench, {"observer": 2, "redstone_lamp": 1})
+    built = bench.tool("build", {"blueprint": "observer_clock", "at": [0, -60, 6]})
+    expect(built["ok"], say(built))
+    watched = bench.tool("watch", {"from": [0, -60, 6], "to": [2, -60, 6], "ticks": 40})
+    expect("Repeating: observer at 1 -60 6 every 6 ticks" in watched["observed"], say(watched))
+    expect(bench.is_block(0, -60, 6, "redstone_lamp[lit=true]"), "the lamp is not lit")
+
+
+@check
+def build_hopper_chest(bench: Bench) -> None:
+    give(bench, {"chest": 1, "hopper": 1})
+    built = bench.tool("build", {"blueprint": "hopper_chest", "at": [3, -60, 6]})
+    expect(built["ok"], say(built))
+    expect(bench.is_block(3, -60, 6, "chest") and bench.is_block(3, -59, 6, "hopper[facing=down]"), say(built))
+
+
+@check
+def save_a_build_and_make_it_again_elsewhere(bench: Bench) -> None:
+    for command in ["setblock 0 -60 6 lever[face=floor,facing=east]", "setblock 1 -60 6 redstone_wire",
+                    "setblock 2 -60 6 repeater[facing=west,delay=2]", "setblock 3 -60 6 redstone_lamp"]:
+        bench.cmd(command)
+    saved = bench.tool("save_blueprint", {"name": "bench_line", "about": "a lever, wire, repeater and lamp",
+                                          "from": [0, -60, 6], "to": [3, -60, 6]})
+    expect(saved["ok"] and "Saved 4 blocks" in saved["observed"], say(saved))
+    listed = bench.tool("blueprints")
+    expect("bench_line (4 east, 1 up, 1 south)" in listed["observed"], say(listed))
+    give(bench, {"lever": 1, "redstone": 1, "repeater": 1, "redstone_lamp": 1})
+    built = bench.tool("build", {"blueprint": "bench_line", "at": [0, -60, -6]})
+    expect(built["ok"] and "Built 4 of 4" in built["observed"], say(built))
+    for x, block in [(0, "lever[face=floor,facing=east]"), (1, "redstone_wire"),
+                     (2, "repeater[facing=west,delay=2]"), (3, "redstone_lamp")]:
+        expect(bench.is_block(x, -60, -6, block), f"{block} is missing at {x} -60 -6: {say(built)}")
+
+
 PLACEMENTS = [
     ("repeater", [-4, -60, -3], "west", "repeater[facing=west]"),
     ("piston", [-2, -60, -3], "up", "piston[facing=up]"),
