@@ -14,18 +14,26 @@ import java.util.stream.Stream;
  * just the command, so the rest of chat is left alone.
  *
  * <p>Counts match the ones the model is told, so a sentence means the same thing
- * either way: "a few" is 3, "some" is 8, "a stack" is 64.
+ * either way: "a few" is 3, "some" is 8, "a stack" is 64. A give with no count,
+ * such as "give me your carrots", is for all the helper holds of it.
  */
 final class Plain {
 
     record Order(String verb, int number, String item) {
     }
 
+    static final int ALL = 0;
+
     private static final Set<String> LEADING = Set.of(
         "please", "hey", "hi", "hello", "ok", "okay", "um", "can", "could", "would", "will", "you", "just", "now");
 
     private static final Set<String> GET_SKIP = Set.of(
         "me", "us", "please", "the", "of", "my", "your", "to", "for", "just", "now");
+
+    /** "give it back", "give me all your carrots": with no item left, it is what the last task got. */
+    private static final Set<String> GIVE_SKIP = Set.of(
+        "me", "us", "please", "the", "of", "my", "your", "to", "for", "just", "now",
+        "all", "it", "them", "that", "those", "back", "over", "here");
 
     private static final Set<String> TAIL = Set.of(
         "here", "over", "now", "please", "me", "it", "that", "to", "the", "up", "back", "around", "nearby", "again");
@@ -67,7 +75,8 @@ final class Plain {
             return Optional.of(new Order("chase", 0, ""));
         }
         return switch (verb) {
-            case "get" -> readGet(rest, strict);
+            case "get" -> readItem(verb, rest, GET_SKIP, 1, strict);
+            case "give" -> readItem(verb, rest, GIVE_SKIP, ALL, strict);
             case "protect", "allow" -> readArea(verb, rest, strict, ZONE_SKIP);
             case "farm", "feed" -> readArea(verb, rest, strict, CHORE_SKIP);
             default -> readSimple(verb, rest, strict);
@@ -78,17 +87,17 @@ final class Plain {
         return read(line, helperName, false).map(order -> CONTROLS.contains(order.verb())).orElse(false);
     }
 
-    private static Optional<Order> readGet(List<String> rest, boolean strict) {
+    private static Optional<Order> readItem(String verb, List<String> rest, Set<String> skip, int count,
+                                            boolean strict) {
         List<String> words = new ArrayList<>();
         for (String word : rest) {
-            if (!GET_SKIP.contains(word)) {
+            if (!skip.contains(word)) {
                 words.add(word);
             }
         }
         if (words.isEmpty()) {
-            return Optional.of(new Order("get", 1, ""));
+            return Optional.of(new Order(verb, count, ""));
         }
-        int count = 1;
         int start = 0;
         int end = words.size();
         int taken = quantityLength(words, 0);
@@ -103,7 +112,7 @@ final class Plain {
         if (!strict && item.stream().anyMatch(NOT_ITEM::contains)) {
             return Optional.empty();
         }
-        return Optional.of(new Order("get", count, String.join(" ", item)));
+        return Optional.of(new Order(verb, count, String.join(" ", item)));
     }
 
     /** An order for a circle around the speaker, with an optional radius. */
@@ -126,13 +135,14 @@ final class Plain {
         return Optional.of(new Order(verb, 0, ""));
     }
 
-    /** grab, fetch, and bring are get; harvest, replant, and tend are farm; breed is feed. Everything else keeps its own word. */
+    /** grab, fetch, and bring are get; hand is give; harvest, replant, and tend are farm; breed is feed. Everything else keeps its own word. */
     private static String canonical(String word) {
         return switch (word) {
             case "get", "grab", "fetch", "bring" -> "get";
+            case "give", "hand" -> "give";
             case "farm", "harvest", "replant", "tend" -> "farm";
             case "feed", "breed" -> "feed";
-            case "come", "give", "status", "inventory", "stop", "pause", "resume", "protect", "allow", "watch",
+            case "come", "status", "inventory", "stop", "pause", "resume", "protect", "allow", "watch",
                 "chase", "free", "back", "help", "plan" -> word;
             case "inv" -> "inventory";
             default -> null;

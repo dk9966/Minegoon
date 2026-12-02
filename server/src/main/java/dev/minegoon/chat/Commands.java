@@ -21,8 +21,8 @@ public final class Commands {
     /** Chores look at every block of their circle, so it stays the size of a farm. */
     private static final int MAX_CHORE_RADIUS = 32;
     public static final int MAX_COUNT = 64 * 9;
-    private static final String HELP = "Say get 5 diamond, come, give, farm, feed, status, plan, inventory, stop, "
-        + "pause, resume, protect 20, allow 10, watch, chase, free, or back.";
+    private static final String HELP = "Say get 5 diamond, come, give 5 carrot, farm, feed, status, plan, inventory, "
+        + "stop, pause, resume, protect 20, allow 10, watch, chase, free, or back.";
 
     /** Who asked, and where they were standing. Console requests have no id. */
     public record Speaker(UUID id, String name, Location location) {
@@ -67,7 +67,7 @@ public final class Commands {
         switch (order.verb()) {
             case "get" -> get(speaker, order.number(), order.item());
             case "come" -> foreman.come(speaker.id());
-            case "give" -> foreman.give(speaker.id());
+            case "give" -> give(speaker, order.number(), order.item());
             case "farm" -> chore(speaker, order.number(), foreman::harvest);
             case "feed" -> chore(speaker, order.number(), foreman::feed);
             case "status" -> foreman.status().forEach(helper::say);
@@ -108,6 +108,20 @@ public final class Commands {
             return;
         }
         work.accept(at, Math.min(radius(given), MAX_CHORE_RADIUS));
+    }
+
+    private void give(Speaker speaker, int count, String item) {
+        int most = count == Plain.ALL ? Integer.MAX_VALUE : count;
+        if (item.isBlank()) {
+            foreman.give(speaker.id(), most);
+            return;
+        }
+        Material goal = ItemSet.parse(item);
+        if (goal == null) {
+            helper.say("I don't know an item called " + item + ".");
+            return;
+        }
+        foreman.give(speaker.id(), ItemSet.of(goal), most);
     }
 
     private void protect(Speaker speaker, int given) {
