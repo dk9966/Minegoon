@@ -1,6 +1,7 @@
 package dev.minegoon.chat;
 
 import dev.minegoon.ItemSet;
+import dev.minegoon.Session;
 import dev.minegoon.agent.FrontDesk;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Mission;
@@ -11,6 +12,7 @@ import dev.minegoon.planner.Planner;
 import dev.minegoon.spawn.Helper;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -20,14 +22,18 @@ import org.bukkit.entity.Player;
 /**
  * /minegoon, for the console and operators: the same commands as chat, a
  * sentence for the front desk as if said in chat, a dry-run planner, recent
- * results, and a reset for practice runs.
+ * results, a reset for practice runs, and taking the helper out of the world
+ * and back.
  */
 public final class AdminCommand implements TabExecutor {
 
     private static final List<String> SUBCOMMANDS = List.of(
         "get", "status", "inventory", "stop", "pause", "resume", "come", "give", "protect", "allow", "watch", "chase", "free", "back",
-        "ask", "plan", "results", "reset");
+        "ask", "plan", "results", "reset", "spawn", "despawn");
+    /** Everything else needs the helper's body in the world. */
+    private static final Set<String> WITHOUT_BODY = Set.of("spawn", "despawn", "remove", "results");
 
+    private final Session session;
     private final Helper helper;
     private final Commands commands;
     private final FrontDesk desk;
@@ -36,8 +42,9 @@ public final class AdminCommand implements TabExecutor {
     private final Peek peek;
     private final boolean lab;
 
-    public AdminCommand(Helper helper, Commands commands, FrontDesk desk, Foreman foreman, MissionBoard missions,
-                        Peek peek, boolean lab) {
+    public AdminCommand(Session session, Helper helper, Commands commands, FrontDesk desk, Foreman foreman,
+                        MissionBoard missions, Peek peek, boolean lab) {
+        this.session = session;
         this.helper = helper;
         this.commands = commands;
         this.desk = desk;
@@ -52,7 +59,13 @@ public final class AdminCommand implements TabExecutor {
         if (args.length == 0) {
             return false;
         }
+        if (!helper.online() && !WITHOUT_BODY.contains(args[0])) {
+            sender.sendMessage(helper.name() + " is not in the world. /minegoon spawn brings it back.");
+            return true;
+        }
         switch (args[0]) {
+            case "spawn" -> session.spawn(sender);
+            case "despawn", "remove" -> session.despawn(sender);
             case "ask" -> ask(sender, Arrays.copyOfRange(args, 1, args.length));
             case "inventory", "inv" -> inventory(sender);
             case "plan" -> plan(sender, Arrays.copyOfRange(args, 1, args.length));

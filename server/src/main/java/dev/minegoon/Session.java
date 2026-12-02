@@ -85,6 +85,8 @@ public final class Session {
     private static final double SPAR_DISTANCE = 8;
     /** How often a running task is checked for progress. */
     private static final int WATCH_TICKS = 20 * 20;
+    /** A file whose presence keeps the helper out of the world across restarts. */
+    private static final String AWAY = "despawned";
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
@@ -214,6 +216,36 @@ public final class Session {
         admin = null;
     }
 
+    /** Brings the helper back where it left, holding what it held, and it picks up work it was in the middle of. */
+    public void spawn(CommandSender sender) {
+        if (online()) {
+            sender.sendMessage(helperName + " is already in the world.");
+            return;
+        }
+        stayAway(false);
+        arrive();
+        sender.sendMessage(helperName + " is back in the world.");
+    }
+
+    /**
+     * Takes the helper out of the world, so the server no longer counts it as a
+     * player, and keeps it out across restarts until it is spawned again. Its
+     * work waits, the way it does over a restart.
+     */
+    public void despawn(CommandSender sender) {
+        if (!online()) {
+            sender.sendMessage(helperName + " is not in the world.");
+            return;
+        }
+        foreman.shutdown();
+        peek.closeAll();
+        watch.releaseAll();
+        helper.say("Bye for now.");
+        helper.despawn();
+        stayAway(true);
+        sender.sendMessage(helperName + " left the world. /minegoon spawn brings it back.");
+    }
+
     /**
      * Practice reset for one lane: empty hands, spawn, morning, and optionally
      * no mobs already standing around. The world itself is replaced separately.
@@ -336,7 +368,7 @@ public final class Session {
                 return;
             }
         }
-        if (online()) {
+        if (helper != null) {
             sender.sendMessage("Loaded " + worldName + ".");
             return;
         }
@@ -423,12 +455,33 @@ public final class Session {
         listen(watch);
         listen(peek);
         listen(new BreakGuard(helper, policy, results::guardCaught, plugin.getLogger()));
-        admin = new AdminCommand(helper, commands, desk, foreman, missions, peek, settings.lab());
+        admin = new AdminCommand(this, helper, commands, desk, foreman, missions, peek, settings.lab());
 
         reflexes = new Reflexes(helper, fighter::engaged, fighter::running);
+        if (Files.exists(folder.resolve(AWAY))) {
+            plugin.getLogger().info(helperName + " stays out of " + worldName + " until /minegoon spawn.");
+            return;
+        }
+        arrive();
+    }
+
+    private void arrive() {
         helper.spawn();
         foreman.resumeAfterRestart();
         plugin.getLogger().info(helperName + " is in " + worldName + ".");
+    }
+
+    private void stayAway(boolean away) {
+        Path marker = folder.resolve(AWAY);
+        try {
+            if (away) {
+                Files.writeString(marker, "");
+            } else {
+                Files.deleteIfExists(marker);
+            }
+        } catch (IOException e) {
+            plugin.getLogger().warning("Could not " + (away ? "write " : "delete ") + marker + ": " + e.getMessage());
+        }
     }
 
     /**
@@ -460,7 +513,7 @@ public final class Session {
     }
 
     private void deleteState() {
-        for (String name : List.of("minegoon.db", "minegoon.db-wal", "minegoon.db-shm", "results.jsonl")) {
+        for (String name : List.of("minegoon.db", "minegoon.db-wal", "minegoon.db-shm", "results.jsonl", AWAY)) {
             try {
                 Files.deleteIfExists(folder.resolve(name));
             } catch (IOException e) {
