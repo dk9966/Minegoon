@@ -2,6 +2,7 @@ package dev.minegoon;
 
 import dev.minegoon.chat.ChatListener;
 import dev.minegoon.chat.LaneCommand;
+import dev.minegoon.knowledge.Guides;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.models.OpenRouter;
@@ -43,7 +44,7 @@ public final class MinegoonPlugin extends JavaPlugin {
         Knowledge knowledge = readKnowledge();
         Lessons lessons = new Lessons(getDataFolder().toPath().resolve("lessons.json"));
         getLogger().info("Knowledge loaded; " + lessons.size() + " lessons learned so far.");
-        Session.Shared shared = new Session.Shared(settings, main, router, cookbook, knowledge, lessons);
+        Session.Shared shared = new Session.Shared(settings, main, router, cookbook, knowledge, readGuides(), lessons);
 
         try {
             if (settings.lanes().isEmpty()) {
@@ -91,6 +92,15 @@ public final class MinegoonPlugin extends JavaPlugin {
             return knowledge;
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read knowledge.yml", e);
+        }
+    }
+
+    private Guides readGuides() {
+        try (Reader yaml = new InputStreamReader(Objects.requireNonNull(getResource("guides.yml")),
+                StandardCharsets.UTF_8)) {
+            return Guides.read(yaml);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read guides.yml", e);
         }
     }
 

@@ -9,6 +9,7 @@ import dev.minegoon.agent.MissionRunner;
 import dev.minegoon.agent.Senses;
 import dev.minegoon.agent.Tool;
 import dev.minegoon.agent.Toolbox;
+import dev.minegoon.agent.WorldTools;
 import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
@@ -22,6 +23,7 @@ import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
 import dev.minegoon.jobs.Worker;
+import dev.minegoon.knowledge.Guides;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.models.ModelClient;
@@ -38,16 +40,19 @@ import dev.minegoon.trips.Farmer;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
 import dev.minegoon.trips.Gatherer;
+import dev.minegoon.trips.Handiwork;
 import dev.minegoon.trips.Homecoming;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Reflexes;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
 import dev.minegoon.trips.Tunneler;
+import dev.minegoon.world.ContainerMemory;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Names;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Structures;
+import dev.minegoon.world.Surveyor;
 import dev.minegoon.world.Vision;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
@@ -59,6 +64,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
@@ -86,7 +92,7 @@ public final class Session {
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
-                         Knowledge knowledge, Lessons lessons) {
+                         Knowledge knowledge, Guides guides, Lessons lessons) {
     }
 
     private final Plugin plugin;
@@ -389,8 +395,13 @@ public final class Session {
         });
         worker = new Worker(body, missions, crew, log);
         Senses senses = new Senses(main, helper, vision, structures, crew.sleeper());
-        List<Tool<Commands.Speaker>> tools = new HelperTools(crew, new Planner(shared.cookbook()), shared.cookbook(),
-            knowledge, shared.lessons(), vision, senses, body, Names::biome).all();
+        ContainerMemory containers = new ContainerMemory();
+        List<Tool<Commands.Speaker>> tools = Stream.concat(
+            new HelperTools(crew, new Planner(shared.cookbook()), shared.cookbook(), knowledge, shared.lessons(), vision,
+                senses, body, Names::biome).all().stream(),
+            new WorldTools(new Surveyor(main, helper::player, vision, containers),
+                new Handiwork(body, mover, miner, pickup, vision, containers, retreat), shared.guides()).all().stream())
+            .toList();
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             tools.stream().map(tool -> tool.on(Mission::asker)).toList(), senses::state,
             new DoneWhen(main, helper, senses)::met, helper::say, System::currentTimeMillis, retreat::standGuard,
