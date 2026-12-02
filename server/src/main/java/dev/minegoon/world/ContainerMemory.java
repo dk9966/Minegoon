@@ -43,9 +43,11 @@ public final class ContainerMemory {
 
     /** Items most first, such as "holds 23 diamond, 4 emerald", or "empty". */
     public static String contents(Map<Material, Integer> items) {
-        if (items.isEmpty()) {
-            return "empty";
-        }
+        return items.isEmpty() ? "empty" : "holds " + list(items);
+    }
+
+    /** Items most first, such as "23 diamond, 4 emerald". */
+    public static String list(Map<Material, Integer> items) {
         String shown = items.entrySet().stream()
             .sorted(Comparator.comparingInt((Map.Entry<Material, Integer> entry) -> entry.getValue()).reversed()
                 .thenComparing(entry -> entry.getKey().name()))
@@ -53,6 +55,6 @@ public final class ContainerMemory {
             .map(entry -> entry.getValue() + " " + Scene.name(entry.getKey()))
             .collect(Collectors.joining(", "));
         int more = items.size() - KINDS_SHOWN;
-        return "holds " + shown + (more > 0 ? ", and " + more + " more kinds" : "");
+        return shown + (more > 0 ? ", and " + more + " more kinds" : "");
     }
 }
