@@ -1,5 +1,6 @@
 package dev.minegoon.spawn;
 
+import java.util.UUID;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -147,6 +148,14 @@ public final class Helper implements Listener {
 
     public void say(String text) {
         Bukkit.broadcast(Component.text("<" + name + "> " + text));
+    }
+
+    /** Says a line to one player only, if they are online. */
+    public void tell(UUID listener, Component line) {
+        Player player = Bukkit.getPlayer(listener);
+        if (player != null) {
+            player.sendMessage(Component.text("<" + name + "> ").append(line));
+        }
     }
 
     /** Called the moment the helper dies, with where it died. It respawns on the next tick. */
