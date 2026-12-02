@@ -48,6 +48,17 @@ class TimelineTest {
     }
 
     @Test
+    void beatsAreListedWestToEastWhicheverStartedFirst() {
+        List<Frame> frames = new ArrayList<>();
+        for (int tick = 0; tick <= 30; tick++) {
+            boolean on = tick / 2 % 2 == 1;
+            frames.add(frame(tick, "observer[facing=east,powered=" + (on && tick >= 8) + "]", "redstone_lamp[lit=" + on + "]"));
+        }
+        assertEquals("Repeating: observer at 0 64 0 every 4 ticks; redstone_lamp at 1 64 0 every 4 ticks.",
+            Timeline.describe(frames).lines().toList().getLast());
+    }
+
+    @Test
     void aBeatIsReadFromTheEndSoAnUnevenStartDoesNotHideIt() {
         assertEquals(Optional.of(6), Timeline.rhythm(List.of(2, 6, 12, 18)));
         assertEquals(Optional.empty(), Timeline.rhythm(List.of(6, 12, 16)));

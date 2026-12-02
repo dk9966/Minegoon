@@ -1,11 +1,12 @@
 package dev.minegoon.world;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 /**
  * How the blocks in a box changed tick by tick, as text: the way to see a
@@ -15,6 +16,9 @@ public final class Timeline {
 
     /** Ticks with changes listed one by one; a clock's later ticks are told by its rhythm instead. */
     static final int MAX_LINES = 40;
+    /** Layer by layer, rows north to south, cells west to east, as scans and blueprints read. */
+    private static final Comparator<Pos> READING_ORDER =
+        Comparator.comparingInt(Pos::y).thenComparingInt(Pos::z).thenComparingInt(Pos::x);
 
     /** The blocks of the box at one tick, as data such as "repeater[delay=2,facing=north]". */
     public record Frame(int tick, Map<Pos, String> blocks) {
@@ -27,21 +31,23 @@ public final class Timeline {
     public static String describe(List<Frame> frames) {
         int start = frames.getFirst().tick();
         Map<Pos, String> last = new HashMap<>(frames.getFirst().blocks());
-        Map<Pos, List<Integer>> reachedLast = new LinkedHashMap<>();
+        Map<Pos, List<Integer>> reachedLast = new TreeMap<>(READING_ORDER);
         Map<Pos, String> end = frames.getLast().blocks();
+        List<Pos> cells = last.keySet().stream().sorted(READING_ORDER).toList();
         List<String> lines = new ArrayList<>();
         int ticksWithChanges = 0;
         for (Frame frame : frames.subList(1, frames.size())) {
             List<String> changes = new ArrayList<>();
-            frame.blocks().forEach((pos, now) -> {
+            for (Pos pos : cells) {
+                String now = frame.blocks().get(pos);
                 String was = last.put(pos, now);
-                if (was != null && !was.equals(now)) {
+                if (!was.equals(now)) {
                     changes.add(change(pos, was, now));
                     if (now.equals(end.get(pos))) {
                         reachedLast.computeIfAbsent(pos, key -> new ArrayList<>()).add(frame.tick() - start);
                     }
                 }
-            });
+            }
             if (!changes.isEmpty()) {
                 ticksWithChanges++;
                 if (lines.size() < MAX_LINES) {
