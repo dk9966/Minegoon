@@ -16,6 +16,8 @@ agent:
   max-turns: 300
   max-strong-calls: 60
   max-minutes: 120
+  # One tool call stops after this long, so the model can look before the work goes on.
+  max-tool-minutes: 10
 
 trips:
   scan-radius: 48

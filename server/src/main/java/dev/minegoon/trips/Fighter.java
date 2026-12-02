@@ -107,15 +107,17 @@ public final class Fighter {
 
     private final Body body;
     private final Mover mover;
+    private final Diary diary;
     private volatile boolean engaged;
     private volatile boolean running;
     private volatile int escapes;
     /** How many getaways each mob still in the world has been run from. */
     private final Map<UUID, Integer> shaken = new ConcurrentHashMap<>();
 
-    public Fighter(Body body, Mover mover) {
+    public Fighter(Body body, Mover mover, Diary diary) {
         this.body = body;
         this.mover = mover;
+        this.diary = diary;
     }
 
     /** True while a fight has the helper's body. Reflexes stay out of the way. */
@@ -158,10 +160,12 @@ public final class Fighter {
                 continue;
             }
             if (!odds.wins() && odds.pillar() && pillarUp()) {
+                diary.write("pillared up away from " + odds.names());
                 holdHigh();
                 return;
             }
             Tally tally = fight(foe);
+            diary.write((tally.won() ? "fought off " : tally.died() ? "died fighting " : "fought ") + tally.target());
             if (tally.died() || tally.fled() || !tally.won() && tally.hits() == 0) {
                 return;
             }
@@ -235,6 +239,7 @@ public final class Fighter {
         }
         odds.foes().forEach(foe -> shaken.merge(foe, 1, Integer::sum));
         body.helper().say("Getting away from " + odds.names() + ".");
+        diary.write("ran from " + odds.names());
         Pos feet = mover.feet();
         Vector away = odds.away().lengthSquared() < 1e-6 ? new Vector(1, 0, 0) : odds.away().normalize();
         int dirX = (int) Math.round(away.getX());

@@ -12,6 +12,7 @@ import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.models.ModelClient;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelFires;
+import dev.minegoon.trips.Guard;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -127,18 +128,19 @@ public final class MissionRunner {
     private final BiPredicate<Check, Mission> met;
     private final Consumer<String> say;
     private final LongSupplier clock;
-    private final Runnable guard;
+    private final Guard guard;
     private final String helperName;
     private final ModelFires fires;
 
     /**
      * {@code tools} are what the helper can do; the runner adds write_plan,
      * finish, and give_up. {@code met} tells whether a check holds in the game.
-     * {@code guard} runs over and over while the model thinks, about a tick each.
+     * {@code guard} stands guard while the model thinks, and keeps each tool
+     * call to {@link Settings.Agent#maxToolMinutes()}.
      */
     public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
-                         LongSupplier clock, Runnable guard, String helperName, ModelFires fires) {
+                         LongSupplier clock, Guard guard, String helperName, ModelFires fires) {
         this.model = model;
         this.agent = agent;
         this.missions = missions;
@@ -210,7 +212,8 @@ public final class MissionRunner {
 
     /** Runs a call and saves its receipt. A finish or give_up that went through then ends the mission. */
     private void act(long id, ToolCall call, String by) {
-        Receipt receipt = toolbox.run(call, mission(id));
+        guard.startCall(agent.maxToolMinutes() * 60_000L);
+        Receipt receipt = meanwhile(toolbox.run(call, mission(id)), guard.endCall());
         close(id, call, receipt, by);
         if (!receipt.confirmed()) {
             return;
@@ -259,13 +262,18 @@ public final class MissionRunner {
         }
     }
 
+    private static Receipt meanwhile(Receipt receipt, String diary) {
+        return diary.isEmpty() ? receipt
+            : new Receipt(receipt.action(), receipt.confirmed(), receipt.observed() + " Meanwhile, on its own: " + diary + ".");
+    }
+
     /** Waits for the model on its own thread, standing guard on this one until it answers. */
     private ToolCall guarded(Callable<ToolCall> ask) throws IOException {
         FutureTask<ToolCall> answer = new FutureTask<>(ask);
         Thread.ofVirtual().name("minegoon-model").start(answer);
         try {
             while (!answer.isDone()) {
-                guard.run();
+                guard.standGuard();
             }
             return answer.get();
         } catch (InterruptedException stopped) {

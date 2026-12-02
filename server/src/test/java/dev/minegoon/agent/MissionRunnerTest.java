@@ -13,6 +13,7 @@ import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.jobs.Mission.Line;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.models.ModelFires;
+import dev.minegoon.trips.Guard;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -32,7 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 class MissionRunnerTest {
 
     private static final String PLAN = "{\"steps\": [\"do the work\"], \"done_when\": []}";
-    private static final Settings.Agent AGENT = new Settings.Agent("planner", "cheap", 40, 12, 90);
+    private static final Settings.Agent AGENT = new Settings.Agent("planner", "cheap", 40, 12, 90, 5);
 
     @TempDir
     Path folder;
@@ -44,7 +45,29 @@ class MissionRunnerTest {
     private final AtomicLong clock = new AtomicLong(System.currentTimeMillis());
     private final List<String> fires = new ArrayList<>();
     private BiPredicate<Check, Mission> met = (check, mission) -> true;
-    private Runnable guard = Thread::onSpinWait;
+    private Runnable standing = Thread::onSpinWait;
+    private final List<Long> callLimits = new ArrayList<>();
+    private final List<String> diary = new ArrayList<>();
+    private final Guard guard = new Guard() {
+        @Override
+        public void standGuard() {
+            standing.run();
+        }
+
+        @Override
+        public void startCall(long limitMillis) {
+            callLimits.add(limitMillis);
+        }
+
+        @Override
+        public String endCall() {
+            return diary.isEmpty() ? "" : diary.removeFirst();
+        }
+
+        @Override
+        public void recall(String reason) {
+        }
+    };
 
     @BeforeEach
     void open() throws SQLException {
@@ -145,7 +168,7 @@ class MissionRunnerTest {
     @Test
     void runningOutOfTurnsBlocksIt() {
         ScriptedModel model = new ScriptedModel().then("write_plan", PLAN).then("work", "{}").then("work", "{}");
-        long id = run(model, new Settings.Agent("planner", "cheap", 3, 12, 90));
+        long id = run(model, new Settings.Agent("planner", "cheap", 3, 12, 90, 5));
         assertBlocked(id, "I used all 3 turns");
     }
 
@@ -155,7 +178,7 @@ class MissionRunnerTest {
             .then("write_plan", PLAN)
             .then("break", "{\"try\": 1}")
             .then("break", "{\"try\": 2}");
-        long id = run(model, new Settings.Agent("planner", "cheap", 40, 2, 90));
+        long id = run(model, new Settings.Agent("planner", "cheap", 40, 2, 90, 5));
         assertBlocked(id, "I needed to rethink more than 2 times");
     }
 
@@ -177,11 +200,25 @@ class MissionRunnerTest {
     @Test
     void theHelperStandsGuardWhileTheModelThinks() {
         CountDownLatch guarded = new CountDownLatch(3);
-        guard = guarded::countDown;
+        standing = guarded::countDown;
         ScriptedModel model = new ScriptedModel().slowUntil(guarded).then("give_up", "{\"reason\": \"Bedrock can't be mined.\"}");
         long id = run(model, AGENT);
         assertEquals(Mission.Status.BLOCKED, missions.mission(id).orElseThrow().status());
         assertEquals("Bedrock can't be mined.", missions.mission(id).orElseThrow().reason());
+    }
+
+    @Test
+    void eachCallIsTimedAndWhatTheHelperDidOnItsOwnRidesOnItsReceipt() {
+        diary.addAll(List.of("", "fought off Zombie; stopped to heal"));
+        ScriptedModel model = new ScriptedModel()
+            .then("write_plan", PLAN)
+            .then("work", "{}")
+            .then("finish", "{\"summary\": \"Done.\"}");
+        long id = run(model, AGENT);
+
+        assertEquals(List.of(5 * 60_000L, 5 * 60_000L, 5 * 60_000L), callLimits);
+        Receipt work = missions.mission(id).orElseThrow().log().get(1).receipt();
+        assertEquals("Worked. Now at 0 64 0. Meanwhile, on its own: fought off Zombie; stopped to heal.", work.observed());
     }
 
     @Test

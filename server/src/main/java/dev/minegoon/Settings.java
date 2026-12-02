@@ -14,7 +14,8 @@ public record Settings(String helperName, String apiKey, URI apiUrl, Duration re
      * The planner writes plans and handles surprises; the desk model reads chat
      * and takes the mission turns that go to plan.
      */
-    public record Agent(String plannerModel, String deskModel, int maxTurns, int maxStrongCalls, int maxMinutes) {
+    public record Agent(String plannerModel, String deskModel, int maxTurns, int maxStrongCalls, int maxMinutes,
+                        int maxToolMinutes) {
     }
 
     public static Settings from(FileConfiguration config) {
@@ -28,7 +29,8 @@ public record Settings(String helperName, String apiKey, URI apiUrl, Duration re
                 config.getString("openrouter.desk-model"),
                 config.getInt("agent.max-turns"),
                 config.getInt("agent.max-strong-calls"),
-                config.getInt("agent.max-minutes")),
+                config.getInt("agent.max-minutes"),
+                config.getInt("agent.max-tool-minutes", 10)),
             config.getString("openrouter.fallback-model"),
             config.getBoolean("lab", false),
             List.copyOf(config.getStringList("lanes")));

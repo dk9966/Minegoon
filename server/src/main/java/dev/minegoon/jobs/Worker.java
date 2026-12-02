@@ -238,6 +238,11 @@ public final class Worker {
         });
     }
 
+    /** Ends the mission's running tool call at its next check, so the model hears why first. */
+    public void recall(String reason) {
+        crew.retreat().recall(reason);
+    }
+
     private synchronized void halt() {
         if (worker != null) {
             worker.interrupt();

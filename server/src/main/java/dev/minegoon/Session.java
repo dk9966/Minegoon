@@ -36,6 +36,7 @@ import dev.minegoon.safety.Zones;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
 import dev.minegoon.trips.Crew;
+import dev.minegoon.trips.Diary;
 import dev.minegoon.trips.Farmer;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
@@ -374,8 +375,9 @@ public final class Session {
         Structures structures = new Structures(vision, knowledge.structures(), folder.resolve("structures.json"), log);
         Tunneler tunneler = new Tunneler(body, mover, vision);
         prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helperName, log);
-        fighter = new Fighter(body, mover);
-        retreat = new Retreat(main, helper, fighter);
+        Diary diary = new Diary();
+        fighter = new Fighter(body, mover, diary);
+        retreat = new Retreat(main, helper, fighter, diary, System::currentTimeMillis);
         Crew crew = new Crew(
             new Gatherer(body, mover, miner, pickup, retreat, vision),
             new Crafter(body, miner, placer, pickup),
@@ -404,7 +406,7 @@ public final class Session {
             .toList();
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             tools.stream().map(tool -> tool.on(Mission::asker)).toList(), senses::state,
-            new DoneWhen(main, helper, senses)::met, helper::say, System::currentTimeMillis, retreat::standGuard,
+            new DoneWhen(main, helper, senses)::met, helper::say, System::currentTimeMillis, retreat,
             helperName, fires);
         worker.runMissionsWith(runner::run);
         helper.onDeath(spot -> {
