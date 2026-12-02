@@ -24,17 +24,16 @@ class VitalsTest {
 
     @Test
     void lowHealthComesFirst() {
-        List<String> needs = new Vitals(9, 20, 12, 6).needs();
+        List<String> needs = new Vitals(9, 20, 20, 0).needs();
         assertEquals(2, needs.size());
         assertTrue(needs.getFirst().startsWith("health is low"));
-        assertTrue(needs.get(1).startsWith("food is running low"));
+        assertTrue(needs.get(1).startsWith("no food carried"));
     }
 
     @Test
-    void foodIsToppedUpBeforeItIsGone() {
-        assertTrue(new Vitals(20, 20, 20, 9).runningLow());
-        assertFalse(new Vitals(20, 20, 20, 10).runningLow());
-        assertFalse(new Vitals(20, 20, 20, 10).starving());
+    void anyFoodCarriedIsEnoughToNeedNothing() {
+        assertEquals(List.of(), new Vitals(20, 20, 12, 3).needs());
+        assertFalse(new Vitals(20, 20, 12, 3).starving());
     }
 
     @Test
@@ -45,10 +44,10 @@ class VitalsTest {
     }
 
     @Test
-    void aHuntEndsOnceHealthCanComeBackWithHalfAStock() {
-        assertFalse(new Vitals(20, 20, 20, 9).fed());
+    void fedIsHealthComingBackWithSomethingLeftToEat() {
+        assertFalse(new Vitals(20, 20, 20, 0).fed());
         assertFalse(new Vitals(20, 20, 17, 20).fed());
-        assertTrue(new Vitals(20, 20, 18, 10).fed());
+        assertTrue(new Vitals(20, 20, 18, 2).fed());
         assertFalse(new Vitals(20, 20, 18, 10).stocked());
         assertTrue(new Vitals(20, 20, 18, 20).stocked());
     }

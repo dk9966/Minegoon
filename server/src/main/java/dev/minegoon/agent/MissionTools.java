@@ -172,11 +172,11 @@ public final class MissionTools {
 
     private Tool<Mission> recover() {
         return Tool.of("recover", """
-            Gets the body back in shape: eats, hunts cows, pigs, sheep or chickens first when food is running \
-            low, then stays put until health is full, running from anything that comes. Takes a few minutes \
-            where animals are few.""", (args, mission) -> {
+            Gets the body back in shape: eats, hunts cows, pigs, sheep or chickens first when there is nothing \
+            to eat, then stays put until health is full, running from anything that comes. Takes a minute or \
+            two, longer where animals are few.""", (args, mission) -> {
                 crew.gatherer().forage();
-                return crew.retreat().mend() ? Receipt.confirmed("recover", "Fed, stocked and healed.")
+                return crew.retreat().mend() ? Receipt.confirmed("recover", "Fed and healed.")
                     : Receipt.refused("recover", "Health is not full yet.");
             });
     }

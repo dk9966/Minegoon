@@ -143,6 +143,7 @@ public final class Gatherer {
     /**
      * Eats until health can come back, and hunts a cow, pig, sheep, or chicken
      * until some food is carried, so the next dip in health has food to mend it.
+     * The rest of a stock comes from animals passed on the way to work.
      */
     public void forage() {
         Checkpoint checkpoint = retreat.ignoringHunger();

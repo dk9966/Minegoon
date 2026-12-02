@@ -47,10 +47,6 @@ public record Vitals(double health, double maxHealth, int food, int carried) {
         return carried >= STOCKED;
     }
 
-    public boolean runningLow() {
-        return carried < STOCKED / 2;
-    }
-
     public boolean outOfFood() {
         return carried == 0;
     }
@@ -60,13 +56,9 @@ public record Vitals(double health, double maxHealth, int food, int carried) {
         return outOfFood() && food < REGENERATES_AT;
     }
 
-    /**
-     * Health can come back, and half a stock is carried. A hunt stops here:
-     * where animals are few, the rest of a stock is a long way off, and it fills
-     * up from animals passed on the way to work.
-     */
+    /** Health can come back, and there is something to eat when it next dips. */
     public boolean fed() {
-        return food >= REGENERATES_AT && !runningLow();
+        return food >= REGENERATES_AT && !outOfFood();
     }
 
     public String describe() {
@@ -84,8 +76,6 @@ public record Vitals(double health, double maxHealth, int food, int carried) {
             needs.add("out of food and health cannot come back, so get food now");
         } else if (outOfFood()) {
             needs.add("no food carried, so get some before health dips");
-        } else if (runningLow()) {
-            needs.add("food is running low, so get more before a long trip");
         }
         return needs;
     }
