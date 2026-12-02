@@ -1,5 +1,7 @@
 package dev.minegoon.trips;
 
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.FoodProperties;
 import java.util.EnumSet;
 import java.util.Set;
 import org.bukkit.Material;
@@ -45,5 +47,33 @@ final class Food {
 
     static boolean any(Player player) {
         return bestSlot(player) >= 0 || edible(player.getInventory().getItemInOffHand().getType());
+    }
+
+    /** The food bar points in everything the helper is willing to eat. */
+    static int carried(Player player) {
+        int points = nutrition(player.getInventory().getItemInOffHand());
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            points += nutrition(stack);
+        }
+        return points;
+    }
+
+    /** The food bar points the next bite gives: what is in the off hand, or else the best food carried. 0 for none. */
+    static int bite(Player player) {
+        ItemStack offHand = player.getInventory().getItemInOffHand();
+        if (edible(offHand.getType())) {
+            return nutrition(offHand) / offHand.getAmount();
+        }
+        int slot = bestSlot(player);
+        ItemStack best = slot < 0 ? null : player.getInventory().getItem(slot);
+        return best == null ? 0 : nutrition(best) / best.getAmount();
+    }
+
+    private static int nutrition(ItemStack stack) {
+        if (stack == null || !edible(stack.getType())) {
+            return 0;
+        }
+        FoodProperties food = stack.getData(DataComponentTypes.FOOD);
+        return food == null ? 0 : food.nutrition() * stack.getAmount();
     }
 }

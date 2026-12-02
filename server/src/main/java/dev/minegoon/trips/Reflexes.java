@@ -26,14 +26,13 @@ import org.bukkit.inventory.PlayerInventory;
  * What the helper does on its own every tick, whatever job it is on: empty a
  * water bucket under itself before a fall lands, get out of lava or off a
  * magma block, come up for air before it runs out, get clear of a hissing
- * creeper, eat when hungry, and hit monsters that come close. Eating uses the off hand so the tool in the main
- * hand stays put. Eating and hitting wait while a real fight or a getaway has
+ * creeper, eat when hurt or hungry, and hit monsters that come close. Eating uses the off hand so the tool in the
+ * main hand stays put. Eating and hitting wait while a real fight or a getaway has
  * the body, and the creeper dodge waits for a fight; falls, burns and breathing
  * do not. Main thread only.
  */
 public final class Reflexes {
 
-    static final int EAT_BELOW = 15;
     /** Ticks of air still left when the head comes out, whatever the swim up took. */
     private static final int SPARE_AIR = 100;
     private static final Controls TREAD = new Controls(0, 0, true, false);
@@ -93,8 +92,16 @@ public final class Reflexes {
         if (blast(player) || running.getAsBoolean()) {
             return;
         }
-        eat(player, EAT_BELOW);
+        eat(player, eatBelow(player));
         fight(player);
+    }
+
+    /**
+     * Hurt, it eats whenever there is room, since health comes back fastest on
+     * a full bar. Otherwise it waits until the next bite fits whole.
+     */
+    private static int eatBelow(Player player) {
+        return Vitals.of(player).hurt() ? Vitals.FULL : Vitals.FULL + 1 - Food.bite(player);
     }
 
     private static boolean stalking(Player player, Creeper creeper) {

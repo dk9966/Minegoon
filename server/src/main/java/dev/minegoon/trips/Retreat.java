@@ -18,14 +18,12 @@ import org.bukkit.inventory.meta.Damageable;
  * The rules trips check between moves. Most trouble is handled on the spot:
  * anything attacking is run from (see {@link Fighter#defend}), and a full
  * inventory drops its junk. What needs other work first is thrown as
- * {@link Needed}: no food left, no room even after dropping junk, or the last
- * tool for the job about to break.
+ * {@link Needed}: no food left with health unable to come back, no room even
+ * after dropping junk, or the last tool for the job about to break.
  */
 public final class Retreat implements Checkpoint {
 
-    static final int REGENERATES_AT = 18;
-    private static final int HUNGRY = 6;
-    private static final int MEAL = 10;
+    private static final int MEND_SECONDS = 90;
     private static final double WORN = 0.05;
     private static final int NEVER = 32767;
     private static final Set<Material> JUNK = EnumSet.of(
@@ -111,12 +109,34 @@ public final class Retreat implements Checkpoint {
         };
     }
 
-    /** The helper should go get food before the trip falls over. */
+    /** Nothing left to eat: the next trip waits for food, before the food bar runs down too. */
     public boolean needsMeal() {
         return main.call(() -> {
             Player player = helper.player();
-            return player != null && !player.isDead() && player.getFoodLevel() <= MEAL && !Food.any(player);
+            return player != null && !player.isDead() && Vitals.of(player).outOfFood();
         });
+    }
+
+    /**
+     * Stays put until health is full, running from anything that comes while
+     * the reflexes eat to keep it coming. False when it stopped coming back.
+     */
+    public boolean mend() {
+        for (int second = 0; second < MEND_SECONDS; second++) {
+            fighter.defend();
+            Vitals vitals = main.call(() -> {
+                Player player = helper.player();
+                return player == null || player.isDead() ? null : Vitals.of(player);
+            });
+            if (vitals == null || vitals.starving()) {
+                return false;
+            }
+            if (!vitals.hurt()) {
+                return true;
+            }
+            main.sleep(20);
+        }
+        return false;
     }
 
     /**
@@ -158,7 +178,7 @@ public final class Retreat implements Checkpoint {
 
     private boolean starving() {
         Player player = helper.player();
-        return player != null && !player.isDead() && player.getFoodLevel() <= HUNGRY && !Food.any(player);
+        return player != null && !player.isDead() && Vitals.of(player).starving();
     }
 
     /** Drops junk when the inventory is full. True when that did not free a slot. */

@@ -74,7 +74,7 @@ public final class MissionTools {
     }
 
     public List<Tool<Mission>> all() {
-        return List.of(getItems(), bringBack(), give(), comeTo(), sleep(), fight(), planPreview(),
+        return List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(), fight(), planPreview(),
             senses.lookAroundTool(), senses.inventoryTool(), say());
     }
 
@@ -167,6 +167,17 @@ public final class MissionTools {
                     crew.homecoming().comeTo(player(args, mission));
                 }
                 return Receipt.confirmed("come_to", "Reached " + (name.isEmpty() ? mission.ownerName() : name) + ".");
+            });
+    }
+
+    private Tool<Mission> recover() {
+        return Tool.of("recover", """
+            Gets the body back in shape: eats, hunts cows, pigs, sheep or chickens first when there is nothing \
+            to eat, then stays put until health is full, running from anything that comes. Takes a minute or \
+            two, longer where animals are few.""", (args, mission) -> {
+                crew.gatherer().forage();
+                return crew.retreat().mend() ? Receipt.confirmed("recover", "Fed and healed.")
+                    : Receipt.refused("recover", "Health is not full yet.");
             });
     }
 
