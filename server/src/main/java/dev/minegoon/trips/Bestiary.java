@@ -89,6 +89,11 @@ public final class Bestiary {
         Map.entry(Material.COPPER_AXE, new double[] {9, 0.8}),
         Map.entry(Material.STONE_AXE, new double[] {9, 0.8}),
         Map.entry(Material.WOODEN_AXE, new double[] {7, 0.8})));
+    private static final List<Material> RANKED = WEAPONS.entrySet().stream()
+        .sorted(Comparator.comparingDouble((Map.Entry<Material, double[]> weapon) ->
+            -weapon.getValue()[0] * weapon.getValue()[1]))
+        .map(Map.Entry::getKey)
+        .toList();
 
     static {
         melee(EntityType.ZOMBIE, 20, 3, "fight it; babies are fast, so they go first");
@@ -171,6 +176,11 @@ public final class Bestiary {
 
     private static void flee(EntityType type, double health, double damage, String advice) {
         KINDS.put(type, new Kind(health, damage, 20, Tactic.FLEE, true, advice));
+    }
+
+    /** Every sword and axe the fighter swings, the most damage per second first. */
+    static List<Material> weapons() {
+        return RANKED;
     }
 
     public static Kind of(EntityType type) {

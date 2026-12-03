@@ -9,6 +9,7 @@ import dev.minegoon.trips.Bestiary.Strength;
 import dev.minegoon.trips.Bestiary.Tactic;
 import java.util.Collections;
 import java.util.List;
+import org.bukkit.Material;
 import org.bukkit.entity.EntityType;
 import org.junit.jupiter.api.Test;
 
@@ -64,6 +65,17 @@ class BestiaryTest {
         assertTrue(Bestiary.wins(stoneSword, List.of(foe(EntityType.CREEPER)), false));
         assertFalse(Bestiary.wins(new Strength(5 * 1.6, 6), List.of(foe(EntityType.CREEPER)), false));
         assertFalse(Bestiary.wins(stoneSword, List.of(foe(EntityType.CREEPER), foe(EntityType.SKELETON)), false));
+    }
+
+    @Test
+    void weaponsRankByDamagePerSecondWithCopperIncluded() {
+        List<Material> ranked = Bestiary.weapons();
+        assertEquals(Material.NETHERITE_SWORD, ranked.getFirst());
+        assertTrue(ranked.contains(Material.COPPER_SWORD));
+        assertTrue(ranked.contains(Material.COPPER_AXE));
+        assertTrue(ranked.indexOf(Material.DIAMOND_SWORD) < ranked.indexOf(Material.NETHERITE_AXE));
+        assertTrue(ranked.indexOf(Material.IRON_SWORD) < ranked.indexOf(Material.COPPER_SWORD));
+        assertTrue(ranked.indexOf(Material.STONE_AXE) < ranked.indexOf(Material.WOODEN_SWORD));
     }
 
     private static Foe foe(EntityType type) {

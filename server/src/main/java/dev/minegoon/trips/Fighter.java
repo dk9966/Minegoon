@@ -95,10 +95,6 @@ public final class Fighter {
     private static final double BLAST_CLOSE = 3.5;
     /** Ticks a creeper is backed away from after each hit, so it never gets a swell going in reach. */
     private static final int CREEPER_BACKOFF = 12;
-    private static final List<Material> WEAPONS = List.of(
-        Material.NETHERITE_SWORD, Material.DIAMOND_SWORD, Material.IRON_SWORD, Material.STONE_SWORD,
-        Material.GOLDEN_SWORD, Material.WOODEN_SWORD, Material.NETHERITE_AXE, Material.DIAMOND_AXE,
-        Material.IRON_AXE, Material.STONE_AXE, Material.WOODEN_AXE);
 
     /** How one fight went, for practice runs to score. */
     public record Tally(String target, boolean won, boolean died, boolean fled, int ticks, int swings, int hits,
@@ -172,8 +168,7 @@ public final class Fighter {
      * The group after the helper, most urgent first, whether fighting all of it
      * is a win, and whether every one of them has been run from enough times.
      */
-    private record Odds(List<UUID> foes, boolean wins, boolean persistent, boolean pillar, Vector away,
-                        String names) {
+    private record Odds(List<UUID> foes, boolean wins, boolean persistent, boolean pillar, Vector away) {
         UUID first() {
             return foes.getFirst();
         }
@@ -214,12 +209,10 @@ public final class Fighter {
             .filter(entity -> entity instanceof Creeper creeper && !creeper.isDead() && !ordered.contains(creeper))
             .forEach(creeper -> away.add(at.toVector().subtract(creeper.getLocation().toVector()).setY(0)
                 .normalize().multiply(2)));
-        String names = ordered.stream().map(foe -> foe.getType().getKey().value()).distinct()
-            .reduce((a, b) -> a + ", " + b).orElse("");
         shaken.keySet().removeIf(id -> Bukkit.getEntity(id) == null);
         boolean persistent = ordered.stream()
             .allMatch(foe -> shaken.getOrDefault(foe.getUniqueId(), 0) >= SHAKE_OFF);
-        return new Odds(ordered.stream().map(Entity::getUniqueId).toList(), wins, persistent, pillar, away, names);
+        return new Odds(ordered.stream().map(Entity::getUniqueId).toList(), wins, persistent, pillar, away);
     }
 
     /**
@@ -234,7 +227,6 @@ public final class Fighter {
             escapes++;
         }
         odds.foes().forEach(foe -> shaken.merge(foe, 1, Integer::sum));
-        body.helper().say("Getting away from " + odds.names() + ".");
         Pos feet = mover.feet();
         Vector away = odds.away().lengthSquared() < 1e-6 ? new Vector(1, 0, 0) : odds.away().normalize();
         int dirX = (int) Math.round(away.getX());
@@ -589,7 +581,7 @@ public final class Fighter {
             if (!shielded || Tag.ITEMS_AXES.isTagged(held)) {
                 return;
             }
-            for (Material axe : WEAPONS) {
+            for (Material axe : Bestiary.weapons()) {
                 if (Tag.ITEMS_AXES.isTagged(axe) && Hands.hold(self, axe)) {
                     return;
                 }
@@ -725,7 +717,7 @@ public final class Fighter {
 
     /** The best sword or axe carried, into the main hand. False when it carries none. Main thread. */
     public static boolean wield(Player self) {
-        for (Material weapon : WEAPONS) {
+        for (Material weapon : Bestiary.weapons()) {
             if (Hands.hold(self, weapon)) {
                 return true;
             }
@@ -734,7 +726,7 @@ public final class Fighter {
     }
 
     /** The best weapon in hand and a shield in the off hand, if the helper has them. */
-    private static void arm(Player self) {
+    static void arm(Player self) {
         wield(self);
         PlayerInventory inventory = self.getInventory();
         if (inventory.getItemInOffHand().getType() == Material.SHIELD) {
