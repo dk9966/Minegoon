@@ -2,7 +2,9 @@ package dev.minegoon.actions;
 
 import dev.minegoon.ItemSet;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.data.BlockData;
@@ -18,6 +20,17 @@ public final class Hands {
     private static final double WEAR = 0.5;
 
     private Hands() {
+    }
+
+    /** How many of each item the helper carries. */
+    public static Map<Material, Integer> counts(Player player) {
+        Map<Material, Integer> counts = new EnumMap<>(Material.class);
+        for (ItemStack stack : player.getInventory().getContents()) {
+            if (stack != null && !stack.getType().isAir()) {
+                counts.merge(stack.getType(), stack.getAmount(), Integer::sum);
+            }
+        }
+        return counts;
     }
 
     public static int count(Player player, ItemSet items) {

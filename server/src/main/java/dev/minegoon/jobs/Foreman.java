@@ -32,14 +32,12 @@ import dev.minegoon.world.Pos;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -52,7 +50,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Keyed;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.Tag;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -1208,7 +1205,7 @@ public final class Foreman {
             case Step.Craft craft -> {
                 int left = craft.times() - (inspector.have(craft.output()) - start) / craft.yield();
                 if (left > 0) {
-                    crew.crafter().craft(recipes(craft), craft.output(), left).orFail();
+                    crew.crafter().craft(body.main().call(craft::serverRecipes), craft.output(), left).orFail();
                 }
             }
             case Step.Smelt smelt -> {
@@ -1460,23 +1457,8 @@ public final class Foreman {
         throw new ActionFailed("I didn't respawn");
     }
 
-    private List<Recipe> recipes(Step.Craft craft) {
-        return body.main().call(() -> craft.recipes().stream()
-            .map(NamespacedKey::fromString)
-            .filter(Objects::nonNull)
-            .map(Bukkit::getRecipe)
-            .filter(Objects::nonNull)
-            .toList());
-    }
-
     private Map<Material, Integer> inventory() {
-        Map<Material, Integer> counts = new EnumMap<>(Material.class);
-        for (ItemStack stack : body.player().getInventory().getContents()) {
-            if (stack != null && !stack.getType().isAir()) {
-                counts.merge(stack.getType(), stack.getAmount(), Integer::sum);
-            }
-        }
-        return counts;
+        return Hands.counts(body.player());
     }
 
     /** Everything the unfinished jobs make or use, so none of it is dropped as junk. */
