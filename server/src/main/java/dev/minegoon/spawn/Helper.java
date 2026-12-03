@@ -1,7 +1,9 @@
 package dev.minegoon.spawn;
 
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.HeightMap;
@@ -30,6 +32,7 @@ public final class Helper implements Listener {
 
     private final Plugin plugin;
     private final Nickname nickname;
+    private final List<String> nicknames;
     private final String worldName;
     /** Read from chat threads; only the server thread changes it. */
     private volatile String name;
@@ -39,9 +42,10 @@ public final class Helper implements Listener {
     private boolean overridden;
     private Consumer<Location> onDeath = location -> { };
 
-    public Helper(Plugin plugin, Nickname nickname, String worldName) {
+    public Helper(Plugin plugin, Nickname nickname, List<String> nicknames, String worldName) {
         this.plugin = plugin;
         this.nickname = nickname;
+        this.nicknames = List.copyOf(nicknames);
         this.worldName = worldName;
         this.name = nickname.read();
     }
@@ -159,6 +163,11 @@ public final class Helper implements Listener {
         nickname.write(newName);
         name = newName;
         return true;
+    }
+
+    /** Every name it answers to in chat: its current one, then its nicknames. */
+    public List<String> names() {
+        return Stream.concat(Stream.of(name), nicknames.stream()).toList();
     }
 
     public boolean online() {

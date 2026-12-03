@@ -49,7 +49,7 @@ public final class MissionTools {
 
     private static final String PLAYER = """
         {"type": "object", "properties": {
-          "player": {"type": "string", "description": "Leave empty for the player who asked"}
+          "player": {"type": "string", "description": "Leave empty for the player who started the mission"}
         }}""";
 
     private final Foreman foreman;
@@ -158,8 +158,9 @@ public final class MissionTools {
 
     private Tool<Mission> comeTo() {
         return Tool.of("come_to", """
-            Walks to a player, following them if they move. With no player, walks to the player who asked, or to \
-            where they asked if they are not around.""", PLAYER, (args, mission) -> {
+            Walks to a player, following them if they move. When someone else asked, such as in a line they \
+            added, name them. With no player, walks to the player who started the mission, or to where they \
+            asked if they are not around.""", PLAYER, (args, mission) -> {
                 String name = args.text("player", "");
                 if (name.isEmpty()) {
                     crew.homecoming().goBack(mission.owner(), mission.home());

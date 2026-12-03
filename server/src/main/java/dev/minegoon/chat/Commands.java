@@ -50,17 +50,17 @@ public final class Commands {
 
     /** A plain sentence such as "get me 5 diamonds", with no ! and no model. */
     public boolean understands(String line) {
-        return Plain.read(line, helper.name(), false).isPresent();
+        return Plain.read(line, helper.names(), false).isPresent();
     }
 
     /** A plain stop, pause, resume or come. */
     public boolean controls(String line) {
-        return Plain.isControl(line, helper.name());
+        return Plain.isControl(line, helper.names());
     }
 
     public void handle(Speaker speaker, String line) {
         boolean bang = line.trim().startsWith("!");
-        Plain.read(line, helper.name(), bang).ifPresentOrElse(
+        Plain.read(line, helper.names(), bang).ifPresentOrElse(
             order -> dispatch(speaker, order),
             () -> {
                 if (bang) {

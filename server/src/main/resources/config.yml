@@ -1,5 +1,7 @@
 helper:
   name: Builder
+  # Other names it answers to in chat, as in "yo minegoon come to me".
+  nicknames: [minegoon]
 
 openrouter:
   # Paste the key here on the server only, or leave it empty and set
