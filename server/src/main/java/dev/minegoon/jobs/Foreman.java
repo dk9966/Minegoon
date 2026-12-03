@@ -7,6 +7,8 @@ import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Hands;
+import dev.minegoon.jobs.Gate.Option;
+import dev.minegoon.jobs.Gate.Proposal;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.models.Advisor;
 import dev.minegoon.planner.Cookbook;
@@ -100,6 +102,7 @@ public final class Foreman {
     /** A sword or an axe: the fighter swings either. */
     private static final ItemSet WEAPONS =
         ItemSet.of(Tag.ITEMS_SWORDS.getValues()).union(ItemSet.of(Tag.ITEMS_AXES.getValues()));
+    private static final Option KEEP_GOING = new Option("keep", "keep working through the night", "");
 
     private final Body body;
     private final JobBoard board;
@@ -107,6 +110,7 @@ public final class Foreman {
     private final Inspector inspector;
     private final Planner planner;
     private final Crew crew;
+    private final Gate gate;
     private final Tutor tutor;
     private final Zones zones;
     private final Results results;
@@ -114,6 +118,8 @@ public final class Foreman {
     private final Logger log;
     private final Set<Long> supplied = new HashSet<>();
     private final Set<Long> upgraded = new HashSet<>();
+    /** Recover jobs already put to the gate. */
+    private final Set<Long> weighed = new HashSet<>();
     /** Tasks whose first trip packed what only the surface has, for every trip. */
     private final Set<Long> packed = new HashSet<>();
     /** Jobs queued to pack supplies rather than for the goal itself. */
@@ -131,13 +137,14 @@ public final class Foreman {
     private boolean headedDown;
 
     public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner, Crew crew,
-                   Tutor tutor, Zones zones, Results results, Database db, Logger log) {
+                   Gate gate, Tutor tutor, Zones zones, Results results, Database db, Logger log) {
         this.body = body;
         this.board = board;
         this.missions = missions;
         this.inspector = inspector;
         this.planner = planner;
         this.crew = crew;
+        this.gate = gate;
         this.tutor = tutor;
         this.zones = zones;
         this.results = results;
@@ -386,7 +393,7 @@ public final class Foreman {
             board.addFront(task.id(), recover);
             launch("task-" + task.id(), () -> {
                 awaitStanding();
-                say("I died. Going back for my things, then I'll carry on.");
+                say("I died.");
                 carryOn(task);
             });
             return;
@@ -461,6 +468,7 @@ public final class Foreman {
         headedDown = false;
         supplied.clear();
         upgraded.clear();
+        weighed.clear();
         packed.clear();
         packingJobs.clear();
     }
@@ -468,8 +476,8 @@ public final class Foreman {
     /**
      * Standing rules that are just how the game works: eat before you collapse,
      * replace a dying tool, carry what a dangerous trip needs, carry a weapon
-     * after dark, and sleep when night catches you in the open. Returns true when
-     * it queued that work in front.
+     * after dark, and sleep when night catches you in the open. Each one is put
+     * to the gate before it runs. Returns true when it queued work in front.
      */
     private boolean prepare(Task task, Job job) {
         if (job.step() instanceof Step.Meal || job.step() instanceof Step.Shelter) {
@@ -479,19 +487,19 @@ public final class Foreman {
             feeding = false;
         } else if (!feeding && !task.goal().isEdible()) {
             feeding = true;
-            say("I'm hungry, so I'll hunt something to eat first.");
-            board.addFront(task.id(), new Step.Meal());
-            return true;
+            if (decide(new Proposal(task, "I'm getting hungry and carry nothing to eat.", List.of(
+                    new Option("meal", "hunt something to eat first", "I'm hungry, so I'll hunt something to eat first."),
+                    new Option("keep", "keep working and eat later", "")))).equals("meal")) {
+                board.addFront(task.id(), new Step.Meal());
+                return true;
+            }
         }
         // Drops despawn in five minutes, and a recover gives up after four. Digging in
         // for the night would run that clock out, so the dropped things come first.
-        if (!(job.step() instanceof Step.Recover) && shelter(task)) {
-            return true;
-        }
         if (job.step() instanceof Step.Recover) {
-            return false;
+            return weighed.add(job.id()) && leaveBehind(task, job);
         }
-        if (upgrade(task, job)) {
+        if (shelter(task) || upgrade(task, job)) {
             return true;
         }
         Material worn = wornTool(job);
@@ -500,11 +508,9 @@ public final class Foreman {
             replacingTool(false);
         } else if (worn != null && !replacingTool) {
             replacingTool(true);
-            if (prepend(task, ItemSet.of(worn), held(worn) + 1,
-                    "My " + ItemSet.key(worn) + " is about to break. I'll make another.")) {
+            if (replace(task, worn)) {
                 return true;
             }
-            say("My " + ItemSet.key(worn) + " is about to break and I can't make another yet, so I'll use it up.");
         }
         if (supply(task, job)) {
             return true;
@@ -514,10 +520,15 @@ public final class Foreman {
             bedding = false;
             return false;
         }
-        if (!hasWeapon() && !rearming && !WEAPONS.contains(task.goal())
-            && prepend(task, ItemSet.of(Material.STONE_AXE), 1, "It's night, so I'll make a stone axe first.")) {
+        if (!hasWeapon() && !rearming && !WEAPONS.contains(task.goal())) {
             rearming = true;
-            return true;
+            List<Step> axe = provision(ItemSet.of(Material.STONE_AXE), 1);
+            if (axe != null && decide(new Proposal(task, "It's night and I have nothing to fight with.", List.of(
+                    new Option("make", "make a stone axe first", "It's night, so I'll make a stone axe first."),
+                    new Option("keep", "keep working without a weapon", "")))).equals("make")) {
+                board.addAllFront(task.id(), axe);
+                return true;
+            }
         }
         if (hasWeapon()) {
             rearming = false;
@@ -527,20 +538,70 @@ public final class Foreman {
             return false;
         }
         bedding = true;
-        if (crew.sleeper().hasBed()) {
-            say("It's night up here. I'll sleep and pick this up in the morning.");
-            board.addFront(task.id(), new Step.Sleep());
-            return true;
-        }
-        List<Step> bed = provision(ItemSet.of(Material.WHITE_BED), 1);
-        if (bed == null || bed.stream().anyMatch(Foreman::inTheWorld)) {
+        List<Step> sleep = sleepSteps();
+        if (sleep == null) {
             say("It's night, and I can't make a bed from what I have, so I'll keep going.");
             return false;
         }
+        if (decide(new Proposal(task, "It's night up here.", List.of(sleepOption(sleep), KEEP_GOING)))
+                .equals("sleep")) {
+            board.addAllFront(task.id(), sleep);
+            return true;
+        }
+        return false;
+    }
+
+    /** Sleeping tonight in a bed it has, or one it can make from what it holds. Null when it can do neither. */
+    private List<Step> sleepSteps() {
+        if (crew.sleeper().hasBed()) {
+            return new ArrayList<>(List.of(new Step.Sleep()));
+        }
+        List<Step> bed = provision(ItemSet.of(Material.WHITE_BED), 1);
+        if (bed == null || bed.stream().anyMatch(Foreman::inTheWorld)) {
+            return null;
+        }
         bed.add(new Step.Sleep());
-        say("It's night up here. I'll make a bed and sleep.");
-        board.addAllFront(task.id(), bed);
+        return bed;
+    }
+
+    private static Option sleepOption(List<Step> sleep) {
+        return sleep.getFirst() instanceof Step.Sleep
+            ? new Option("sleep", "sleep in my bed until morning",
+                "It's night up here. I'll sleep and pick this up in the morning.")
+            : new Option("sleep", "make a bed and sleep", "It's night up here. I'll make a bed and sleep.");
+    }
+
+    /**
+     * Back for the things where it died, or leave them. Leaving them plans the
+     * task again from what is held. True when it left them.
+     */
+    private boolean leaveBehind(Task task, Job job) {
+        if (decide(new Proposal(task, "I died and my things are on the ground where it happened.", List.of(
+                new Option("back", "go back for my things", "Going back for my things, then I'll carry on."),
+                new Option("leave", "leave them and carry on", "I'll leave my things and carry on.")))).equals("back")) {
+            return false;
+        }
+        board.complete(job);
+        db.log(task.id(), "retry", "left the dropped items");
+        replan(task.id(), task.avoid());
         return true;
+    }
+
+    /** A replacement for a tool about to break, if what is held can make one and the gate agrees. */
+    private boolean replace(Task task, Material worn) {
+        String name = ItemSet.key(worn).replace('_', ' ');
+        List<Step> steps = provision(ItemSet.of(worn), held(worn) + 1);
+        if (steps == null) {
+            say("My " + name + " is about to break and I can't make another yet, so I'll use it up.");
+            return false;
+        }
+        if (decide(new Proposal(task, "My " + name + " is about to break.", List.of(
+                new Option("make", "make another", "My " + name + " is about to break. I'll make another."),
+                new Option("use_up", "use it up", "I'll use my " + name + " up.")))).equals("make")) {
+            board.addAllFront(task.id(), steps);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -562,53 +623,67 @@ public final class Foreman {
         }
         sheltered = true;
         crew.retreat().nightCovered();
-        if (hasWeapon() && headDown(task)) {
-            return true;
+        String lacking = hasWeapon() ? "no armor" : "nothing to fight with";
+        Optional<Descent> descent = hasWeapon() ? descent(task) : Optional.empty();
+        List<Step> sleep = sleepSteps();
+        List<Option> options = new ArrayList<>();
+        descent.ifPresent(down -> options.add(new Option("down", "head down into the caves now",
+            "It's night up here" + (down.hunts().isEmpty() ? ", and" : ". I have some food, and")
+                + " the rest of the job is down in the caves, so I'll head down now instead of waiting out the night.")));
+        if (sleep != null) {
+            options.add(sleepOption(sleep));
         }
-        if (crew.sleeper().hasBed()) {
-            say("It's night up here. I'll sleep and pick this up in the morning.");
-            board.addFront(task.id(), new Step.Sleep());
-            return true;
+        options.add(new Option("dig_in", "dig in until morning",
+            "It's night and I have " + lacking + ", so I'll dig in until morning."));
+        options.add(KEEP_GOING);
+        switch (decide(new Proposal(task, "It's night up here and I have " + lacking + ".", options))) {
+            case "down" -> headDown(task, descent.orElseThrow());
+            case "sleep" -> board.addAllFront(task.id(), sleep);
+            case "dig_in" -> board.addFront(task.id(), new Step.Shelter());
+            default -> {
+                return false;
+            }
         }
-        List<Step> bed = provision(ItemSet.of(Material.WHITE_BED), 1);
-        if (bed != null && bed.stream().noneMatch(Foreman::inTheWorld)) {
-            bed.add(new Step.Sleep());
-            say("It's night up here. I'll make a bed and sleep.");
-            board.addAllFront(task.id(), bed);
-            return true;
-        }
-        say("It's night and I have " + (hasWeapon() ? "no armor" : "nothing to fight with")
-            + ", so I'll dig in until morning.");
-        board.addFront(task.id(), new Step.Shelter());
         return true;
+    }
+
+    /** The way down at night: the goal planned from what is held, and the food hunts it no longer needs. */
+    private record Descent(List<Step> goal, List<Job> hunts) {
     }
 
     /**
      * Night with a weapon and some food: caves are as dark by day, so waiting
      * out the night up top only costs time when the rest of the job is below.
-     * Drops the food hunts still packed, keeps the rest of the packing, like
-     * logs, which is quick, and plans the goal again from what is held. True
-     * when the next goal job is then in the caves.
+     * Present when the next goal job, planned from what is held, is in the caves.
      */
-    private boolean headDown(Task task) {
+    private Optional<Descent> descent(Task task) {
         if (body.main().call(this::inventory).keySet().stream().noneMatch(Material::isEdible)) {
-            return false;
+            return Optional.empty();
+        }
+        List<Step> goal;
+        try {
+            goal = steps(task.id(), task.avoid());
+        } catch (Planner.Unplannable unplannable) {
+            return Optional.empty();
+        }
+        Optional<Step> first = goal.stream().filter(Foreman::inTheWorld).findFirst();
+        if (first.isEmpty() || !crew.prospector().underground(first.get())) {
+            return Optional.empty();
         }
         List<Job> hunts = unfinished(task.id()).stream()
             .filter(job -> packingJobs.contains(job.id()) && job.step() instanceof Step.Hunt hunt
                 && hunt.item().members().stream().allMatch(Material::isEdible))
             .toList();
-        List<Step> goal;
-        try {
-            goal = steps(task.id(), task.avoid());
-        } catch (Planner.Unplannable unplannable) {
-            return false;
-        }
-        Optional<Step> first = goal.stream().filter(Foreman::inTheWorld).findFirst();
-        if (first.isEmpty() || !crew.prospector().underground(first.get())) {
-            return false;
-        }
-        hunts.forEach(board::complete);
+        return Optional.of(new Descent(goal, hunts));
+    }
+
+    /**
+     * Drops the food hunts still packed, keeps the rest of the packing, like
+     * logs, which is quick, and plans the goal again from what is held.
+     */
+    private void headDown(Task task, Descent descent) {
+        List<Step> goal = descent.goal();
+        descent.hunts().forEach(board::complete);
         Map<Material, Integer> held = body.main().call(this::inventory);
         for (Job job : unfinished(task.id())) {
             if (packingJobs.contains(job.id()) && job.step() instanceof Step.Smelt smelt
@@ -623,9 +698,6 @@ public final class Foreman {
         }
         replanBehindPacking(task, goal);
         headedDown = true;
-        say("It's night up here" + (hunts.isEmpty() ? ", and" : ". I have some food, and")
-            + " the rest of the job is down in the caves, so I'll head down now instead of waiting out the night.");
-        return true;
     }
 
     /**
@@ -689,8 +761,14 @@ public final class Foreman {
         if (steps.isEmpty()) {
             return false;
         }
-        say("I have what it takes for a " + String.join(" and a ", names) + ", so I'll make "
-            + (names.size() == 1 ? "it" : "them") + " first. Better gear finishes sooner.");
+        String better = "a " + String.join(" and a ", names);
+        if (decide(new Proposal(task, "I have what it takes for " + better + " without a trip.", List.of(
+                new Option("make", "make " + (names.size() == 1 ? "it" : "them") + " first",
+                    "I have what it takes for " + better + ", so I'll make " + (names.size() == 1 ? "it" : "them")
+                        + " first. Better gear finishes sooner."),
+                new Option("skip", "skip it and keep working", "")))).equals("skip")) {
+            return false;
+        }
         board.addAllFront(task.id(), steps);
         return true;
     }
@@ -735,7 +813,14 @@ public final class Foreman {
         if (steps.isEmpty()) {
             return false;
         }
-        say("Before I " + job.step().describe() + ", I'll make sure I have " + String.join(", ", names) + ".");
+        String kit = String.join(", ", names);
+        if (decide(new Proposal(task, "Before I " + job.step().describe() + ", a trip like it needs " + kit
+                + ", which I don't carry yet.", List.of(
+                new Option("pack", "get them first", "Before I " + job.step().describe() + ", I'll make sure I have "
+                    + kit + "."),
+                new Option("skip", "go without them", "")))).equals("skip")) {
+            return false;
+        }
         board.addAllFront(task.id(), steps);
         board.jobs(task.id()).stream()
             .filter(queued -> queued.status() == Job.Status.OPEN || queued.status() == Job.Status.ACTIVE)
@@ -783,15 +868,16 @@ public final class Foreman {
         return body.main().call(() -> Hands.count(body.player(), ItemSet.of(item)));
     }
 
-    /** Queues the steps for {@code items}, without the final hand-over. */
-    private boolean prepend(Task task, ItemSet items, int count, String because) {
-        List<Step> steps = provision(items, count);
-        if (steps == null) {
-            return false;
+    /** Puts a rule to the gate, says the line for what was picked, and returns its id. */
+    private String decide(Proposal proposal) {
+        Gate.Choice choice = gate.decide(proposal);
+        Option option = proposal.option(choice.option());
+        String line = option.id().equals(choice.option()) && choice.say() != null ? choice.say() : option.say();
+        if (!line.isBlank()) {
+            say(line);
         }
-        say(because);
-        board.addAllFront(task.id(), steps);
-        return true;
+        db.log(proposal.task().id(), "decided", proposal.situation() + " -> " + option.label());
+        return option.id();
     }
 
     private List<Step> provision(ItemSet items, int count) {
@@ -911,7 +997,12 @@ public final class Foreman {
         db.log(task.id(), "need", needed.getMessage());
         return switch (needed.reason()) {
             case HUNGRY -> {
-                say(needed.getMessage() + ", so I'll hunt something to eat.");
+                if (decide(new Proposal(task, needed.getMessage() + ".", List.of(
+                        new Option("meal", "hunt something to eat", needed.getMessage() + ", so I'll hunt something to eat."),
+                        new Option("back", "come back to the player", "")))).equals("back")) {
+                    comeBack(task, needed.getMessage().toLowerCase());
+                    yield false;
+                }
                 board.addFront(task.id(), new Step.Meal());
                 yield true;
             }

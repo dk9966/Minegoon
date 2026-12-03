@@ -17,6 +17,7 @@ import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Peek;
 import dev.minegoon.chat.Watch;
 import dev.minegoon.jobs.Foreman;
+import dev.minegoon.jobs.Gate;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.JobBoard;
 import dev.minegoon.jobs.MissionBoard;
@@ -394,7 +395,7 @@ public final class Session {
         MissionBoard missions = new MissionBoard(db, results::record);
         Inspector inspector = new Inspector(main, helper);
         foreman = new Foreman(body, new JobBoard(db), missions, inspector, new Planner(shared.cookbook()),
-            crew, tutor, zones, results, db, log);
+            crew, Gate.AUTO, tutor, zones, results, db, log);
         Senses senses = new Senses(main, helper, vision, structures, crew.sleeper());
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, Names::biome).all(),
