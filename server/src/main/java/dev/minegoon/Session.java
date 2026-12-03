@@ -4,9 +4,11 @@ import dev.minegoon.actions.Body;
 import dev.minegoon.agent.DeskTools;
 import dev.minegoon.agent.DoneWhen;
 import dev.minegoon.agent.FrontDesk;
+import dev.minegoon.agent.Inbox;
 import dev.minegoon.agent.MissionRunner;
 import dev.minegoon.agent.MissionTools;
 import dev.minegoon.agent.Senses;
+import dev.minegoon.agent.Steward;
 import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
@@ -17,7 +19,6 @@ import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Peek;
 import dev.minegoon.chat.Watch;
 import dev.minegoon.jobs.Foreman;
-import dev.minegoon.jobs.Gate;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.JobBoard;
 import dev.minegoon.jobs.MissionBoard;
@@ -117,6 +118,7 @@ public final class Session {
     private Reflexes reflexes;
     private Commands commands;
     private FrontDesk desk;
+    private Inbox inbox;
     private AdminCommand admin;
 
     private Session(Plugin plugin, Shared shared, String worldName, String helperName, Path folder, boolean lane) {
@@ -158,6 +160,10 @@ public final class Session {
 
     public FrontDesk desk() {
         return desk;
+    }
+
+    public Inbox inbox() {
+        return inbox;
     }
 
     public AdminCommand admin() {
@@ -393,10 +399,15 @@ public final class Session {
             helper::player, Names::biome, log);
 
         MissionBoard missions = new MissionBoard(db, results::record);
+        JobBoard board = new JobBoard(db);
         Inspector inspector = new Inspector(main, helper);
-        foreman = new Foreman(body, new JobBoard(db), missions, inspector, new Planner(shared.cookbook()),
-            crew, Gate.AUTO, tutor, zones, results, db, log);
         Senses senses = new Senses(main, helper, vision, structures, crew.sleeper());
+        inbox = new Inbox(helper::say);
+        Steward steward = new Steward(shared.router(), settings.agent().deskModel(), missions, board, inbox,
+            senses::player, List.of(senses.inventoryTool(), senses.lookAroundTool()), List.of(), senses::state, fires,
+            log, helperName);
+        foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
+            crew, steward, tutor, zones, results, db, log);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, Names::biome).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,

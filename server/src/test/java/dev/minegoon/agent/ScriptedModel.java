@@ -19,6 +19,13 @@ final class ScriptedModel implements ModelClient {
     final List<String> models = new ArrayList<>();
     final List<String> briefings = new ArrayList<>();
     final List<JsonArray> offered = new ArrayList<>();
+    private boolean enabled = true;
+
+    /** A model with no key, as when none is set up. */
+    ScriptedModel off() {
+        enabled = false;
+        return this;
+    }
 
     ScriptedModel then(String tool, String arguments) {
         script.add(new ToolCall(tool, JsonParser.parseString(arguments).getAsJsonObject(),
@@ -28,7 +35,7 @@ final class ScriptedModel implements ModelClient {
 
     @Override
     public boolean enabled() {
-        return true;
+        return enabled;
     }
 
     @Override
