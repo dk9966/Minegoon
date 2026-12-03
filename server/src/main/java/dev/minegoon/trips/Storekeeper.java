@@ -187,10 +187,14 @@ public final class Storekeeper {
         return Hands.tally(window.view().getTopInventory().getContents());
     }
 
-    /** The container's slots, or with {@code top} false the helper's own below them. */
+    /**
+     * The container's slots, or with {@code top} false the helper's own below
+     * them. A window shows the pack and hotbar, not armor or the off hand.
+     */
     private static IntStream slots(InventoryView view, boolean top) {
         int size = view.getTopInventory().getSize();
-        return top ? IntStream.range(0, size) : IntStream.range(size, view.countSlots());
+        return top ? IntStream.range(0, size)
+            : IntStream.range(size, size + view.getBottomInventory().getStorageContents().length);
     }
 
     private static int count(InventoryView view, Material item, boolean top) {
