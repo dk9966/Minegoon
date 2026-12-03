@@ -303,7 +303,7 @@ The pieces:
 - **The front desk** (`agent/FrontDesk.java`). Every sentence for the helper, whether it names the helper or is a plain command such as `get me 5 diamonds`, gets one turn from the cheap model, which picks the code to run. That turn answers a question, reports status, inventory or what is around, runs an instant command (come, give, stop, pause, resume, protect, allow, watch, back), starts a plain get, starts a mission, or adds to the running one. `/minegoon ask <sentence>` does the same from the console. Three kinds skip the model. A `!` line runs that command exactly as typed, which is how the lab tests each piece of code on its own. A plain stop, pause, resume or come acts at once, so the brakes never wait on a model. With no key, plain commands run as code, as before. The old chat parser (`IntentParser`) is gone.
 - **Missions** (`agent/MissionRunner.java`, `jobs/MissionBoard.java`). A mission is a row in the `missions` table: the request, the plan, and a log with one line for each tool call and its result. Notes go in the log as well: a death, a restart, the player adding something. Every turn gets a short briefing built fresh from that row: the request, the plan, the log, where the helper is and what it holds, and the turn count. It never gets a chat history. So each turn costs about the same, and a mission carries on after a restart.
 - **Which model takes the turn.** The planner model (`openrouter.planner-model`) takes it when there is no plan, the last call failed, or there is a new note. Otherwise the desk model (`openrouter.desk-model`) does.
-- **The tools wrap what the helper can already do** (`agent/MissionTools.java`): `get_items`, `bring_back`, `give`, `come_to`, `sleep`, `fight`, `plan_preview`, `look_around`, `inventory`, `say`, plus `write_plan`, `finish` and `give_up`. `get_items` runs the same task code as `!get`. A mission's tasks keep what they get, and `bring_back` hands it over.
+- **The tools wrap what the helper can already do** (`agent/MissionTools.java`): `get_items`, `bring_back`, `give`, `come_to`, `sleep`, `fight`, `plan_preview`, `look_around`, `inventory`, `look_in`, `take_from`, `put_in`, `say`, plus `write_plan`, `finish` and `give_up`. `get_items` runs the same task code as `!get`. A mission's tasks keep what they get, and `bring_back` hands it over.
 - **Search orders.** `get_items` can name the ways to search (`cliff`, `peak`, `cave`, `cavern`, `dig`, `roam`) and the biomes to search in. These go before the lessons and the knowledge file. Being ordered is now the only way the helper strip mines (`dig`) for something.
 - **The game checks "done".** The plan says what done looks like: holding so many of an item, or standing within so many blocks of a player (for a console request, of the spot where it was asked). `finish` is refused until those are true.
 - **Limits** (`agent:` in `config.yml`): 40 turns, 12 planner calls, 90 minutes, and one tool failing the same way twice. Each one stops the mission, and the helper says why.
@@ -318,7 +318,29 @@ Changed from the plan while building:
 - `give_up` was added, so the planner can stop a request it cannot do and say why.
 - The desk has its own `get` tool for a request for one item, so a simple request costs one cheap call and no planner call.
 
-Next for this phase: the first agent lab pass. After that, new abilities come in as new tools: opening chests, placing a block at a spot, following a player. Each one is added only after it passes its own lab test. The loop itself does not change.
+Next for this phase: the first agent lab pass. After that, new abilities come in as new tools: placing a block at a spot, following a player. Each one is added only after it passes its own lab test. The loop itself does not change.
+
+### Containers
+
+Done December 3, 2026. A mission can now open any chest, barrel, furnace, or other block with slots.
+
+The short story: the helper uses a chest the way a player does. It walks close enough to touch it, right-clicks it open, and shift-clicks items across one stack a tick. Because it goes through the game's own click, the game decides everything a player would run into. A locked chest, or one with a block on its lid, stays shut. A dungeon chest rolls its loot the first time it opens. A furnace takes ore in its top and fuel below, and refuses dirt. Taking from a furnace's output gives experience.
+
+The pieces:
+
+- **Three mission tools** (`agent/MissionTools.java`). `look_in` says what a container holds. `take_from` and `put_in` move a count of one item out or in. Each names the block (`chest`, `barrel`, `furnace`, `shulker_box`, and so on) and, optionally, where it is. Without a spot, it uses the nearest one in sight, by the same fair sight as every other search.
+- **The storekeeper** (`trips/Storekeeper.java`) does the work. It covers every block Paper calls a `Container` (all chests, barrels, the three furnaces, hoppers, droppers, dispensers, brewing stands, shulker boxes, crafters) plus the ender chest, which opens the helper's own. Lecterns, pots, bookshelves and jukeboxes are not windows of slots and are refused. Walks there fight and heal but never turn back, so a full inventory does not stop the helper from emptying it into a chest.
+- **Honest receipts.** A move counts what arrived on the other side, not what left, and says why it stopped short: "Took 3 of 10 bread from the chest at 3 -60 0: it had no more. It holds nothing."
+- **A shift-click primitive** (`FakePlayer.quickMove`), the only new code that touches server internals. A part stack is moved by holding back the rest, the way a player splits a stack first.
+- **The prompt** tells the planner that chests belong to players: take from one only when the player asked, and when they point to one, take from it instead of gathering again.
+
+Checked on a local Paper 26.3 build 169 server with stand-in models: both new agent suite tasks (`say-chest`, `say-furnace`), and by hand a split stack into a barrel, dirt refused by a furnace, a short take, a chest with a block on its lid, a dungeon loot chest, an ender chest, a non-container, the wrong block at a spot, a furnace's output, a walk to a trapped chest found by sight, and a double chest read as one window. No suite run in Docker yet.
+
+Next for containers:
+
+- Run `say-chest` and `say-furnace` in the agent suite (`scripts/long-tasks.sh 1 agent say-chest,say-furnace`), then with a real model.
+- A plain `get` still never looks in chests. Letting `get_items` count a chest the player names as a source is the natural next step.
+- Remembering what each chest holds (the "notebook" in `02-how-we-make-it-better.md`), so the helper does not have to open one to know.
 
 Next:
 
@@ -362,7 +384,7 @@ Code knows:
 
 Inside a task, the model does three things: choose the move before a gather, hunt, grow, or fill, choose again when that search is empty, and choose again when any step fails. A third failure stops the task without another call.
 
-Still not scripted, because they are a judgment or a different kind of action: building a shelter, fishing, villager trades, opening chests, and killing creepers for gunpowder. A creeper chase that just walks up and hits it blows the helper up.
+Still not scripted, because they are a judgment or a different kind of action: building a shelter, fishing, villager trades, and killing creepers for gunpowder. Chests and furnaces are opened only by a mission's `look_in`, `take_from` and `put_in`, never by a get on its own. A creeper chase that just walks up and hits it blows the helper up.
 
 ### Known gaps
 

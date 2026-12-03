@@ -360,11 +360,13 @@ With no key, `scripts/scripted_model.py` can stand in for the models. It answers
 | say-logs-stone | "get 4 logs and 4 cobblestone, then come back to me" | Done, with two `get_items` calls and then `come_to` |
 | say-carrying | "what are you carrying?" | One desk turn, `inventory`, and no mission |
 | say-bedrock | "get me bedrock" | No mission, and it says why it cannot |
+| say-chest | "take the iron ingots out of that chest", next to a chest of 5 iron ingots | Done, with `look_in` and `take_from` going through |
+| say-furnace | "put your raw iron and 2 coal in the furnace", with 8 raw iron and 2 coal, next to a furnace | Done, with `put_in` going through |
 | diamonds | `get 1 diamond`, with the deep kit | Done, as in the skills suite |
 | sheep | `get 2 white_wool` | Done, as in the skills suite |
 | bedrock | `get 1 bedrock` | Stopped with a reason, as in the skills suite |
 
-The two-item trip and the question have no typed command of their own, so they have no typed twin.
+The two-item trip, the question, and the two container trips have no typed command of their own, so they have no typed twin. The container trips build their chest and furnace three blocks east of the helper before the request (`setup` on the task).
 
 A spoken trip ends at the first of these lines in `results.jsonl`: its mission's line, the line of the task a plain get started, or a desk turn that started neither. Each record also keeps the mission's calls, its turns, its planner calls, and the cost of every model call in the trip, desk turns included. The summary's notes show turns, planner calls and cost for each run, and what went wrong for a run that failed. The trip's text file lists each call and whether the game confirmed it.
 
