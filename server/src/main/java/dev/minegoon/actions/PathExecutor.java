@@ -126,7 +126,11 @@ public final class PathExecutor {
 
     private static final Order GO = new Go();
     private static final Order DONE = new Done();
-    /** The checkpoint runs at every step, and at least this often while a step drags on. */
+    /**
+     * The checkpoint runs this often. Its reads of the world take the worker away
+     * for a tick or more, and keys are held only for the tick they are pressed, so
+     * at every step it would leave a running body coasting on a third of its ticks.
+     */
     private static final int CHECK_TICKS = 20;
 
     private final Body body;
@@ -228,7 +232,7 @@ public final class PathExecutor {
                     return gaveUp(failed.why());
                 }
             }
-            if (run.advanced || ++sinceCheck >= CHECK_TICKS) {
+            if (++sinceCheck >= CHECK_TICKS) {
                 checkpoint.check();
                 sinceCheck = 0;
             }
@@ -258,7 +262,6 @@ public final class PathExecutor {
         private Location last;
         /** How far the body went over the last tick. */
         private Vector moved = new Vector();
-        boolean advanced;
 
         Run(List<Step> steps) {
             this.steps = steps;
@@ -287,7 +290,6 @@ public final class PathExecutor {
                 return new Dig(occupied);
             }
             Pos feet = feet(at, player);
-            advanced = false;
             routeTicks++;
             if (sync(feet)) {
                 offRoute = 0;
@@ -393,7 +395,6 @@ public final class PathExecutor {
                 furthest = step;
                 stepTicks = 0;
                 digs = 0;
-                advanced = true;
             }
             index = step;
         }
