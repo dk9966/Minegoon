@@ -48,6 +48,26 @@ class PathfinderTest {
     }
 
     @Test
+    void walksAStraightLineToAGoalOffTheCompassLines() {
+        Pos goal = new Pos(30, 0, 11);
+        Path path = find(new Grid(), Kit.BARE, goal);
+        assertTrue(path.complete());
+        assertEquals(30, path.steps().size());
+        for (Step step : path.steps()) {
+            double onLine = step.to().x() * (double) goal.z() / goal.x();
+            assertTrue(Math.abs(step.to().z() - onLine) <= 0.5, step.toString());
+        }
+    }
+
+    @Test
+    void stepsAroundWhatStandsOnTheStraightLine() {
+        Grid grid = new Grid().fill(6, 0, 2, 6, 1, 3, STONE);
+        Path path = find(grid, Kit.BARE, new Pos(12, 0, 5));
+        assertTrue(path.complete());
+        assertTrue(path.steps().stream().noneMatch(step -> step.to().x() == 6 && step.to().z() >= 2 && step.to().z() <= 3));
+    }
+
+    @Test
     void jumpsUpAStepAndWalksOffTheOtherSide() {
         Grid grid = new Grid().fill(3, 0, -10, 3, 0, 10, STONE);
         Path path = find(grid, Kit.BARE, new Pos(6, 0, 0));

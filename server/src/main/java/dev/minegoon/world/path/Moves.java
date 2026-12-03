@@ -210,6 +210,23 @@ final class Moves {
         sink.offer(Move.DIAGONAL, nx, y, nz, (a && b ? run : Costs.WALK) * Costs.DIAGONAL, false);
     }
 
+    /**
+     * What a step along the ground to the next block straight or diagonally on
+     * this level costs, with nothing to dig, place, open, or wade through, and
+     * both corners of a diagonal clear, or {@link #INF}.
+     */
+    double flat(int x, int y, int z, int dx, int dz) {
+        int nx = x + dx;
+        int nz = z + dz;
+        if (!roomy(nx, y, nz) || !standable(nx, y - 1, nz)) {
+            return INF;
+        }
+        if (dx == 0 || dz == 0) {
+            return run;
+        }
+        return roomy(nx, y, z) && roomy(x, y, nz) ? run * Costs.DIAGONAL : INF;
+    }
+
     /** Up a ladder, or straight up on a block placed underfoot. */
     private void up(int x, int y, int z, int here, boolean grounded, Sink sink) {
         double head = head(x, y + 2, z);
@@ -280,6 +297,11 @@ final class Moves {
     private boolean clear(int x, int y, int z) {
         int cell = traits(x, y, z);
         return has(cell, PASSABLE) && !has(cell, WATER);
+    }
+
+    /** Room for the body, feet and head, with nothing there that hurts. */
+    private boolean roomy(int x, int y, int z) {
+        return clear(x, y, z) && clear(x, y + 1, z) && !hurts(x, y, z);
     }
 
     private boolean hurts(int x, int y, int z) {

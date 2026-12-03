@@ -1,6 +1,7 @@
 package dev.minegoon.actions;
 
 import static dev.minegoon.world.Traits.CLIMBABLE;
+import static dev.minegoon.world.Traits.FRAGILE;
 import static dev.minegoon.world.Traits.HARMFUL;
 import static dev.minegoon.world.Traits.OPENABLE;
 import static dev.minegoon.world.Traits.PASSABLE;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 import org.bukkit.Location;
 import org.bukkit.block.data.Openable;
@@ -35,10 +37,11 @@ import org.bukkit.util.Vector;
 
 /**
  * Drives the body along a route with the keys a player would press, one game
- * tick at a time: forward, sprint and jump, head turned the way it goes. Blocks
- * in the way are dug, doors and gates opened and closed again behind, and
- * missing floors placed, from the live world just before the step that needs
- * them. Every tick it works out which step the body is on
+ * tick at a time: forward, strafe, sprint and jump, head turned the way it goes.
+ * It runs along the ground, in a straight line where it can, and jumps to go up,
+ * over a gap, out of water, or for speed down a long straight run. Blocks in the way are dug, doors and gates opened
+ * and closed again behind, and missing floors placed, from the live world just
+ * before the step that needs them. Every tick it works out which step the body is on
  * from where the body really is, so being pushed back or carried ahead does not
  * derail it. It gives up, for a replan, when the body is somewhere the route
  * does not go, or a step runs well over its planned ticks.
@@ -49,7 +52,10 @@ public final class PathExecutor {
     public static final double PLAN_AHEAD = 150;
 
     private static final Logger LOG = Logger.getLogger("Minegoon");
-    /** A sprint-jump covers several blocks before it lands, and that landing still has to count as on the route. */
+    /**
+     * A leap over a gap, or a straight line cut across the grid, covers several
+     * steps at once, and where the body comes down still has to count as on the route.
+     */
     private static final int LOOK_AHEAD = 8;
     private static final int LOOK_BACK = 3;
     private static final int OFF_ROUTE_TICKS = 40;
@@ -66,6 +72,23 @@ public final class PathExecutor {
     /** A running jump leaves from this far past the centre of the last block: the edge, with a tick to spare. */
     private static final double TAKE_OFF = 0.45;
     private static final double ASCEND_JUMP = 1.2;
+    /** Closer than this to a step's line, the 0.6-wide body rises wholly inside the step's columns. */
+    private static final double LINED_UP = 0.2;
+    /** How far ahead on a step's line the legs aim while squaring up to it. */
+    private static final double LEAD = 0.3;
+    private static final double HALF_WIDTH = 0.3;
+    /** The head turns only to a point at least this far off, or a tiny offset swings it right round. */
+    private static final double LOOK_NEAR = 1;
+    /** Blocks of straight line ahead a running jump needs. A sprint-jump carries about four. */
+    private static final double RUNWAY = 6;
+    /** Blocks a tick: a walk or faster, so a jump never starts from a standstill or a turn. */
+    private static final double RUNNING = 0.2;
+    /** How closely the last tick's movement points at the block ahead for a running jump: within about 8 degrees. */
+    private static final double STRAIGHT = Math.cos(Math.toRadians(8));
+    /** Sprinting is for running forward, not for a sidestep onto a centre. */
+    private static final float SPRINT_FORWARD = 0.8f;
+    /** Spacing of the points checked along a straight line ahead, well under the body's width. */
+    private static final double SIGHT_STEP = 0.25;
     /** Feet this far above the block's floor clear the block about to be placed under them. */
     private static final double PILLAR_PLACE = 1.02;
     private static final float CREEP = 0.4f;
@@ -207,6 +230,9 @@ public final class PathExecutor {
         private int routeTicks;
         private int offRoute;
         private int digs;
+        private Location last;
+        /** How far the body went over the last tick. */
+        private Vector moved = new Vector();
         boolean advanced;
 
         Run(List<Step> steps) {
@@ -224,6 +250,8 @@ public final class PathExecutor {
         Order tick() {
             Player player = body.player();
             Location at = player.getLocation();
+            moved = last == null ? new Vector() : at.toVector().subtract(last.toVector());
+            last = at;
             closeBehind(player);
             Step step = steps.get(index);
             // A vine under the feet makes forward climb instead of walk. Break it before the step is judged,
@@ -415,91 +443,170 @@ public final class PathExecutor {
             return null;
         }
 
+        /**
+         * The head and the legs work apart, as a player's do. The head turns to
+         * where the route goes, steadily. The legs press forward and strafe toward
+         * where the body must be, so getting onto a centre close by, or back to one
+         * just overshot, never swings the head round.
+         */
         private Controls controls(Step step, Step next, Location at, Player player) {
             Pos to = step.to();
             double distance = offCentre(to, at);
             boolean grounded = FakePlayer.grounded(player);
             boolean wet = player.isInWater();
-            aim(step, at, player);
-            // Only the block the route has to stop on is taken slowly. Zeroing forward on every
-            // centre cuts the speed that sprint and a jump had just built up.
-            boolean stop = needsCentre(next);
-            float forward = 1;
-            if (stop && distance <= ARRIVED) {
-                forward = 0;
-            } else if (stop && distance < SLOW_DOWN) {
-                forward = CREEP;
+            Pos toward = ahead(step, at);
+            // In the air the head stays as it left the ground; turning there is what looks like a spin.
+            if (settled(player)) {
+                face(toward, at, player);
             }
-            boolean sprint = forward == 1f && step.move().horizontal();
+            // Only the block the route has to stop on is taken slowly. Easing off on every
+            // centre cuts the speed the sprint had just built up.
+            boolean stop = needsCentre(next);
+            float press = 1;
+            if (stop && distance <= ARRIVED) {
+                press = 0;
+            } else if (stop && distance < SLOW_DOWN) {
+                press = CREEP;
+            }
+            boolean sprint = press == 1f && step.move().horizontal();
             boolean jump = wet;
             switch (step.move()) {
-                case TRAVERSE, DIAGONAL -> jump |= hop(at, player, grounded, sprint);
-                case SWIM, DESCEND, FALL -> jump |= grounded && FakePlayer.bumped(player) && openAbove(at);
-                case ASCEND -> jump |= (grounded || FakePlayer.climbing(player)) && distance < ASCEND_JUMP;
+                case TRAVERSE, DIAGONAL -> jump |= grounded && (runway(step, toward, at) || bump(player, at));
+                case SWIM, DESCEND, FALL -> jump |= grounded && bump(player, at);
+                case ASCEND -> jump |= (grounded || FakePlayer.climbing(player)) && distance < ASCEND_JUMP
+                    && across(step, at) <= LINED_UP;
                 case PARKOUR -> {
                     sprint = true;
                     jump |= grounded && along(step, at) >= TAKE_OFF;
                 }
                 case PILLAR -> {
-                    forward = grounded && distance > CENTERED ? CREEP : 0;
-                    jump |= forward == 0 && grounded;
+                    press = grounded && distance > CENTERED ? CREEP : 0;
+                    jump |= press == 0 && grounded;
                     Pos cell = step.from();
                     if (!grounded && at.getY() >= cell.y() + PILLAR_PLACE && has(traits(body.live(), cell), REPLACEABLE)) {
                         placer.placeAt(cell);
                     }
                 }
                 case CLIMB_UP -> {
-                    forward = distance > CENTERED ? CREEP : 0;
+                    press = distance > CENTERED ? CREEP : 0;
                     jump = true;
                 }
                 // On a ladder or vine, pressing into anything climbs up instead.
-                case CLIMB_DOWN, DOWNWARD -> forward = distance > CENTERED && !FakePlayer.climbing(player) ? CREEP : 0;
+                case CLIMB_DOWN, DOWNWARD -> press = distance > CENTERED && !FakePlayer.climbing(player) ? CREEP : 0;
             }
             // Sneaking keeps a hanging body on the vine, but on the ground it also stops the body at the edge it is leaving.
             boolean hold = !grounded && FakePlayer.climbing(player) && step.move().horizontal()
                 && step.to().y() >= step.from().y() && !jump;
-            return new Controls(forward, 0, jump, sprint && !hold, hold);
+            double x = toward.x() + 0.5 - at.getX();
+            double z = toward.z() + 0.5 - at.getZ();
+            // Rising beside the column, the shoulder catches whatever stands next to the step. Square up to its line first.
+            if (step.move() == Move.ASCEND && across(step, at) > LINED_UP) {
+                double lead = Math.min(along(step, at) + LEAD, 1);
+                x = step.from().x() + 0.5 + step.dx() * lead - at.getX();
+                z = step.from().z() + 0.5 + step.dz() * lead - at.getZ();
+            }
+            double yaw = Math.toRadians(player.getLocation().getYaw());
+            double length = Math.max(Math.hypot(x, z), 1e-6);
+            float forward = (float) (press * (z * Math.cos(yaw) - x * Math.sin(yaw)) / length);
+            float strafe = (float) (press * (x * Math.cos(yaw) + z * Math.sin(yaw)) / length);
+            sprint &= forward >= SPRINT_FORWARD;
+            return new Controls(forward, strafe, jump, sprint && !hold, hold);
         }
 
         /**
-         * Sprint-jump on flat ground. In the open the jump is held, so it happens
-         * again the tick the body lands. Under a two-block ceiling it is tapped
-         * every {@link Pace#HEADHITTER} ticks: holding it there just bonks the
-         * ceiling and the run stutters. A bump only jumps when there is room to
-         * rise, which is how a one-block step is climbed without hopping in a tunnel.
+         * Where the legs head: the farthest block ahead the body can walk to in a
+         * straight line without leaving the route, so a route that steps around
+         * the grid is walked as one line. The step's own end otherwise.
          */
-        private boolean hop(Location at, Player player, boolean grounded, boolean sprint) {
-            if (!grounded) {
-                return false;
-            }
-            Pace.Kind kind = sprint
-                ? Pace.kind(steps, index, (x, y, z) -> traits(body.live(), new Pos(x, y, z)))
-                : Pace.Kind.NONE;
-            return switch (kind) {
-                case OPEN -> true;
-                case LOW -> routeTicks % Pace.HEADHITTER == 0;
-                case NONE -> FakePlayer.bumped(player) && openAbove(at);
-            };
-        }
-
-        /** Faces the block ahead once this one is half done, so the head never snaps back to a block already passed. */
-        private void aim(Step step, Location at, Player player) {
-            Step look = step;
-            double span = Math.abs(step.dx()) + Math.abs(step.dz());
-            if (span > 0 && along(step, at) > span * 0.5) {
-                int last = Math.min(steps.size() - 1, index + 2);
-                for (int i = index; i < last; i++) {
-                    Step ahead = steps.get(i + 1);
-                    if (!straightOn(steps.get(i), ahead)) {
-                        break;
-                    }
-                    look = ahead;
+        private Pos ahead(Step step, Location at) {
+            int last = index;
+            if (plain(step)) {
+                while (last + 1 < Math.min(steps.size(), index + LOOK_AHEAD) && plain(steps.get(last + 1))) {
+                    last++;
                 }
             }
-            Pos to = look.to();
-            if (offCentre(to, at) > ARRIVED) {
-                Look.toward(player, to.x() + 0.5, to.z() + 0.5);
+            for (int k = last; k > index; k--) {
+                if (inSight(steps.get(k).to(), k, at)) {
+                    return steps.get(k).to();
+                }
             }
+            return step.to();
+        }
+
+        /**
+         * Turns the head toward {@code toward} unless it is closer than {@link #LOOK_NEAR}.
+         * Facing a point right beside the body, a tiny offset turns the head right
+         * round; the legs finish those last steps on their own.
+         */
+        private void face(Pos toward, Location at, Player player) {
+            if (offCentre(toward, at) >= LOOK_NEAR) {
+                Look.toward(player, toward.x() + 0.5, toward.z() + 0.5);
+            }
+        }
+
+        /**
+         * A running jump on flat ground, only while the body already runs straight
+         * at a block at least {@link #RUNWAY} away, along a line with room to jump
+         * and no farmland to trample. A jump lands well before that block, so the
+         * head never has to turn in the air and the run never overshoots a turn.
+         */
+        private boolean runway(Step step, Pos toward, Location at) {
+            double x = toward.x() + 0.5 - at.getX();
+            double z = toward.z() + 0.5 - at.getZ();
+            double length = Math.hypot(x, z);
+            double speed = Math.hypot(moved.getX(), moved.getZ());
+            if (!plain(step) || length < RUNWAY || speed < RUNNING
+                || (moved.getX() * x + moved.getZ() * z) / (speed * length) < STRAIGHT) {
+                return false;
+            }
+            return everyPoint(at, toward, (px, pz) -> {
+                Pos centre = new Pos((int) Math.floor(px), toward.y(), (int) Math.floor(pz));
+                return !has(traits(body.live(), centre.offset(0, -1, 0)), FRAGILE)
+                    && corners(px, pz, toward.y() + 2, cell -> clear(traits(body.live(), cell)));
+            });
+        }
+
+        /** Walked into a one-block step with room to rise over it: the way up without hopping in a tunnel. */
+        private boolean bump(Player player, Location at) {
+            return FakePlayer.bumped(player) && openAbove(at);
+        }
+
+        /**
+         * Walking straight from here to the centre of {@code target} keeps the body's
+         * centre over the floor of the steps up to {@code last}, with room around the
+         * body the whole way, so the executor still knows which step it is on.
+         */
+        private boolean inSight(Pos target, int last, Location at) {
+            return everyPoint(at, target, (px, pz) -> {
+                Pos centre = new Pos((int) Math.floor(px), target.y(), (int) Math.floor(pz));
+                return onSteps(centre, last) && has(traits(body.live(), centre.offset(0, -1, 0)), STANDABLE)
+                    && corners(px, pz, target.y(), this::roomy);
+            });
+        }
+
+        /** Each of the four cells under the corners of a body centred here, at level {@code y}. */
+        private boolean corners(double px, double pz, int y, Predicate<Pos> test) {
+            for (double cx : new double[] {px - HALF_WIDTH, px + HALF_WIDTH}) {
+                for (double cz : new double[] {pz - HALF_WIDTH, pz + HALF_WIDTH}) {
+                    if (!test.test(new Pos((int) Math.floor(cx), y, (int) Math.floor(cz)))) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private boolean onSteps(Pos cell, int last) {
+            for (int i = index; i <= last; i++) {
+                if (steps.get(i).allows(cell)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean roomy(Pos feet) {
+            return clear(traits(body.live(), feet)) && clear(traits(body.live(), feet.offset(0, 1, 0)));
         }
 
         /** Clicking the lower half of a door opens the upper half too. */
@@ -552,13 +659,41 @@ public final class PathExecutor {
         return step != null && (step.move() == Move.CLIMB_UP || step.move() == Move.CLIMB_DOWN);
     }
 
-    private static boolean straightOn(Step step, Step next) {
-        return step.move().horizontal() && next.move().horizontal()
-            && step.dx() == next.dx() && step.dz() == next.dz();
+    /** Walking along the ground on one level, with no floor to place. */
+    private static boolean plain(Step step) {
+        return (step.move() == Move.TRAVERSE || step.move() == Move.DIAGONAL) && !step.places();
+    }
+
+    private static boolean clear(int traits) {
+        return has(traits, PASSABLE) && !has(traits, WATER | HARMFUL | UNKNOWN | OPENABLE);
+    }
+
+    @FunctionalInterface
+    private interface Point {
+        boolean holds(double x, double z);
+    }
+
+    /** {@code point} holds at every {@link #SIGHT_STEP} along the straight line from the body to the centre of {@code target}. */
+    private static boolean everyPoint(Location at, Pos target, Point point) {
+        double x = target.x() + 0.5 - at.getX();
+        double z = target.z() + 0.5 - at.getZ();
+        int samples = (int) Math.ceil(Math.hypot(x, z) / SIGHT_STEP);
+        for (int s = 1; s <= samples; s++) {
+            if (!point.holds(at.getX() + x * s / samples, at.getZ() + z * s / samples)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static double offCentre(Pos cell, Location at) {
         return Math.hypot(cell.x() + 0.5 - at.getX(), cell.z() + 0.5 - at.getZ());
+    }
+
+    /** How far the body is to one side of the line through the centres of a straight step's blocks. */
+    private static double across(Step step, Location at) {
+        Pos from = step.from();
+        return Math.abs((at.getX() - from.x() - 0.5) * step.dz() - (at.getZ() - from.z() - 0.5) * step.dx());
     }
 
     /** How far past the centre of the step's first block the body is, along the step's direction. */
