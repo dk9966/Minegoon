@@ -60,7 +60,8 @@ class Task:
     `kit` is handed over after the reset, as item:count. An `impossible` task
     passes when the helper stops it with a reason instead of trying forever.
     With `said` set, the request is said to the helper by name instead, and
-    `check` reads the trip's record: it names what went wrong, or is empty."""
+    `check` reads the trip's record: it names what went wrong, or is empty.
+    `setup` builds what the trip needs around the helper, after the kit."""
     id: str
     count: int
     item: str
@@ -71,6 +72,7 @@ class Task:
     impossible: bool = False
     said: str | None = None
     check: Callable[[dict], str] | None = None
+    setup: Callable[[Lane], None] | None = None
 
 
 # Time limits are a little over twice a good run. A trip still going then is lost.
@@ -161,6 +163,24 @@ def refused(record: dict) -> str:
     return ""
 
 
+def used(*tools: str) -> Callable[[dict], str]:
+    """Done, with every one of these tools called and each call going through."""
+    def check(record: dict) -> str:
+        ok = {call["tool"] for call in record["calls"] if call["ok"]}
+        missing = [tool for tool in tools if tool not in ok]
+        return ended(record, "done") or (f"no {', '.join(missing)} that went through" if missing else "")
+    return check
+
+
+def chest_and_furnace(lane: Lane) -> None:
+    """A chest holding 5 iron ingots three blocks east of the helper, and a furnace beside it."""
+    x, y, z = position(lane.helper)
+    y = ground(lane, x, y, z)
+    in_lane(lane, "setblock", str(x + 3), str(y), str(z),
+            'chest{Items:[{Slot:0b,id:"minecraft:iron_ingot",count:5}]}')
+    in_lane(lane, "setblock", str(x + 3), str(y), str(z + 2), "furnace")
+
+
 # Said to the helper by name, so a model reads them. The plain gets after them
 # are the typed commands for the same work, to check the fast path did not change.
 # The two-item trip and the question have no typed command of their own.
@@ -171,6 +191,10 @@ AGENT = (
          check=came_back),
     Task("say-carrying", 0, "inventory", 60, said="what are you carrying?", check=told_inventory),
     Task("say-bedrock", 1, "bedrock", 2 * 60, said="get me bedrock", check=refused),
+    Task("say-chest", 5, "iron_ingot", 2 * 60, said="take the iron ingots out of that chest",
+         check=used("look_in", "take_from"), setup=chest_and_furnace),
+    Task("say-furnace", 8, "raw_iron", 2 * 60, ("raw_iron:8", "coal:2"),
+         said="put your raw iron and 2 coal in the furnace", check=used("put_in"), setup=chest_and_furnace),
     Task("diamonds", 1, "diamond", 15 * 60, DEEP_KIT),
     Task("sheep", 2, "white_wool", 5 * 60),
     Task("bedrock", 1, "bedrock", 2 * 60, impossible=True),
@@ -896,6 +920,8 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
     prepare_lane(lane)
     move_to(lane, spot)
     hand_kit(lane, task)
+    if task.setup:
+        task.setup(lane)
     target = carve(lane, task.course) if task.course else []
     before = result_count(lane.data, lane.name)
     offset = log_size(lane.data)

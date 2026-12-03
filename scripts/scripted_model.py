@@ -50,6 +50,14 @@ MISSIONS = (
         ("get_items", {"item": "oak_log", "count": 4}),
         ("come_to", {}),
     ]),
+    (("iron", "chest"), ["Look in the chest", "Take 5 iron_ingot from it"], [have("iron_ingot", 5)], [
+        ("look_in", {"block": "chest"}),
+        ("take_from", {"block": "chest", "item": "iron_ingot", "count": 5}),
+    ]),
+    (("raw iron", "furnace"), ["Put 8 raw_iron and 2 coal in the furnace"], [], [
+        ("put_in", {"block": "furnace", "item": "raw_iron", "count": 8}),
+        ("put_in", {"block": "furnace", "item": "coal", "count": 2}),
+    ]),
 )
 
 
