@@ -20,11 +20,13 @@ import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
 import dev.minegoon.trips.Gatherer;
 import dev.minegoon.trips.Homecoming;
+import dev.minegoon.trips.Lender;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -103,6 +105,9 @@ public final class Foreman {
     private static final ItemSet WEAPONS =
         ItemSet.of(Tag.ITEMS_SWORDS.getValues()).union(ItemSet.of(Tag.ITEMS_AXES.getValues()));
     private static final Option KEEP_GOING = new Option("keep", "keep working through the night", "");
+    private static final Option GOT_IT = new Option("got_it", "use what I got from the player", "Got it, thanks.");
+    private static final List<Lender.Kind> KIT = List.of(Lender.Kind.SHIELD, Lender.Kind.HELMET,
+        Lender.Kind.CHESTPLATE, Lender.Kind.LEGGINGS, Lender.Kind.BOOTS);
 
     private final Body body;
     private final JobBoard board;
@@ -120,6 +125,8 @@ public final class Foreman {
     private final Set<Long> upgraded = new HashSet<>();
     /** Recover jobs already put to the gate. */
     private final Set<Long> weighed = new HashSet<>();
+    /** Gear kinds the player was already offered the chance to lend this task. */
+    private final Set<Lender.Kind> decided = EnumSet.noneOf(Lender.Kind.class);
     /** Tasks whose first trip packed what only the surface has, for every trip. */
     private final Set<Long> packed = new HashSet<>();
     /** Jobs queued to pack supplies rather than for the goal itself. */
@@ -130,7 +137,8 @@ public final class Foreman {
     };
     private boolean feeding;
     private boolean replacingTool;
-    private boolean rearming;
+    /** What the last kit check found missing, and whether it was night. */
+    private String lastKit;
     private boolean bedding;
     private boolean sheltered;
     /** Tonight it chose the caves over waiting up top, so packing up top is not started again. */
@@ -462,22 +470,24 @@ public final class Foreman {
     private void resetSupplies() {
         feeding = false;
         replacingTool(false);
-        rearming = false;
+        lastKit = null;
         bedding = false;
         sheltered = false;
         headedDown = false;
         supplied.clear();
         upgraded.clear();
         weighed.clear();
+        decided.clear();
         packed.clear();
         packingJobs.clear();
     }
 
     /**
      * Standing rules that are just how the game works: eat before you collapse,
-     * replace a dying tool, carry what a dangerous trip needs, carry a weapon
-     * after dark, and sleep when night catches you in the open. Each one is put
-     * to the gate before it runs. Returns true when it queued work in front.
+     * borrow gear rather than make it, replace a dying tool, carry what a
+     * dangerous trip needs, carry a weapon after dark, and sleep when night
+     * catches you in the open. Each one is put to the gate before it runs.
+     * Returns true when it queued work in front.
      */
     private boolean prepare(Task task, Job job) {
         if (job.step() instanceof Step.Meal || job.step() instanceof Step.Shelter) {
@@ -499,7 +509,7 @@ public final class Foreman {
         if (job.step() instanceof Step.Recover) {
             return weighed.add(job.id()) && leaveBehind(task, job);
         }
-        if (shelter(task) || upgrade(task, job)) {
+        if (planGear(task) || shelter(task) || upgrade(task, job)) {
             return true;
         }
         Material worn = wornTool(job);
@@ -512,26 +522,12 @@ public final class Foreman {
                 return true;
             }
         }
-        if (supply(task, job)) {
+        if (supply(task, job) || kit(task, job)) {
             return true;
         }
         if (!crew.sleeper().night()) {
-            rearming = false;
             bedding = false;
             return false;
-        }
-        if (!hasWeapon() && !rearming && !WEAPONS.contains(task.goal())) {
-            rearming = true;
-            List<Step> axe = provision(ItemSet.of(Material.STONE_AXE), 1);
-            if (axe != null && decide(new Proposal(task, "It's night and I have nothing to fight with.", List.of(
-                    new Option("make", "make a stone axe first", "It's night, so I'll make a stone axe first."),
-                    new Option("keep", "keep working without a weapon", "")))).equals("make")) {
-                board.addAllFront(task.id(), axe);
-                return true;
-            }
-        }
-        if (hasWeapon()) {
-            rearming = false;
         }
         if (!crew.sleeper().nightOnSurface() || job.step() instanceof Step.Sleep || bedding
             || Tag.ITEMS_BEDS.isTagged(task.goal())) {
@@ -587,21 +583,156 @@ public final class Foreman {
         return true;
     }
 
-    /** A replacement for a tool about to break, if what is held can make one and the gate agrees. */
+    /** A replacement for a tool about to break: borrowed, or made if what is held can make one. */
     private boolean replace(Task task, Material worn) {
         String name = ItemSet.key(worn).replace('_', ' ');
+        Set<Lender.Kind> kind = kinds(Set.of(worn));
         List<Step> steps = provision(ItemSet.of(worn), held(worn) + 1);
-        if (steps == null) {
+        if (steps == null && undecided(kind).isEmpty()) {
             say("My " + name + " is about to break and I can't make another yet, so I'll use it up.");
             return false;
         }
-        if (decide(new Proposal(task, "My " + name + " is about to break.", List.of(
-                new Option("make", "make another", "My " + name + " is about to break. I'll make another."),
-                new Option("use_up", "use it up", "I'll use my " + name + " up.")))).equals("make")) {
+        Option useUp = new Option("skip", "use it up", steps == null
+            ? "My " + name + " is about to break and I can't make another yet, so I'll use it up."
+            : "I'll use my " + name + " up.");
+        List<Option> options = steps == null ? List.of(useUp) : List.of(
+            new Option("craft", "make another", "My " + name + " is about to break. I'll make another."), useUp);
+        if (decideGear(task, "My " + name + " is about to break.", options, kind).equals("craft")) {
             board.addAllFront(task.id(), steps);
             return true;
         }
         return false;
+    }
+
+    /**
+     * Gear the plan makes that the player may lend instead: a borrowed iron
+     * pickaxe skips the whole wooden-to-stone chain, so borrowing plans the
+     * task again from what is held. Not for gear the player asked for.
+     */
+    private boolean planGear(Task task) {
+        Set<Material> crafted = new HashSet<>();
+        for (Job job : unfinished(task.id())) {
+            if (job.step() instanceof Step.Craft craft) {
+                crafted.addAll(craft.output().members());
+            }
+        }
+        crafted.removeAll(task.goalItems().members());
+        Set<Lender.Kind> lacking = undecided(kinds(crafted));
+        lacking.removeAll(kinds(body.main().call(this::inventory).keySet()));
+        if (lacking.isEmpty()) {
+            return false;
+        }
+        String names = lacking.stream().map(Lender.Kind::key).collect(Collectors.joining(" and a "));
+        if (!decideGear(task, "My plan makes a " + names + ", which I don't have.", List.of(
+                new Option("craft", "make it as planned", "")), lacking).equals(GOT_IT.id())) {
+            return false;
+        }
+        replan(task.id(), task.avoid());
+        return true;
+    }
+
+    /**
+     * Something to fight with, a shield, and armor before a world job. The
+     * player may lend what is missing. Otherwise, after dark, it makes a stone
+     * axe, since nothing else keeps mobs off; shields come from the upgrade
+     * rule and armor is never made here. Checked again whenever what is
+     * missing changes, or night falls.
+     */
+    private boolean kit(Task task, Job job) {
+        if (!inTheWorld(job.step())) {
+            return false;
+        }
+        Set<Lender.Kind> held = kinds(body.main().call(this::inventory).keySet());
+        Set<Lender.Kind> missing = EnumSet.noneOf(Lender.Kind.class);
+        if (!hasWeapon() && !WEAPONS.contains(task.goal())) {
+            missing.add(Lender.Kind.SWORD);
+            missing.add(Lender.Kind.AXE);
+        }
+        KIT.stream().filter(kind -> !held.contains(kind) && !kind.holds(task.goal())).forEach(missing::add);
+        boolean night = crew.sleeper().night();
+        String key = missing + (night ? " at night" : "");
+        if (missing.isEmpty() || key.equals(lastKit)) {
+            return false;
+        }
+        lastKit = key;
+        List<Step> axe = missing.contains(Lender.Kind.SWORD) ? provision(ItemSet.of(Material.STONE_AXE), 1) : null;
+        Option skip = new Option("skip", "go without", "");
+        Option craft = new Option("craft", "make a stone axe first",
+            (night ? "It's night, so I'll" : "I'll") + " make a stone axe first.");
+        List<Option> options = axe == null ? List.of(skip) : night ? List.of(craft, skip) : List.of(skip, craft);
+        if (undecided(missing).isEmpty() && options.getFirst() == skip) {
+            return false;
+        }
+        String situation = "I have " + lacking(missing) + (night ? ", and it's night." : ".");
+        if (decideGear(task, situation, options, missing).equals("craft")) {
+            board.addAllFront(task.id(), axe);
+            return true;
+        }
+        return false;
+    }
+
+    /** What is missing, said the way a player would: "nothing to fight with, no shield, and no armor". */
+    private static String lacking(Set<Lender.Kind> missing) {
+        List<String> parts = new ArrayList<>();
+        if (missing.contains(Lender.Kind.SWORD)) {
+            parts.add("nothing to fight with");
+        }
+        if (missing.contains(Lender.Kind.SHIELD)) {
+            parts.add("no shield");
+        }
+        List<Lender.Kind> armor = KIT.stream().filter(kind -> kind != Lender.Kind.SHIELD).toList();
+        if (missing.containsAll(armor)) {
+            parts.add("no armor");
+        } else {
+            armor.stream().filter(missing::contains).forEach(kind -> parts.add("no " + kind.key()));
+        }
+        return parts.size() == 1 ? parts.getFirst()
+            : String.join(", ", parts.subList(0, parts.size() - 1)) + " and " + parts.getLast();
+    }
+
+    /**
+     * Puts a rule about gear to the gate. For kinds the player has not been
+     * offered yet this task, it also offers {@link #GOT_IT}, which holds only
+     * when the helper now has more of them; otherwise the rule's first option
+     * stands.
+     */
+    private String decideGear(Task task, String situation, List<Option> options, Set<Lender.Kind> kinds) {
+        Set<Lender.Kind> open = undecided(kinds);
+        if (open.isEmpty()) {
+            return decide(new Proposal(task, situation, options));
+        }
+        decided.addAll(open);
+        int before = gearHeld(open);
+        List<Option> offered = new ArrayList<>(options);
+        offered.add(GOT_IT);
+        String pick = decide(new Proposal(task, situation, offered, open));
+        if (!pick.equals(GOT_IT.id()) || gearHeld(open) > before) {
+            return pick;
+        }
+        Option fallback = options.getFirst();
+        if (!fallback.say().isBlank()) {
+            say(fallback.say());
+        }
+        return fallback.id();
+    }
+
+    private Set<Lender.Kind> undecided(Set<Lender.Kind> kinds) {
+        Set<Lender.Kind> open = EnumSet.noneOf(Lender.Kind.class);
+        open.addAll(kinds);
+        open.removeAll(decided);
+        return open;
+    }
+
+    private static Set<Lender.Kind> kinds(Set<Material> items) {
+        Set<Lender.Kind> kinds = EnumSet.noneOf(Lender.Kind.class);
+        items.forEach(item -> Lender.kindOf(item).ifPresent(kinds::add));
+        return kinds;
+    }
+
+    private int gearHeld(Set<Lender.Kind> kinds) {
+        return body.main().call(this::inventory).entrySet().stream()
+            .filter(item -> Lender.kindOf(item.getKey()).filter(kinds::contains).isPresent())
+            .mapToInt(Map.Entry::getValue).sum();
     }
 
     /**
@@ -801,24 +932,32 @@ public final class Foreman {
         }
         List<Step> steps = new ArrayList<>();
         List<String> names = new ArrayList<>();
+        List<String> needs = new ArrayList<>();
+        Set<Lender.Kind> gear = EnumSet.noneOf(Lender.Kind.class);
         for (Tutor.Shortfall shortfall : tutor.missingSupplies(trip(job.step()), later, packing,
                 body.main().call(this::inventory))) {
             ItemSet items = ItemSet.of(shortfall.items());
+            needs.add(shortfall.count() + " " + items.name());
+            gear.addAll(kinds(items.members()));
             List<Step> some = provision(items, shortfall.count());
             if (some != null && (!shortfall.optional() || some.stream().noneMatch(Foreman::inTheWorld))) {
                 steps.addAll(some);
                 names.add(shortfall.count() + " " + items.name());
             }
         }
-        if (steps.isEmpty()) {
+        if (steps.isEmpty() && undecided(gear).isEmpty()) {
             return false;
         }
-        String kit = String.join(", ", names);
-        if (decide(new Proposal(task, "Before I " + job.step().describe() + ", a trip like it needs " + kit
-                + ", which I don't carry yet.", List.of(
-                new Option("pack", "get them first", "Before I " + job.step().describe() + ", I'll make sure I have "
-                    + kit + "."),
-                new Option("skip", "go without them", "")))).equals("skip")) {
+        Option skip = new Option("skip", "go without them", "");
+        List<Option> options = steps.isEmpty() ? List.of(skip) : List.of(new Option("pack", "get them first",
+            "Before I " + job.step().describe() + ", I'll make sure I have " + String.join(", ", names) + "."), skip);
+        String pick = decideGear(task, "Before I " + job.step().describe() + ", a trip like it needs "
+            + String.join(", ", needs) + ", which I don't carry yet.", options, gear);
+        if (pick.equals(GOT_IT.id())) {
+            supplied.remove(job.id());
+            return true;
+        }
+        if (!pick.equals("pack")) {
             return false;
         }
         board.addAllFront(task.id(), steps);

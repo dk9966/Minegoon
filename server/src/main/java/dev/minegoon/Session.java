@@ -4,6 +4,7 @@ import dev.minegoon.actions.Body;
 import dev.minegoon.agent.DeskTools;
 import dev.minegoon.agent.DoneWhen;
 import dev.minegoon.agent.FrontDesk;
+import dev.minegoon.agent.GearTools;
 import dev.minegoon.agent.Inbox;
 import dev.minegoon.agent.MissionRunner;
 import dev.minegoon.agent.MissionTools;
@@ -36,6 +37,7 @@ import dev.minegoon.safety.BreakPolicy;
 import dev.minegoon.safety.Zones;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
+import dev.minegoon.trips.Chests;
 import dev.minegoon.trips.Farmer;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
@@ -403,8 +405,9 @@ public final class Session {
         Inspector inspector = new Inspector(main, helper);
         Senses senses = new Senses(main, helper, vision, structures, crew.sleeper());
         inbox = new Inbox(helper::say);
+        GearTools gear = new GearTools(body, crew.homecoming(), pickup, new Chests(body, mover), retreat.homeward());
         Steward steward = new Steward(shared.router(), settings.agent().deskModel(), missions, board, inbox,
-            senses::player, List.of(senses.inventoryTool(), senses.lookAroundTool()), List.of(), senses::state, fires,
+            senses::player, List.of(senses.inventoryTool(), senses.lookAroundTool()), gear.all(), senses::state, fires,
             log, helperName);
         foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
             crew, steward, tutor, zones, results, db, log);

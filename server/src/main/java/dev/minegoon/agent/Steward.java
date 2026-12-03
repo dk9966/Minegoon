@@ -50,7 +50,7 @@ public final class Steward implements Gate {
         best of each kind; ask only for a spare they carry, or for one they likely keep in a chest. Name the item,
         and say they can drop it or tell you which chest. When they drop it, wait_for_drop. When they say it is in
         a chest, find_chests where they said, look_in_chest, and take_from_chest only what they agreed to. Never
-        take anything without their yes. Then choose got_it once you hold it, craft to make your own, or skip.
+        take anything without their yes. Choose got_it only once you hold it; otherwise pick another option.
         choose's say is the one line said in chat about your pick; leave it empty for the option's own line.
         """;
 
