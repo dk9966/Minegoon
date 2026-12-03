@@ -21,6 +21,8 @@ import dev.minegoon.trips.Homecoming;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -98,8 +100,11 @@ public final class Foreman {
     private static final Set<Material> NEVER_MADE = Set.of(Material.NETHERITE_PICKAXE, Material.DIAMOND_PICKAXE,
         Material.NETHERITE_SWORD, Material.DIAMOND_SWORD);
     /** A sword or an axe: the fighter swings either. */
-    private static final ItemSet WEAPONS =
-        ItemSet.of(Tag.ITEMS_SWORDS.getValues()).union(ItemSet.of(Tag.ITEMS_AXES.getValues()));
+    private static final ItemSet AXES = ItemSet.of(Tag.ITEMS_AXES.getValues());
+    private static final ItemSet WEAPONS = ItemSet.of(Tag.ITEMS_SWORDS.getValues()).union(AXES);
+    /** Logs enough that making an axe first saves time over chopping them all by hand. */
+    private static final int AXE_WORTH = 16;
+    private static final Duration AXE_WAIT = Duration.ofSeconds(30);
 
     private final Body body;
     private final JobBoard board;
@@ -129,6 +134,9 @@ public final class Foreman {
     private boolean sheltered;
     /** Tonight it chose the caves over waiting up top, so packing up top is not started again. */
     private boolean headedDown;
+    /** When it stops waiting for someone to hand it an axe. Null until it has asked. */
+    private Instant axeBy;
+    private boolean axeDecided;
 
     public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner, Crew crew,
                    Tutor tutor, Zones zones, Results results, Database db, Logger log) {
@@ -459,6 +467,9 @@ public final class Foreman {
         bedding = false;
         sheltered = false;
         headedDown = false;
+        axeBy = null;
+        axeDecided = false;
+        crew.retreat().await(null);
         supplied.clear();
         upgraded.clear();
         packed.clear();
@@ -467,7 +478,7 @@ public final class Foreman {
 
     /**
      * Standing rules that are just how the game works: eat before you collapse,
-     * replace a dying tool, carry what a dangerous trip needs, carry a weapon
+     * replace a dying tool, get an axe before a big log job, carry what a dangerous trip needs, carry a weapon
      * after dark, and sleep when night catches you in the open. Returns true when
      * it queued that work in front.
      */
@@ -491,7 +502,7 @@ public final class Foreman {
         if (job.step() instanceof Step.Recover) {
             return false;
         }
-        if (upgrade(task, job)) {
+        if (upgrade(task, job) || axe(task, job)) {
             return true;
         }
         Material worn = wornTool(job);
@@ -693,6 +704,36 @@ public final class Foreman {
             + (names.size() == 1 ? "it" : "them") + " first. Better gear finishes sooner.");
         board.addAllFront(task.id(), steps);
         return true;
+    }
+
+    /**
+     * A big log job with no axe: ask for one, chop by hand while waiting, and
+     * make one, stone if what is held already makes it, once none has come.
+     * Asked once per task.
+     */
+    private boolean axe(Task task, Job job) {
+        boolean bigLogJob = job.step() instanceof Step.Gather gather && gather.count() >= AXE_WORTH
+            && gather.blocks().stream().anyMatch(Tag.LOGS::isTagged);
+        if (!bigLogJob || axeDecided || inspector.have(AXES) > 0) {
+            crew.retreat().await(null);
+            return false;
+        }
+        if (axeBy == null) {
+            axeBy = Instant.now().plus(AXE_WAIT);
+            say("I don't have an axe. Toss me one if you have one, or I'll make one in "
+                + AXE_WAIT.toSeconds() + " seconds.");
+        }
+        if (Instant.now().isBefore(axeBy)) {
+            crew.retreat().await(new Retreat.Due(AXES, axeBy));
+            return false;
+        }
+        crew.retreat().await(null);
+        axeDecided = true;
+        List<Step> stone = provision(ItemSet.of(Material.STONE_AXE), 1);
+        Material axe = stone != null && stone.stream().noneMatch(Foreman::inTheWorld)
+            ? Material.STONE_AXE : Material.WOODEN_AXE;
+        return prepend(task, ItemSet.of(axe), 1, "No axe came, so I'll make a "
+            + ItemSet.key(axe).replace('_', ' ') + ".");
     }
 
     /** The rung of the best item held, counted from the top; the ladder's length when none is held. */
