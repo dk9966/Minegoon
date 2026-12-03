@@ -35,10 +35,11 @@ import org.bukkit.util.Vector;
 
 /**
  * Drives the body along a route with the keys a player would press, one game
- * tick at a time: forward, sprint and jump, head turned the way it goes. Blocks
- * in the way are dug, doors and gates opened and closed again behind, and
- * missing floors placed, from the live world just before the step that needs
- * them. Every tick it works out which step the body is on
+ * tick at a time: forward, sprint and jump, head turned the way it goes. It runs
+ * along the ground, in a straight line where it can, and jumps only to go up,
+ * over a gap, or out of water. Blocks in the way are dug, doors and gates opened
+ * and closed again behind, and missing floors placed, from the live world just
+ * before the step that needs them. Every tick it works out which step the body is on
  * from where the body really is, so being pushed back or carried ahead does not
  * derail it. It gives up, for a replan, when the body is somewhere the route
  * does not go, or a step runs well over its planned ticks.
@@ -49,7 +50,10 @@ public final class PathExecutor {
     public static final double PLAN_AHEAD = 150;
 
     private static final Logger LOG = Logger.getLogger("Minegoon");
-    /** A sprint-jump covers several blocks before it lands, and that landing still has to count as on the route. */
+    /**
+     * A leap over a gap, or a straight line cut across the grid, covers several
+     * steps at once, and where the body comes down still has to count as on the route.
+     */
     private static final int LOOK_AHEAD = 8;
     private static final int LOOK_BACK = 3;
     private static final int OFF_ROUTE_TICKS = 40;
@@ -66,6 +70,9 @@ public final class PathExecutor {
     /** A running jump leaves from this far past the centre of the last block: the edge, with a tick to spare. */
     private static final double TAKE_OFF = 0.45;
     private static final double ASCEND_JUMP = 1.2;
+    private static final double HALF_WIDTH = 0.3;
+    /** Spacing of the points checked along a straight line ahead, well under the body's width. */
+    private static final double SIGHT_STEP = 0.25;
     /** Feet this far above the block's floor clear the block about to be placed under them. */
     private static final double PILLAR_PLACE = 1.02;
     private static final float CREEP = 0.4f;
@@ -422,7 +429,7 @@ public final class PathExecutor {
             boolean wet = player.isInWater();
             aim(step, at, player);
             // Only the block the route has to stop on is taken slowly. Zeroing forward on every
-            // centre cuts the speed that sprint and a jump had just built up.
+            // centre cuts the speed the sprint had just built up.
             boolean stop = needsCentre(next);
             float forward = 1;
             if (stop && distance <= ARRIVED) {
@@ -433,8 +440,8 @@ public final class PathExecutor {
             boolean sprint = forward == 1f && step.move().horizontal();
             boolean jump = wet;
             switch (step.move()) {
-                case TRAVERSE, DIAGONAL -> jump |= hop(at, player, grounded, sprint);
-                case SWIM, DESCEND, FALL -> jump |= grounded && FakePlayer.bumped(player) && openAbove(at);
+                // A bump only jumps when there is room to rise, which is how a one-block step is climbed without hopping in a tunnel.
+                case TRAVERSE, DIAGONAL, SWIM, DESCEND, FALL -> jump |= grounded && FakePlayer.bumped(player) && openAbove(at);
                 case ASCEND -> jump |= (grounded || FakePlayer.climbing(player)) && distance < ASCEND_JUMP;
                 case PARKOUR -> {
                     sprint = true;
@@ -462,44 +469,67 @@ public final class PathExecutor {
         }
 
         /**
-         * Sprint-jump on flat ground. In the open the jump is held, so it happens
-         * again the tick the body lands. Under a two-block ceiling it is tapped
-         * every {@link Pace#HEADHITTER} ticks: holding it there just bonks the
-         * ceiling and the run stutters. A bump only jumps when there is room to
-         * rise, which is how a one-block step is climbed without hopping in a tunnel.
+         * Faces the farthest block ahead the body can walk to in a straight line
+         * without leaving the route, so a route that steps around the grid is
+         * walked as one line, and the head never snaps back to a block already passed.
          */
-        private boolean hop(Location at, Player player, boolean grounded, boolean sprint) {
-            if (!grounded) {
-                return false;
-            }
-            Pace.Kind kind = sprint
-                ? Pace.kind(steps, index, (x, y, z) -> traits(body.live(), new Pos(x, y, z)))
-                : Pace.Kind.NONE;
-            return switch (kind) {
-                case OPEN -> true;
-                case LOW -> routeTicks % Pace.HEADHITTER == 0;
-                case NONE -> FakePlayer.bumped(player) && openAbove(at);
-            };
-        }
-
-        /** Faces the block ahead once this one is half done, so the head never snaps back to a block already passed. */
         private void aim(Step step, Location at, Player player) {
-            Step look = step;
-            double span = Math.abs(step.dx()) + Math.abs(step.dz());
-            if (span > 0 && along(step, at) > span * 0.5) {
-                int last = Math.min(steps.size() - 1, index + 2);
-                for (int i = index; i < last; i++) {
-                    Step ahead = steps.get(i + 1);
-                    if (!straightOn(steps.get(i), ahead)) {
-                        break;
-                    }
-                    look = ahead;
+            Pos to = step.to();
+            int last = index;
+            if (plain(step)) {
+                while (last + 1 < Math.min(steps.size(), index + LOOK_AHEAD) && plain(steps.get(last + 1))) {
+                    last++;
                 }
             }
-            Pos to = look.to();
+            for (int k = last; k > index; k--) {
+                if (inSight(steps.get(k).to(), k, at)) {
+                    to = steps.get(k).to();
+                    break;
+                }
+            }
             if (offCentre(to, at) > ARRIVED) {
                 Look.toward(player, to.x() + 0.5, to.z() + 0.5);
             }
+        }
+
+        /**
+         * Walking straight from here to the centre of {@code target} keeps the body's
+         * centre over the floor of the steps up to {@code last}, with room around the
+         * body the whole way, so the executor still knows which step it is on.
+         */
+        private boolean inSight(Pos target, int last, Location at) {
+            double x = target.x() + 0.5 - at.getX();
+            double z = target.z() + 0.5 - at.getZ();
+            int samples = (int) Math.ceil(Math.hypot(x, z) / SIGHT_STEP);
+            for (int s = 1; s <= samples; s++) {
+                double px = at.getX() + x * s / samples;
+                double pz = at.getZ() + z * s / samples;
+                Pos centre = new Pos((int) Math.floor(px), target.y(), (int) Math.floor(pz));
+                if (!onSteps(centre, last) || !has(traits(body.live(), centre.offset(0, -1, 0)), STANDABLE)) {
+                    return false;
+                }
+                for (double cx : new double[] {px - HALF_WIDTH, px + HALF_WIDTH}) {
+                    for (double cz : new double[] {pz - HALF_WIDTH, pz + HALF_WIDTH}) {
+                        if (!roomy(new Pos((int) Math.floor(cx), target.y(), (int) Math.floor(cz)))) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        private boolean onSteps(Pos cell, int last) {
+            for (int i = index; i <= last; i++) {
+                if (steps.get(i).allows(cell)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean roomy(Pos feet) {
+            return clear(traits(body.live(), feet)) && clear(traits(body.live(), feet.offset(0, 1, 0)));
         }
 
         /** Clicking the lower half of a door opens the upper half too. */
@@ -552,9 +582,13 @@ public final class PathExecutor {
         return step != null && (step.move() == Move.CLIMB_UP || step.move() == Move.CLIMB_DOWN);
     }
 
-    private static boolean straightOn(Step step, Step next) {
-        return step.move().horizontal() && next.move().horizontal()
-            && step.dx() == next.dx() && step.dz() == next.dz();
+    /** Walking along the ground on one level, with no floor to place. */
+    private static boolean plain(Step step) {
+        return (step.move() == Move.TRAVERSE || step.move() == Move.DIAGONAL) && !step.places();
+    }
+
+    private static boolean clear(int traits) {
+        return has(traits, PASSABLE) && !has(traits, WATER | HARMFUL | UNKNOWN | OPENABLE);
     }
 
     private static double offCentre(Pos cell, Location at) {

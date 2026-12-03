@@ -18,7 +18,8 @@ import java.util.Set;
  * goal, it returns a partial route: of the nodes that would be best under a few
  * different weightings of distance-left against cost-so-far, the first one that
  * got meaningfully far from the start. Cells of a previous route cost half, so a
- * replan does not flip between two routes that are nearly as good.
+ * replan does not flip between two routes that are nearly as good. Plain walking
+ * in the route found is redrawn as straight as the ground allows.
  */
 public final class Pathfinder {
 
@@ -157,12 +158,12 @@ public final class Pathfinder {
         return nodes.computeIfAbsent(pos.key(), key -> new Node(pos, goal.estimate(pos)));
     }
 
-    private static Path trace(Pos start, Node end, boolean complete) {
+    private Path trace(Pos start, Node end, boolean complete) {
         List<Step> steps = new ArrayList<>();
         for (Node node = end; node.parent != null; node = node.parent) {
             steps.add(new Step(node.move, node.parent.pos, node.pos, node.stepCost, node.onPlaced));
         }
         Collections.reverse(steps);
-        return new Path(start, List.copyOf(steps), complete);
+        return new Path(start, List.copyOf(new Straightener(moves).straighten(steps)), complete);
     }
 }
