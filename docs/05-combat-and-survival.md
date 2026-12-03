@@ -133,6 +133,16 @@ This is what Mine AI MCP's decision already does. Our part is to set the default
 
 ---
 
+## Built: arming before every fight
+
+Added December 3, 2026.
+
+- **Best weapon in hand.** Weapons rank by damage per second from `Bestiary`, copper included. A reflex swing (a mob that hit the helper, or one in its face) first puts the best weapon in hand. While it is eating it does not swap, and after a swap it waits for the next swing, since swapping restarts the attack charge. A shield in the off hand still comes up as before.
+- **Quiet getaways.** Backing off no longer says "Getting away from ..." in chat.
+- **Getting a weapon, a shield, and armor.** Before a world job with any of them missing, the desk model can read what the player carries, ask for a spare or for what they likely keep in a chest, and wait for the drop or take from the chest they name, with their yes. With nothing lent, after dark it makes a stone axe, as before. See "Code knows" in `04-mvp-plan.md`.
+
+---
+
 ## Sources
 
 - Mine AI MCP survival docs: [README](https://github.com/aibengineering/mine-ai-mcp/blob/main/docs/survival/README.md), [survival policy](https://github.com/aibengineering/mine-ai-mcp/blob/main/docs/survival/survival-policy.md), [testing](https://github.com/aibengineering/mine-ai-mcp/blob/main/docs/survival/testing.md)

@@ -332,7 +332,7 @@ Changed from the plan while building:
 - `give_up` was added, so the planner can stop a request it cannot do and say why.
 - The desk has its own `get` tool for a request for one item, so a simple request costs one cheap call and no planner call.
 
-Next for this phase: the first agent lab pass. After that, new abilities come in as new tools: opening chests, placing a block at a spot, following a player. Each one is added only after it passes its own lab test. The loop itself does not change.
+Next for this phase: the first agent lab pass. After that, new abilities come in as new tools: placing a block at a spot, following a player. Taking from a player's chest, with their yes, is done (see "Code knows"). Each one is added only after it passes its own lab test. The loop itself does not change.
 
 Done November 2, 2026: hunting and cave search.
 
@@ -419,12 +419,17 @@ Code knows:
 - A village in sight while food is short: harvest the ripe crops and bake the wheat. The pack being full means walk on. An iron golem is not on this list; the model is asked, and only when the fight math says the body would win.
 - The tool for the current step is about to break: craft another of that tool, then continue.
 - 16 or more logs with no axe: ask for one, then make one after 30 seconds if none came.
-- Night with no weapon: craft a stone axe. Night on the surface: make a bed if needed, sleep, pick the bed back up.
+- Night with no weapon: craft a stone axe.
+- Every fight: swing the best weapon held, ranked by damage per second, and raise a shield when one is held.
 - Nothing of this source in range, but another source is known: the model is told that, and it can switch. With no key, the code switches on its own.
+
+These rules no longer just run. Each one, when it fires, is put to the desk model with its options (`agent/Steward.java`), and the first option is what the code would do alone. The model can look, ask the player one question and read the answer, and then pick. With no key, or when the model never picks, the first option runs, so a keyless helper behaves as before. Fight reflexes never wait on the model.
+
+Gear (weapons, tools, armor, shields, buckets) gets one more option: borrowing from the player. Before it makes gear its plan needs, before a world job with no weapon, shield, or armor, when a tool is about to break, and when a trip is short of gear, the model can read what the player carries. The player keeps their best of each kind. The model asks only for a spare, or for what they likely keep in a chest (someone with a diamond pickaxe likely kept the iron one). The player drops it, or says which chest, and the helper takes only what they agreed to; taking from a chest is refused before they answer. Each kind is offered once per task. If nothing comes, it makes its own as before.
 
 Inside a task, the model does three things: choose the move before a gather, hunt, grow, or fill, choose again when that search is empty, and choose again when any step fails. A third failure stops the task without another call. A fourth kind of call, still the advice model, judges one dangerous offer in sight (an iron golem when iron is short and the fight is winnable). Looting a village for food is not one of these calls. It is an offer in the knowledge file, taken by code.
 
-Still not scripted, because they are a judgment or a different kind of action: building a shelter, fishing, villager trades, opening chests, and killing creepers for gunpowder. A creeper chase that just walks up and hits it blows the helper up.
+Still not scripted, because they are a judgment or a different kind of action: building a shelter, fishing, villager trades, storing things in chests, and killing creepers for gunpowder. A creeper chase that just walks up and hits it blows the helper up.
 
 ### Known gaps
 

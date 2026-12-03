@@ -7,6 +7,8 @@ import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Hands;
+import dev.minegoon.jobs.Gate.Option;
+import dev.minegoon.jobs.Gate.Proposal;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.Notices;
 import dev.minegoon.models.Advisor;
@@ -22,6 +24,7 @@ import dev.minegoon.trips.Filler;
 import dev.minegoon.trips.Food;
 import dev.minegoon.trips.Gatherer;
 import dev.minegoon.trips.Homecoming;
+import dev.minegoon.trips.Lender;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
@@ -30,6 +33,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -114,6 +118,9 @@ public final class Foreman {
     /** Logs enough that making an axe first saves time over chopping them all by hand. */
     private static final int AXE_WORTH = 16;
     private static final Duration AXE_WAIT = Duration.ofSeconds(30);
+    private static final Option GOT_IT = new Option("got_it", "use what I got from the player", "Got it, thanks.");
+    private static final List<Lender.Kind> KIT = List.of(Lender.Kind.SHIELD, Lender.Kind.HELMET,
+        Lender.Kind.CHESTPLATE, Lender.Kind.LEGGINGS, Lender.Kind.BOOTS);
 
     private final Body body;
     private final JobBoard board;
@@ -121,6 +128,7 @@ public final class Foreman {
     private final Inspector inspector;
     private final Planner planner;
     private final Crew crew;
+    private final Gate gate;
     private final Tutor tutor;
     private final Zones zones;
     private final Results results;
@@ -128,6 +136,10 @@ public final class Foreman {
     private final Logger log;
     private final Set<Long> supplied = new HashSet<>();
     private final Set<Long> upgraded = new HashSet<>();
+    /** Recover jobs already put to the gate. */
+    private final Set<Long> weighed = new HashSet<>();
+    /** Gear kinds the player was already offered the chance to lend this task. */
+    private final Set<Lender.Kind> decided = EnumSet.noneOf(Lender.Kind.class);
     /** Tasks whose first trip packed what only the surface has, for every trip. */
     private final Set<Long> packed = new HashSet<>();
     /** Jobs queued to pack supplies rather than for the goal itself. */
@@ -140,19 +152,21 @@ public final class Foreman {
     };
     private boolean feeding;
     private boolean replacingTool;
-    private boolean rearming;
     /** When it stops waiting for someone to hand it an axe. Null until it has asked. */
     private Instant axeBy;
     private boolean axeDecided;
+    /** What the last kit check found missing, and whether it was night. */
+    private String lastKit;
 
     public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner, Crew crew,
-                   Tutor tutor, Zones zones, Results results, Database db, Logger log) {
+                   Gate gate, Tutor tutor, Zones zones, Results results, Database db, Logger log) {
         this.body = body;
         this.board = board;
         this.missions = missions;
         this.inspector = inspector;
         this.planner = planner;
         this.crew = crew;
+        this.gate = gate;
         this.tutor = tutor;
         this.zones = zones;
         this.results = results;
@@ -463,7 +477,7 @@ public final class Foreman {
             board.addFront(task.id(), recover);
             launch("task-" + task.id(), () -> {
                 awaitStanding();
-                say("I died. Going back for my things, then I'll carry on.");
+                say("I died.");
                 carryOn(task);
             });
             return;
@@ -532,21 +546,24 @@ public final class Foreman {
     private void resetSupplies() {
         feeding = false;
         replacingTool(false);
-        rearming = false;
         axeBy = null;
         axeDecided = false;
         crew.retreat().await(null);
+        lastKit = null;
         supplied.clear();
         upgraded.clear();
+        weighed.clear();
+        decided.clear();
         packed.clear();
         packingJobs.clear();
     }
 
     /**
      * Standing rules that are just how the game works: keep food on hand,
-     * replace a dying tool, get an axe before a big log job, carry what a
-     * dangerous trip needs, and carry a weapon after dark. Returns true when it
-     * queued that work in front.
+     * borrow gear rather than make it, replace a dying tool, get an axe before
+     * a big log job, carry what a dangerous trip needs, and carry a weapon
+     * after dark. Each one is put to the gate before it runs. Returns true when
+     * it queued work in front.
      */
     private boolean prepare(Task task, Job job) {
         if (job.step() instanceof Step.Meal) {
@@ -556,15 +573,18 @@ public final class Foreman {
             feeding = false;
         } else if (!feeding && !task.goal().isEdible()) {
             feeding = true;
-            say("I have nothing to eat, so I'll hunt something first.");
-            board.addFront(task.id(), new Step.Meal());
-            return true;
+            if (decide(new Proposal(task, "I carry nothing to eat.", List.of(
+                    new Option("meal", "hunt something to eat first", "I have nothing to eat, so I'll hunt something first."),
+                    new Option("keep", "keep working and eat later", "")))).equals("meal")) {
+                board.addFront(task.id(), new Step.Meal());
+                return true;
+            }
         }
         // Drops despawn in five minutes, and a recover gives up after four, so the dropped things come first.
         if (job.step() instanceof Step.Recover) {
-            return false;
+            return weighed.add(job.id()) && leaveBehind(task, job);
         }
-        if (upgrade(task, job) || axe(task, job)) {
+        if (planGear(task) || upgrade(task, job) || axe(task, job)) {
             return true;
         }
         Material worn = wornTool(job);
@@ -573,28 +593,179 @@ public final class Foreman {
             replacingTool(false);
         } else if (worn != null && !replacingTool) {
             replacingTool(true);
-            if (prepend(task, ItemSet.of(worn), held(worn) + 1,
-                    "My " + ItemSet.key(worn) + " is about to break. I'll make another.")) {
+            if (replace(task, worn)) {
                 return true;
             }
-            say("My " + ItemSet.key(worn) + " is about to break and I can't make another yet, so I'll use it up.");
         }
-        if (supply(task, job)) {
-            return true;
-        }
-        if (!crew.sleeper().night()) {
-            rearming = false;
+        return supply(task, job) || kit(task, job);
+    }
+
+    /**
+     * Back for the things where it died, or leave them. Leaving them plans the
+     * task again from what is held. True when it left them.
+     */
+    private boolean leaveBehind(Task task, Job job) {
+        if (decide(new Proposal(task, "I died and my things are on the ground where it happened.", List.of(
+                new Option("back", "go back for my things", "Going back for my things, then I'll carry on."),
+                new Option("leave", "leave them and carry on", "I'll leave my things and carry on.")))).equals("back")) {
             return false;
         }
-        if (!hasWeapon() && !rearming && !WEAPONS.contains(task.goal())
-            && prepend(task, ItemSet.of(Material.STONE_AXE), 1, "It's night, so I'll make a stone axe first.")) {
-            rearming = true;
+        board.complete(job);
+        db.log(task.id(), "retry", "left the dropped items");
+        replan(task.id(), task.avoid());
+        return true;
+    }
+
+    /** A replacement for a tool about to break: borrowed, or made if what is held can make one. */
+    private boolean replace(Task task, Material worn) {
+        String name = ItemSet.key(worn).replace('_', ' ');
+        Set<Lender.Kind> kind = kinds(Set.of(worn));
+        List<Step> steps = provision(ItemSet.of(worn), held(worn) + 1);
+        if (steps == null && undecided(kind).isEmpty()) {
+            say("My " + name + " is about to break and I can't make another yet, so I'll use it up.");
+            return false;
+        }
+        Option useUp = new Option("skip", "use it up", steps == null
+            ? "My " + name + " is about to break and I can't make another yet, so I'll use it up."
+            : "I'll use my " + name + " up.");
+        List<Option> options = steps == null ? List.of(useUp) : List.of(
+            new Option("craft", "make another", "My " + name + " is about to break. I'll make another."), useUp);
+        if (decideGear(task, "My " + name + " is about to break.", options, kind).equals("craft")) {
+            board.addAllFront(task.id(), steps);
             return true;
         }
-        if (hasWeapon()) {
-            rearming = false;
+        return false;
+    }
+
+    /**
+     * Gear the plan makes that the player may lend instead: a borrowed iron
+     * pickaxe skips the whole wooden-to-stone chain, so borrowing plans the
+     * task again from what is held. Not for gear the player asked for.
+     */
+    private boolean planGear(Task task) {
+        Set<Material> crafted = new HashSet<>();
+        for (Job job : unfinished(task.id())) {
+            if (job.step() instanceof Step.Craft craft) {
+                crafted.addAll(craft.output().members());
+            }
+        }
+        crafted.removeAll(task.goalItems().members());
+        Set<Lender.Kind> lacking = undecided(kinds(crafted));
+        lacking.removeAll(kinds(body.main().call(this::inventory).keySet()));
+        if (lacking.isEmpty()) {
+            return false;
+        }
+        String names = lacking.stream().map(Lender.Kind::key).collect(Collectors.joining(" and a "));
+        if (!decideGear(task, "My plan makes a " + names + ", which I don't have.", List.of(
+                new Option("craft", "make it as planned", "")), lacking).equals(GOT_IT.id())) {
+            return false;
+        }
+        replan(task.id(), task.avoid());
+        return true;
+    }
+
+    /**
+     * Something to fight with, a shield, and armor before a world job. The
+     * player may lend what is missing. Otherwise, after dark, it makes a stone
+     * axe, since nothing else keeps mobs off; shields come from the upgrade
+     * rule and armor is never made here. Checked again whenever what is
+     * missing changes, or night falls.
+     */
+    private boolean kit(Task task, Job job) {
+        if (!inTheWorld(job.step())) {
+            return false;
+        }
+        Set<Lender.Kind> held = kinds(body.main().call(this::inventory).keySet());
+        Set<Lender.Kind> missing = EnumSet.noneOf(Lender.Kind.class);
+        if (!hasWeapon() && !WEAPONS.contains(task.goal())) {
+            missing.add(Lender.Kind.SWORD);
+            missing.add(Lender.Kind.AXE);
+        }
+        KIT.stream().filter(kind -> !held.contains(kind) && !kind.holds(task.goal())).forEach(missing::add);
+        boolean night = crew.sleeper().night();
+        String key = missing + (night ? " at night" : "");
+        if (missing.isEmpty() || key.equals(lastKit)) {
+            return false;
+        }
+        lastKit = key;
+        List<Step> axe = missing.contains(Lender.Kind.SWORD) ? provision(ItemSet.of(Material.STONE_AXE), 1) : null;
+        Option skip = new Option("skip", "go without", "");
+        Option craft = new Option("craft", "make a stone axe first",
+            (night ? "It's night, so I'll" : "I'll") + " make a stone axe first.");
+        List<Option> options = axe == null ? List.of(skip) : night ? List.of(craft, skip) : List.of(skip, craft);
+        if (undecided(missing).isEmpty() && options.getFirst() == skip) {
+            return false;
+        }
+        String situation = "I have " + lacking(missing) + (night ? ", and it's night." : ".");
+        if (decideGear(task, situation, options, missing).equals("craft")) {
+            board.addAllFront(task.id(), axe);
+            return true;
         }
         return false;
+    }
+
+    /** What is missing, said the way a player would: "nothing to fight with, no shield, and no armor". */
+    private static String lacking(Set<Lender.Kind> missing) {
+        List<String> parts = new ArrayList<>();
+        if (missing.contains(Lender.Kind.SWORD)) {
+            parts.add("nothing to fight with");
+        }
+        if (missing.contains(Lender.Kind.SHIELD)) {
+            parts.add("no shield");
+        }
+        List<Lender.Kind> armor = KIT.stream().filter(kind -> kind != Lender.Kind.SHIELD).toList();
+        if (missing.containsAll(armor)) {
+            parts.add("no armor");
+        } else {
+            armor.stream().filter(missing::contains).forEach(kind -> parts.add("no " + kind.key()));
+        }
+        return parts.size() == 1 ? parts.getFirst()
+            : String.join(", ", parts.subList(0, parts.size() - 1)) + " and " + parts.getLast();
+    }
+
+    /**
+     * Puts a rule about gear to the gate. For kinds the player has not been
+     * offered yet this task, it also offers {@link #GOT_IT}, which holds only
+     * when the helper now has more of them; otherwise the rule's first option
+     * stands.
+     */
+    private String decideGear(Task task, String situation, List<Option> options, Set<Lender.Kind> kinds) {
+        Set<Lender.Kind> open = undecided(kinds);
+        if (open.isEmpty()) {
+            return decide(new Proposal(task, situation, options));
+        }
+        decided.addAll(open);
+        int before = gearHeld(open);
+        List<Option> offered = new ArrayList<>(options);
+        offered.add(GOT_IT);
+        String pick = decide(new Proposal(task, situation, offered, open));
+        if (!pick.equals(GOT_IT.id()) || gearHeld(open) > before) {
+            return pick;
+        }
+        Option fallback = options.getFirst();
+        if (!fallback.say().isBlank()) {
+            say(fallback.say());
+        }
+        return fallback.id();
+    }
+
+    private Set<Lender.Kind> undecided(Set<Lender.Kind> kinds) {
+        Set<Lender.Kind> open = EnumSet.noneOf(Lender.Kind.class);
+        open.addAll(kinds);
+        open.removeAll(decided);
+        return open;
+    }
+
+    private static Set<Lender.Kind> kinds(Set<Material> items) {
+        Set<Lender.Kind> kinds = EnumSet.noneOf(Lender.Kind.class);
+        items.forEach(item -> Lender.kindOf(item).ifPresent(kinds::add));
+        return kinds;
+    }
+
+    private int gearHeld(Set<Lender.Kind> kinds) {
+        return body.main().call(this::inventory).entrySet().stream()
+            .filter(item -> Lender.kindOf(item.getKey()).filter(kinds::contains).isPresent())
+            .mapToInt(Map.Entry::getValue).sum();
     }
 
     /**
@@ -651,8 +822,14 @@ public final class Foreman {
         if (steps.isEmpty()) {
             return false;
         }
-        say("I have what it takes for a " + String.join(" and a ", names) + ", so I'll make "
-            + (names.size() == 1 ? "it" : "them") + " first. Better gear finishes sooner.");
+        String better = "a " + String.join(" and a ", names);
+        if (decide(new Proposal(task, "I have what it takes for " + better + " without a trip.", List.of(
+                new Option("make", "make " + (names.size() == 1 ? "it" : "them") + " first",
+                    "I have what it takes for " + better + ", so I'll make " + (names.size() == 1 ? "it" : "them")
+                        + " first. Better gear finishes sooner."),
+                new Option("skip", "skip it and keep working", "")))).equals("skip")) {
+            return false;
+        }
         board.addAllFront(task.id(), steps);
         return true;
     }
@@ -715,19 +892,34 @@ public final class Foreman {
         }
         List<Step> steps = new ArrayList<>();
         List<String> names = new ArrayList<>();
+        List<String> needs = new ArrayList<>();
+        Set<Lender.Kind> gear = EnumSet.noneOf(Lender.Kind.class);
         for (Tutor.Shortfall shortfall : tutor.missingSupplies(trip(job.step()), later, packing,
                 body.main().call(this::inventory))) {
             ItemSet items = ItemSet.of(shortfall.items());
+            needs.add(shortfall.count() + " " + items.name());
+            gear.addAll(kinds(items.members()));
             List<Step> some = provision(items, shortfall.count());
             if (some != null && (!shortfall.optional() || some.stream().noneMatch(Foreman::inTheWorld))) {
                 steps.addAll(some);
                 names.add(shortfall.count() + " " + items.name());
             }
         }
-        if (steps.isEmpty()) {
+        if (steps.isEmpty() && undecided(gear).isEmpty()) {
             return false;
         }
-        say("Before I " + job.step().describe() + ", I'll make sure I have " + String.join(", ", names) + ".");
+        Option skip = new Option("skip", "go without them", "");
+        List<Option> options = steps.isEmpty() ? List.of(skip) : List.of(new Option("pack", "get them first",
+            "Before I " + job.step().describe() + ", I'll make sure I have " + String.join(", ", names) + "."), skip);
+        String pick = decideGear(task, "Before I " + job.step().describe() + ", a trip like it needs "
+            + String.join(", ", needs) + ", which I don't carry yet.", options, gear);
+        if (pick.equals(GOT_IT.id())) {
+            supplied.remove(job.id());
+            return true;
+        }
+        if (!pick.equals("pack")) {
+            return false;
+        }
         board.addAllFront(task.id(), steps);
         board.jobs(task.id()).stream()
             .filter(queued -> queued.status() == Job.Status.OPEN || queued.status() == Job.Status.ACTIVE)
@@ -773,6 +965,18 @@ public final class Foreman {
 
     private int held(Material item) {
         return body.main().call(() -> Hands.count(body.player(), ItemSet.of(item)));
+    }
+
+    /** Puts a rule to the gate, says the line for what was picked, and returns its id. */
+    private String decide(Proposal proposal) {
+        Gate.Choice choice = gate.decide(proposal);
+        Option option = proposal.option(choice.option());
+        String line = option.id().equals(choice.option()) && choice.say() != null ? choice.say() : option.say();
+        if (!line.isBlank()) {
+            say(line);
+        }
+        db.log(proposal.task().id(), "decided", proposal.situation() + " -> " + option.label());
+        return option.id();
     }
 
     /** Queues the steps for {@code items}, without the final hand-over. */
@@ -1051,7 +1255,12 @@ public final class Foreman {
         db.log(task.id(), "need", needed.getMessage());
         return switch (needed.reason()) {
             case HUNGRY -> {
-                say(needed.getMessage() + ", so I'll hunt something to eat.");
+                if (decide(new Proposal(task, needed.getMessage() + ".", List.of(
+                        new Option("meal", "hunt something to eat", needed.getMessage() + ", so I'll hunt something to eat."),
+                        new Option("back", "come back to the player", "")))).equals("back")) {
+                    comeBack(task, needed.getMessage().toLowerCase());
+                    yield false;
+                }
                 board.addFront(task.id(), new Step.Meal());
                 yield true;
             }

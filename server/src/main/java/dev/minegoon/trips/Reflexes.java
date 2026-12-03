@@ -26,8 +26,9 @@ import org.bukkit.inventory.PlayerInventory;
  * What the helper does on its own every tick, whatever job it is on: empty a
  * water bucket under itself before a fall lands, get out of lava or off a
  * magma block, come up for air before it runs out, get clear of a hissing
- * creeper, eat when hurt or hungry, and hit monsters that come close. Eating uses the off hand so the tool in the
- * main hand stays put. Eating and hitting wait while a real fight or a getaway has
+ * creeper, eat when hurt or hungry, and hit monsters that come close with the
+ * best weapon carried, shield in the off hand. Eating uses the off hand so the
+ * tool in the main hand stays put. Eating and hitting wait while a real fight or a getaway has
  * the body, and the creeper dodge waits for a fight; falls, burns and breathing
  * do not. Main thread only.
  */
@@ -264,6 +265,15 @@ public final class Reflexes {
             .min(Comparator.comparingDouble(enemy -> enemy.getLocation().distanceSquared(player.getLocation())))
             .ifPresent(enemy -> {
                 Look.at(player, enemy.getBoundingBox().getCenter().toLocation(player.getWorld()));
+                // Mid-bite the off hand holds the food, so arming waits for the bite to end.
+                if (!player.hasActiveItem()) {
+                    Material held = player.getInventory().getItemInMainHand().getType();
+                    Fighter.arm(player);
+                    // A swap restarts the attack charge, so the weapon swings on a later tick.
+                    if (player.getInventory().getItemInMainHand().getType() != held) {
+                        return;
+                    }
+                }
                 player.attack(enemy);
                 player.swingMainHand();
             });

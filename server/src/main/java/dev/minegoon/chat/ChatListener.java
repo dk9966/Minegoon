@@ -16,8 +16,9 @@ import org.bukkit.event.Listener;
  * whether it was meant for the helper and, if so, picks the code to run. Three
  * kinds skip the model: a ! line, which runs that command as typed; a plain
  * stop, pause, resume or come, which must act at once; and, with no key, any
- * plain command. One helper hears every player. Several helpers each hear the
- * world they are standing in.
+ * plain command. While the helper waits on a question to a player, that
+ * player's next other line is the answer. One helper hears every player.
+ * Several helpers each hear the world they are standing in.
  */
 public final class ChatListener implements Listener {
 
@@ -42,7 +43,11 @@ public final class ChatListener implements Listener {
         String text = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
         Commands commands = session.commands();
         FrontDesk desk = session.desk();
-        if (text.startsWith("!") || commands.controls(text) || (!desk.enabled() && commands.understands(text))) {
+        boolean command = text.startsWith("!") || commands.controls(text);
+        if (!command && session.inbox().hear(player.getUniqueId(), text)) {
+            return;
+        }
+        if (command || (!desk.enabled() && commands.understands(text))) {
             Thread.ofVirtual().start(() -> commands.handle(speaker(player), text));
         } else if (desk.enabled()) {
             Thread.ofVirtual().start(() -> desk.hear(speaker(player), text));
