@@ -432,7 +432,7 @@ What changed in the body:
 - **No digging for ore.** Ore searches walk through open ground only: cave mouths, ravine and pit bottoms, cave floors in sight, and ways down seen earlier in the search (`Prospector.knownOpenings`). Stairs and tunnels happen only when a player asks for digging. Iron is looked for in caves and cliffs, not on peaks, and stone in caves too.
 - **Packing for the whole task up front.** A trip supply marked `^` in `knowledge.yml` is only found up top (meat, logs). Before the first trip it is packed for every trip the task will make. Raw meat counts, since it is cooked below. Once packing is done, the goal is planned again from what is held. Otherwise the tool chain packing made on the way (table, wooden pickaxe, furnace) gets made a second time.
 - **Upgrades.** A better pickaxe, sword, or shield is made first whenever what is held makes one with no trip. The plan's own materials are not spent on it. Wooden tools and the stone sword are never upgrades: the spare planks after the wooden pickaxe used to become a wooden sword, then a stone sword, before the stone pickaxe was even made.
-- **Stone kit.** The mining trip (iron) packs a stone axe and a stone shovel next to the stone pickaxes. The axe chops and is the weapon until iron; the shovel digs dirt and gravel. With no weapon at night, the helper makes a stone axe, not a wooden sword.
+- **Stone kit.** The mining trip (iron) packs a stone axe and a stone shovel next to the stone pickaxes. The axe chops and is the weapon until iron; the shovel digs dirt and gravel. With no weapon at night, the helper makes a stone axe, not a wooden sword. Since December 3, the player is offered the chance to lend gear first (see below).
 - **Night.** Without armor, nightfall up top is a reason to stop. With a weapon and some food, when the rest of the job is in the caves, it drops the meat still to hunt and heads down. Otherwise it uses a bed it has or can make, or digs in until morning.
 - **Mobs.** `Bestiary` knows every mob's health, damage, and tactic. Each fight weighs the whole group against the helper's weapon, armor, health, and shield, and backs off or pillars up when the group is too much. Endermen are never looked at. These were added in this round:
   - A fight is dropped when another creeper closes in.
@@ -479,3 +479,13 @@ October 24, 2026. The helper still died to mobs far too often, and every death i
 - **Fight what keeps coming back.** A group it has run from twice already, and would beat, is fought. Without this one zombie between the helper and the work would make it run forever, like the creeper it backed off 33 times in try 19.
 
 The planner prompt and the `fight` tool now say the helper runs from monsters, so plans route around them instead of sending it to kill them. Not run on the seed yet (no Docker on the agent machine).
+
+### Arming before fights, and asking before acting
+
+December 3, 2026. Asked for: no "Getting away from zombie" in chat on every backed-off fight, and the best weapon and a shield in every fight, asking the owner for gear before making it. Before this, only the Foreman's fights put a weapon in hand; a reflex swing used whatever was held.
+
+- **Reflexes arm first.** A reflex swing puts the best weapon in hand, ranked by damage per second, then swings on the next tick once the charge is back. The getaway line is gone.
+- **Every standing rule goes through the desk model.** Eating, sleeping, digging in, heading down at night, upgrades, packing, worn tools, going back for dropped things, and gear are each put to the model as a short list of options, the first being what the code did before (`jobs/Gate.java`, `agent/Steward.java`). The model can look around, check the inventory, and ask the owner one question, then picks. An answer said in chat while a question is open goes to the question, not the front desk (`agent/Inbox.java`). With no key the first option runs.
+- **Borrowing gear.** For gear the plan makes, missing kit before a world job (a weapon, a shield, armor), a tool about to break, or a trip's gear shortfall, the model can read the owner's inventory (`trips/Lender.java`), ask for a spare or for what they likely keep in a chest, wait for the drop, or take from the chest they name with their yes (`trips/Chests.java`, `agent/GearTools.java`). Borrowing the gear a plan makes plans the task again, so a lent iron pickaxe skips the wooden and stone ones.
+
+Not run on the seed yet.

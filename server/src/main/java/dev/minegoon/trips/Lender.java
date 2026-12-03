@@ -63,7 +63,7 @@ public final class Lender {
             String line = kind.key() + ": they keep their " + key(best);
             line += spares.isEmpty() ? "; nothing spare" : "; spare: " + spares.entrySet().stream()
                 .map(spare -> spare.getValue() + " " + key(spare.getKey())).collect(Collectors.joining(", "));
-            return stored == null ? line : line + "; they may keep a " + key(stored) + " in a chest";
+            return stored == null ? line : line + "; likely in a chest: " + key(stored);
         }
     }
 

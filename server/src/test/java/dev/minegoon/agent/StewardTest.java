@@ -126,6 +126,16 @@ class StewardTest {
         assertTrue(model.briefings.get(1).contains("Gear this is about: sword."), model.briefings.get(1));
     }
 
+    @Test
+    void takingFromAChestIsRefusedBeforeThePlayerAnswers() {
+        ScriptedModel model = new ScriptedModel()
+            .then("take_from_chest", "{\"x\": 1, \"y\": 64, \"z\": 2, \"item\": \"iron_sword\", \"count\": 1}")
+            .then("choose", "{\"option\": \"keep\"}");
+        steward(model, new GearTools(null, null, null, null, null).all())
+            .decide(new Proposal(TASK, "I have no weapon.", NIGHT, Set.of(Lender.Kind.SWORD)));
+        assertTrue(model.briefings.get(1).contains("refused: ask the player first"), model.briefings.get(1));
+    }
+
     private static Proposal night() {
         return new Proposal(TASK, "It's night up here and I have no armor.", NIGHT);
     }
@@ -138,10 +148,13 @@ class StewardTest {
     }
 
     private Steward steward(ScriptedModel model) {
+        return steward(model, List.of(
+            Tool.of("player_gear", "says the player's gear", (args, decision) -> Receipt.confirmed("player_gear", "None."))));
+    }
+
+    private Steward steward(ScriptedModel model, List<Tool<Steward.Decision>> gear) {
         List<Tool<Steward.Decision>> looks = List.of(
             Tool.of("inventory", "says what is held", (args, decision) -> Receipt.confirmed("inventory", "Holding 3 bread.")));
-        List<Tool<Steward.Decision>> gear = List.of(
-            Tool.of("player_gear", "says the player's gear", (args, decision) -> Receipt.confirmed("player_gear", "None.")));
         return new Steward(model, "desk", new MissionBoard(db, mission -> { }), new JobBoard(db), inbox,
             name -> name.equals("Steve") ? Optional.of(STEVE) : Optional.empty(), looks, gear, () -> "at 0 64 0",
             ModelFires.NONE, Logger.getAnonymousLogger(), "Builder");
