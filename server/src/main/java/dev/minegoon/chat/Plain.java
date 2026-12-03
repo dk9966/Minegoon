@@ -142,9 +142,10 @@ final class Plain {
             case "give", "hand" -> "give";
             case "farm", "harvest", "replant", "tend" -> "farm";
             case "feed", "breed" -> "feed";
-            case "come", "status", "inventory", "stop", "pause", "resume", "protect", "allow", "watch",
+            case "come", "status", "inventory", "effects", "stop", "pause", "resume", "protect", "allow", "watch",
                 "chase", "free", "back", "help", "plan" -> word;
             case "inv" -> "inventory";
+            case "effect" -> "effects";
             default -> null;
         };
     }

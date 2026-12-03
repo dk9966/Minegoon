@@ -28,7 +28,8 @@ import org.bukkit.entity.Player;
 public final class AdminCommand implements TabExecutor {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "get", "status", "inventory", "stop", "pause", "resume", "come", "give", "farm", "feed", "protect", "allow", "watch", "chase", "free", "back",
+        "get", "status", "inventory", "effects", "stop", "pause", "resume", "come", "give", "farm", "feed", "protect",
+        "allow", "watch", "chase", "free", "back",
         "ask", "plan", "results", "reset", "spawn", "despawn");
     /** Everything else needs the helper's body in the world. */
     private static final Set<String> WITHOUT_BODY = Set.of("spawn", "despawn", "remove", "results");

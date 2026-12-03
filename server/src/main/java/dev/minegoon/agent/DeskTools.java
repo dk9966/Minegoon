@@ -4,6 +4,7 @@ import dev.minegoon.ItemSet;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Commands.Speaker;
+import dev.minegoon.chat.Effects;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
@@ -26,18 +27,21 @@ public final class DeskTools {
     private final MissionBoard missions;
     private final Senses senses;
     private final Asking asking;
+    private final Effects effects;
 
-    public DeskTools(Commands commands, Foreman foreman, MissionBoard missions, Senses senses, Asking asking) {
+    public DeskTools(Commands commands, Foreman foreman, MissionBoard missions, Senses senses, Asking asking,
+            Effects effects) {
         this.commands = commands;
         this.foreman = foreman;
         this.missions = missions;
         this.senses = senses;
         this.asking = asking;
+        this.effects = effects;
     }
 
     public List<Tool<Speaker>> all() {
-        return List.of(answer(), ask(), status(), senses.inventoryTool(), senses.lookAroundTool(), command(), get(),
-            give(), startMission(), amendMission());
+        return List.of(answer(), ask(), status(), effects(), senses.inventoryTool(), senses.lookAroundTool(), command(),
+            get(), give(), startMission(), amendMission());
     }
 
     private Tool<Speaker> answer() {
@@ -66,6 +70,12 @@ public final class DeskTools {
     private Tool<Speaker> status() {
         return Tool.of("status", "Says what the helper is working on and how far it has got.",
             (args, speaker) -> Receipt.confirmed("status", String.join(" ", foreman.status())));
+    }
+
+    private Tool<Speaker> effects() {
+        return Tool.of("effects",
+            "Says the potion effects on the helper right now, such as poison or regeneration, and how long each has left.",
+            (args, speaker) -> Receipt.confirmed("effects", effects.report()));
     }
 
     private Tool<Speaker> command() {
