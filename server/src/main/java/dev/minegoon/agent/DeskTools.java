@@ -25,16 +25,18 @@ public final class DeskTools {
     private final Foreman foreman;
     private final MissionBoard missions;
     private final Senses senses;
+    private final Asking asking;
 
-    public DeskTools(Commands commands, Foreman foreman, MissionBoard missions, Senses senses) {
+    public DeskTools(Commands commands, Foreman foreman, MissionBoard missions, Senses senses, Asking asking) {
         this.commands = commands;
         this.foreman = foreman;
         this.missions = missions;
         this.senses = senses;
+        this.asking = asking;
     }
 
     public List<Tool<Speaker>> all() {
-        return List.of(answer(), status(), senses.inventoryTool(), senses.lookAroundTool(), command(), get(),
+        return List.of(answer(), ask(), status(), senses.inventoryTool(), senses.lookAroundTool(), command(), get(),
             give(), startMission(), amendMission());
     }
 
@@ -43,6 +45,22 @@ public final class DeskTools {
             Answers in chat: a question, a greeting, or why a request cannot be done in survival Minecraft.""", """
             {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}""",
             (args, speaker) -> Receipt.confirmed("answer", args.text("text")));
+    }
+
+    private Tool<Speaker> ask() {
+        return Tool.of("ask", """
+            Asks the speaker one short question and starts nothing until they answer. Only when what they want \
+            is unclear and no guess is safe, such as which item "oak wood" means: logs, bark blocks, or planks. \
+            At most %d questions per request.""".formatted(Asking.MOST), """
+            {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}""",
+            (args, speaker) -> {
+                String question = args.text("question");
+                if (!asking.ask(speaker.id(), question)) {
+                    throw new Args.Refused("%d questions are asked already, so go with the likeliest meaning"
+                        .formatted(Asking.MOST));
+                }
+                return Receipt.confirmed("ask", question);
+            });
     }
 
     private Tool<Speaker> status() {
@@ -77,17 +95,24 @@ public final class DeskTools {
 
     private Tool<Speaker> get() {
         return Tool.of("get", """
-            Fetches a number of one item and brings it to the speaker. Only for a request that is just an item \
-            and a number, with nothing said about how or where to look and nothing else to do.""", """
+            Fetches a number of one item from wherever it is nearest and brings it to the speaker. Only for a \
+            request that is just an item and a number, with nothing said about how or where to look and nothing \
+            else to do.""", """
             {"type": "object", "properties": {
               "item": {"type": "string", "description": "A Minecraft item id, such as oak_log"},
               "count": {"type": "integer", "minimum": 1, "maximum": %d,
-                        "description": "a few is 3, some is 8, a stack is 64"}
+                        "description": "a few is 3, some is 8, a stack is 64"},
+              "question": {"type": "string",
+                           "description": "For a big job: what you assumed about where to look and where to \
+            bring it, asked while the work starts, such as \\"From the nearest trees, brought to you. Somewhere \
+            else?\\""}
             }, "required": ["item", "count"]}""".formatted(Commands.MAX_COUNT), (args, speaker) -> {
                 int count = args.count("count");
                 String item = args.text("item");
+                String question = args.text("question", "");
                 commands.handle(speaker, "!get " + count + " " + item);
-                return Receipt.confirmed("get", "");
+                boolean asked = !question.isBlank() && asking.ask(speaker.id(), question);
+                return Receipt.confirmed("get", asked ? question : "");
             });
     }
 

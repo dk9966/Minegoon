@@ -344,6 +344,22 @@ Checked locally on a 5 by 5 field with a fence and a chest beside it: 17 ripe cr
 
 Next for this phase: run both chores on the real Apex farm with you watching. Afterwards, `feed` could also grow babies, and `farm` could handle melons, pumpkins, sugar cane, and cocoa, which are picked without being replanted.
 
+### Phase: questions, axes, and trees
+
+Written December 3, 2026. Built and unit tested. The desk prompt was checked against the live model. The tree and axe changes have not had a lab pass yet.
+
+The short story: a run of `get 64 oak logs` on Apex went wrong in three ways. It never asked anything, it walked past oak trees, and it chopped with its fists. The model was not the cause. Its one job was turning the sentence into `get 64 oak_log`, and it did that in 2 seconds. Everything after that was code. The helper could not ask questions at all. Its sight treated leaves like stone, so a trunk under a canopy was invisible. And logs drop without a tool, so nothing ever made an axe.
+
+- **Questions** (`agent/Asking.java`, the `ask` tool, and `question` on the desk's `get`). The rules come from Claude Code's and OpenAI's current guidance: go with the likeliest meaning and say so, and ask only when the answer changes what happens. There are two kinds of question. When the item itself is unclear ("oak wood" could mean logs, bark blocks, or planks), it asks and waits. When a big get is clear but says nothing about where, it starts right away and asks at the same time, for example "From the nearest oak trees, brought to you. Somewhere else?" The reply reaches the desk even without the helper's name and is read alongside the request it answers. A reply that changes a running get restarts it as a mission. The limit is two questions per request: after the second, `ask` is no longer offered. A question nobody answers lapses after two minutes.
+- **Axes** (`Foreman.axe`, `Retreat.Due`). A gather of 16 or more logs with no axe says "Toss me one if you have one, or I'll make one in 30 seconds", and keeps chopping by hand while it waits. If no axe has arrived when the time is up, it makes a stone axe from what it holds, or a wooden one.
+- **Trees** (`world/Sight.java`, `Gatherer.foot`). Sight passes through leaves, but reaching to mine still does not. A log seen up in the canopy sends the helper to the lowest log of that trunk, so a failed reach high up no longer marks the trunk below as unreachable.
+- **Model.** `desk-model` and `advice-model` are now `google/gemini-4-hydrogen` (released November 12, 2026), up from Gemini 3.8 Flash. On the desk's own prompt and tools, run 3 times per line, it did the expected thing on every clear line, mostly in 1 to 5 seconds. The servers' copies of `config.yml` are not overwritten, so Apex needs the same edit by hand.
+
+Next for this phase:
+
+- A lab pass of `get 64 oak_log` in a forest from an empty inventory: it should ask for an axe, make one, and go to the nearest trunk.
+- `trips.scan-radius` is in the config, but no code reads it (sight range is the view distance). Either wire it into `Vision` or remove it.
+
 ### How to run it
 
 - Build: `cd server && ./gradlew build`. The jar is `server/build/libs/minegoon-0.1.0.jar`. Gradle fetches Java 25 itself if needed.
@@ -355,7 +371,7 @@ Next for this phase: run both chores on the real Apex farm with you watching. Af
 
 - **Plain sentences are commands.** `get me 5 diamonds`, `come here`, `protect this area`, and the other command words work in chat with no `!`. With a key they go to the front desk first (see "Phase: the agent loop"); without one they run as code. `grab`, `fetch`, and `bring` mean get. A line that is just chatting, such as `come look at this`, is left alone. Naming the helper still sends anything that is not already a command to the model.
 - **A knowledge file after all.** The first build had no depth table: it only looked around and wandered. That found iron and diamonds near spawn but fell apart elsewhere. `knowledge.yml` now lists, for each thing, the heights and biomes it shows up in and the moves to look for it, in the order a player would try them. Diamonds and amethyst also have a kit (an iron pickaxe, an axe, a shield, food, blocks) that is gathered before going down the caves.
-- **No x-ray.** Those searches only keep a block the helper can see: an open face, and a clear line from its eyes to the air or water in front of that face. It will not tunnel toward a vein hidden in stone. Once it breaks a block, the next scan can see whatever that opened.
+- **No x-ray.** Those searches only keep a block the helper can see: an open face, and a clear line from its eyes to the air or water in front of that face. Leaves do not block that line, the same way a player sees a trunk through a canopy. It will not tunnel toward a vein hidden in stone. Once it breaks a block, the next scan can see whatever that opened.
 - **Recipes from the server, not `minecraft-data`.** `minecraft-data` lags new versions; the server's own recipe list cannot. The cobblestone note below still holds: the planner asks for "any cobblestone", whose source is mining stone or deepslate.
 - **Planner tries ways in order.** Cost guesses alone picked a diamond pickaxe as the cheapest way to mine diamonds, which needs diamonds. The planner now tries ways cheapest first and backs out of any that needs the thing it is making.
 - **No give-up.** The old unstuck menu, with a model call before every step and a block after three failures, is gone. The code retries, replans, and plans around a dry source by itself, with a growing pause between tries. The model is only for new ideas (see "Where models are used").
@@ -373,6 +389,7 @@ Code knows:
 - A water or lava bucket is a right-click on a source block, not a recipe.
 - Hungry with nothing to eat: hunt a cow, pig, sheep, or chicken and eat it, then continue the task.
 - The tool for the current step is about to break: craft another of that tool, then continue.
+- 16 or more logs with no axe: ask for one, then make one after 30 seconds if none came.
 - Night with no weapon: craft a stone axe. Night on the surface: make a bed if needed, sleep, pick the bed back up.
 - Nothing of this source in range, but another source is known: the model is told that, and it can switch. With no key, the code switches on its own.
 
