@@ -12,9 +12,9 @@ import org.bukkit.util.Vector;
 
 /**
  * The stroke a player swims with under water. Sprinting with the eyes under
- * lays the body flat, and then it goes where the head points, up and down as
- * well as along. A body sprinting in water does not sink, so one at the surface
- * lets itself sink, unsprinted, until its eyes are under. Toward a cell where
+ * lays the body flat, it stays flat for as long as the sprint is held, and it
+ * goes where the head points, up and down as well as along. A body sprinting
+ * in water does not sink, so one at the surface lets itself sink, unsprinted, until its eyes are under. Toward a cell where
  * the head comes out it swims upright, kicking up. Main thread.
  */
 public final class Swimming {
@@ -41,6 +41,7 @@ public final class Swimming {
             Look.along(player, new Vector(0, y, 0));
         }
         boolean under = has(Traits.of(cell.offset(0, 1, 0).block(player.getWorld()).getType()), WATER);
-        return new Controls(centred ? 0 : 1, 0, !under || y > LEVEL, under && player.isUnderWater());
+        boolean sprint = under && (player.isSwimming() || player.isUnderWater());
+        return new Controls(centred ? 0 : 1, 0, !under || y > LEVEL, sprint);
     }
 }

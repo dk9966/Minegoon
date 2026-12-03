@@ -30,7 +30,12 @@ public final class Boating {
     private static final ItemSet AXES = ItemSet.of(Tag.ITEMS_AXES.getValues());
     /** Aimed just under the top of the water, so the line of sight meets the water before the floor. */
     private static final double SURFACE = 0.8;
-    /** The new boat is looked for this far round the cell it was put in. */
+    /**
+     * A boat cannot be put down overlapping a body, the helper's own included:
+     * this far from it clears half the body's width and half the boat's.
+     */
+    private static final double CLEAR = 1.1;
+    /** The new boat is looked for this far round where it was put. */
     private static final double PLACED = 2;
     /** A boat further off than this cannot be hit, as a player's arm does not reach it. */
     private static final double ARM = 3;
@@ -80,19 +85,37 @@ public final class Boating {
             if (boat == null || !Hands.hold(player, boat)) {
                 return false;
             }
-            World world = player.getWorld();
-            Location water = new Location(world, cell.x() + 0.5, cell.y() + SURFACE, cell.z() + 0.5);
+            Location water = launch(player.getLocation(), cell);
             Look.at(player, water);
             if (!FakePlayer.use(player)) {
                 return false;
             }
             lastYaw = Float.NaN;
+            World world = player.getWorld();
             return world.getNearbyEntitiesByType(Boat.class, water, PLACED).stream()
                 .filter(placed -> placed.getPassengers().isEmpty())
                 .min(Comparator.comparingDouble(placed -> placed.getLocation().distanceSquared(water)))
                 .map(placed -> FakePlayer.useOn(player, placed))
                 .orElse(false);
         });
+    }
+
+    /**
+     * Where on the water to put the boat: the centre of {@code cell}, or further
+     * along the line there when the body is too close for the boat to clear it.
+     */
+    private static Location launch(Location feet, Pos cell) {
+        double x = cell.x() + 0.5 - feet.getX();
+        double z = cell.z() + 0.5 - feet.getZ();
+        double off = Math.hypot(x, z);
+        if (off < 1e-3) {
+            Vector ahead = feet.getDirection().setY(0).normalize();
+            x = ahead.getX();
+            z = ahead.getZ();
+            off = 1;
+        }
+        double scale = Math.max(off, CLEAR) / off;
+        return new Location(feet.getWorld(), feet.getX() + x * scale, cell.y() + SURFACE, feet.getZ() + z * scale);
     }
 
     /**

@@ -291,7 +291,7 @@ public final class PathExecutor {
             }
             Pos feet = feet(at, player);
             routeTicks++;
-            if (sync(feet)) {
+            if (sync(feet, Boating.ridden(player) != null)) {
                 offRoute = 0;
             } else if (++offRoute > OFF_ROUTE_TICKS || away(at) > OFF_ROUTE_FAR) {
                 flaky(steps.get(index).to());
@@ -371,18 +371,18 @@ public final class PathExecutor {
         }
 
         /** Finds the step the body is on, a few back or ahead of the last one. */
-        private boolean sync(Pos feet) {
-            if (steps.get(index).allows(feet)) {
+        private boolean sync(Pos feet, boolean aboard) {
+            if (on(steps.get(index), feet, aboard)) {
                 return true;
             }
             for (int j = index + 1; j < Math.min(steps.size(), index + 1 + LOOK_AHEAD); j++) {
-                if (steps.get(j).allows(feet)) {
+                if (on(steps.get(j), feet, aboard)) {
                     moveTo(j);
                     return true;
                 }
             }
             for (int j = index - 1; j >= Math.max(0, index - LOOK_BACK); j--) {
-                if (steps.get(j).allows(feet)) {
+                if (on(steps.get(j), feet, aboard)) {
                     moveTo(j);
                     return true;
                 }
@@ -711,6 +711,11 @@ public final class PathExecutor {
 
     private static boolean rows(Step step) {
         return step != null && step.move() == Move.ROW;
+    }
+
+    /** Out of the boat, the body is only on a crossing at its start, to get in there. */
+    private static boolean on(Step step, Pos feet, boolean aboard) {
+        return rows(step) && !aboard ? feet.equals(step.from()) : step.allows(feet);
     }
 
     /** The route ends here or goes up or down next, so the body must stop at the centre of the block. */
