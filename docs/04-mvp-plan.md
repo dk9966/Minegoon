@@ -320,8 +320,11 @@ Changed from the plan while building:
 
 Next for this phase: the first agent lab pass. After that, new abilities come in as new tools: opening chests, placing a block at a spot, following a player. Each one is added only after it passes its own lab test. The loop itself does not change.
 
+Update, November 29, 2026: the lab passes since then (`05-long-tasks.md`) showed the loop does need to change. The model gets too few turns and too few tools to matter. `06-agent-design.md` has the redesign and its phases. The pieces above stay as the starting point.
+
 Next:
 
+- Phase A of `06-agent-design.md`: the scene in words, skills of a few minutes each, and the foreman in shadow mode. Not started.
 - The first agent lab pass (`scripts/long-tasks.sh 1 agent`), with the OpenRouter key in the lab config.
 - A full three-repeat skills pass on an idle machine. The last one ran while the machine was busy and the server stalled, so the centring fix for vines and the armed walk home have no full pass yet.
 - Sheep, amethyst, and diamonds, worked on in parallel.
