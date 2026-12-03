@@ -12,6 +12,23 @@ public final class Costs {
     public static final double WALK = 20 / 4.317;
     public static final double SPRINT = 20 / 5.612;
     public static final double WATER = 20 / 2.2;
+    /** Sprint-swimming under water, the minecraft.wiki's measured 3.918 blocks a second. */
+    public static final double DIVE = 20 / 3.918;
+    /**
+     * Going under from the surface. A body sprinting in water does not sink, and
+     * it only swims once its eyes are under, so it first sinks about three quarters
+     * of a block at the 0.025 blocks a tick a body in water sinks at.
+     */
+    public static final double SINK = 0.75 / 0.025;
+    /**
+     * A boat on open water. Vanilla's thrust of 0.04 a tick against its drag of 0.9
+     * levels off at 0.36 blocks a tick, since the helper's thrust goes in before the drag.
+     */
+    public static final double ROW = 1 / 0.36;
+    /** Putting a boat on the water, climbing in, and getting it up to speed. */
+    public static final double BOARD = 35;
+    /** Climbing out, breaking the boat, and picking it back up. */
+    public static final double LAND = 40;
     public static final double LADDER_UP = 20 / 2.35;
     public static final double LADDER_DOWN = 20 / 3.0;
     public static final double DIAGONAL = Math.sqrt(2);

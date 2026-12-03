@@ -26,7 +26,9 @@ public record Step(Move move, Pos from, Pos to, double cost, boolean places) {
             return true;
         }
         return switch (move) {
-            case TRAVERSE, SWIM -> false;
+            case TRAVERSE, SWIM, DIVE -> false;
+            // A boat is wider than a block and the route keeps it in open water, so it may run a block to the side.
+            case ROW -> feet.y() == to.y() && (beside(feet, from) || beside(feet, to));
             case DIAGONAL -> feet.y() == from.y()
                 && (feet.x() == from.x() && feet.z() == to.z() || feet.x() == to.x() && feet.z() == from.z());
             case ASCEND, PILLAR, CLIMB_UP -> feet.equals(from.offset(0, 1, 0));
@@ -47,7 +49,7 @@ public record Step(Move move, Pos from, Pos to, double cost, boolean places) {
             case FALL -> List.of(high, level);
             case PILLAR, CLIMB_UP -> List.of(to.offset(0, 1, 0));
             case DOWNWARD -> List.of(to);
-            case DIAGONAL, PARKOUR, CLIMB_DOWN -> List.of();
+            case DIAGONAL, PARKOUR, CLIMB_DOWN, DIVE, ROW -> List.of();
         };
     }
 
@@ -57,6 +59,10 @@ public record Step(Move move, Pos from, Pos to, double cost, boolean places) {
             return null;
         }
         return move == Move.PILLAR ? from : to.offset(0, -1, 0);
+    }
+
+    private static boolean beside(Pos feet, Pos cell) {
+        return Math.abs(feet.x() - cell.x()) <= 1 && Math.abs(feet.z() - cell.z()) <= 1;
     }
 
     private boolean inLine(Pos feet) {

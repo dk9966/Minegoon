@@ -7,6 +7,7 @@ import static dev.minegoon.world.Traits.OPENABLE;
 import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.REPLACEABLE;
 import static dev.minegoon.world.Traits.WATER;
+import static dev.minegoon.world.Traits.has;
 import static dev.minegoon.world.path.Grid.AIR;
 import static dev.minegoon.world.path.Grid.STONE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -163,6 +164,65 @@ class PathfinderTest {
     }
 
     @Test
+    void divesUnderAWallInTheWater() {
+        Grid grid = lake(12).fill(6, -1, -40, 7, 3, 40, STONE);
+        Path path = find(grid, Kit.BARE, new Pos(14, 0, 0));
+        assertTrue(reaches(path));
+        assertTrue(moves(path).contains(Move.DIVE));
+        assertBreathes(grid, path, Air.FULL);
+    }
+
+    @Test
+    void neverSwimsFurtherUnderThanItCouldSwimBack() {
+        Grid grid = lake(36).fill(4, -1, -40, 30, 3, 40, STONE);
+        assertFalse(reaches(find(grid, Kit.BARE, new Pos(38, 0, 0))));
+    }
+
+    @Test
+    void doesNotGoUnderShortOfBreath() {
+        Grid grid = lake(12).fill(6, -1, -40, 7, 3, 40, STONE);
+        Pos start = new Pos(5, 0, 0);
+        Kit winded = new Kit(0, false, true, Kit.NO_BOAT, false, Air.SPARE);
+        Path path = Pathfinder.find(grid, winded, start, Goal.near(new Pos(14, 0, 0), 0.5), Set.of(), 200);
+        if (path != null) {
+            assertBreathes(grid, path, winded.air());
+            assertTrue(path.steps().getFirst().move() != Move.DIVE);
+        }
+    }
+
+    @Test
+    void rowsALongCrossingWhenItHasABoat() {
+        Pos across = new Pos(38, 0, 0);
+        assertFalse(moves(find(lake(36), Kit.BARE, across)).contains(Move.ROW));
+        Path path = find(lake(36), boat(0), across);
+        assertTrue(reaches(path));
+        assertTrue(moves(path).contains(Move.ROW));
+        assertTrue(path.cost() < find(lake(36), Kit.BARE, across).cost() / 2);
+    }
+
+    @Test
+    void swimsAPondRatherThanGetTheBoatOut() {
+        Path path = find(lake(8), boat(0), new Pos(10, 0, 0));
+        assertTrue(reaches(path));
+        assertFalse(moves(path).contains(Move.ROW));
+    }
+
+    @Test
+    void craftsABoatOnlyForACrossingThatPaysForIt() {
+        double crafting = 100;
+        assertTrue(moves(find(lake(36), boat(crafting), new Pos(38, 0, 0))).contains(Move.ROW));
+        assertFalse(moves(find(lake(16), boat(crafting), new Pos(18, 0, 0))).contains(Move.ROW));
+    }
+
+    @Test
+    void keepsRowingWhenItStartsInTheBoat() {
+        Kit aboard = new Kit(0, false, true, Kit.NO_BOAT, true, Air.FULL);
+        Path path = Pathfinder.find(lake(36), aboard, new Pos(10, 0, 0), Goal.near(new Pos(38, 0, 0), 0.5), Set.of(), 200);
+        assertTrue(reaches(path));
+        assertEquals(Move.ROW, path.steps().getFirst().move());
+    }
+
+    @Test
     void dropsOnlyAsFarAsIsSafeUnlessItCarriesABucket() {
         Grid grid = new Grid().fill(1, -10, -40, 40, -1, 40, AIR);
         Pos below = new Pos(4, -10, 0);
@@ -198,6 +258,32 @@ class PathfinderTest {
 
     private static Path find(Grid grid, Kit kit, Pos goal) {
         return Pathfinder.find(grid, kit, START, Goal.near(goal, 0.5), Set.of(), 200);
+    }
+
+    /** Deep water from x 2 to {@code east} right across the grid, its surface level with the banks. */
+    private static Grid lake(int east) {
+        return new Grid().fill(2, -4, -40, east, 0, 40, POOL);
+    }
+
+    /** Along the whole route, the body could always have turned back for air and come up with some to spare. */
+    private static void assertBreathes(Grid grid, Path path, double air) {
+        double under = 0;
+        for (Step step : path.steps()) {
+            Pos to = step.to();
+            if (has(grid.traits(to.x(), to.y() + 1, to.z()), WATER)) {
+                double held = under == 0 ? Math.min(step.cost(), Costs.DIVE) : step.cost();
+                under += held;
+                air -= held;
+                assertTrue(Air.lasts(air, under), "short of air at " + to + ": " + air + " left, " + under + " under");
+            } else {
+                under = 0;
+                air = Math.min(Air.FULL, air + 4 * step.cost());
+            }
+        }
+    }
+
+    private static Kit boat(double ticksToHaveOne) {
+        return new Kit(0, false, true, ticksToHaveOne, false, Air.FULL);
     }
 
     private static boolean reaches(Path path) {

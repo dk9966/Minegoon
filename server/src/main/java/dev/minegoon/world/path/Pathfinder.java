@@ -1,5 +1,8 @@
 package dev.minegoon.world.path;
 
+import static dev.minegoon.world.Traits.WATER;
+import static dev.minegoon.world.Traits.has;
+
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Terrain;
@@ -20,6 +23,10 @@ import java.util.Set;
  * got meaningfully far from the start. Cells of a previous route cost half, so a
  * replan does not flip between two routes that are nearly as good. Plain walking
  * in the route found is redrawn as straight as the ground allows.
+ *
+ * Each node also carries the air the body would have there and how long its head
+ * has been under water, so a dive goes only as far as the body could still swim
+ * back for air, and a partial route never ends with the head under.
  */
 public final class Pathfinder {
 
@@ -32,17 +39,23 @@ public final class Pathfinder {
     /** Keeps searching this many times longer while it has no partial route worth taking. */
     private static final int FAILURE_STRETCH = 4;
 
+    /** A feet position, in a boat or not: the same block is a different place to go on from. */
     private static final class Node {
         final Pos pos;
+        final boolean afloat;
         final double estimate;
         double cost = Double.POSITIVE_INFINITY;
         Node parent;
         Move move;
         double stepCost;
         boolean onPlaced;
+        double air;
+        /** Ticks with the head under water since the last breath; zero while it breathes. */
+        double under;
 
-        Node(Pos pos, double estimate) {
+        Node(Pos pos, boolean afloat, double estimate) {
             this.pos = pos;
+            this.afloat = afloat;
             this.estimate = estimate;
         }
     }
@@ -56,14 +69,17 @@ public final class Pathfinder {
     }
 
     private final Terrain terrain;
+    private final Kit kit;
     private final Goal goal;
     private final Set<Pos> favored;
     private final Moves moves;
     private final Map<Long, Node> nodes = new HashMap<>();
+    private final Map<Long, Node> boatNodes = new HashMap<>();
     private final PriorityQueue<Queued> open = new PriorityQueue<>();
 
     private Pathfinder(Terrain terrain, Kit kit, Goal goal, Set<Pos> favored) {
         this.terrain = terrain;
+        this.kit = kit;
         this.goal = goal;
         this.favored = favored;
         this.moves = new Moves(terrain, kit);
@@ -76,15 +92,16 @@ public final class Pathfinder {
 
     private Path search(Pos start, long millis) {
         long began = System.nanoTime();
-        Node first = node(start);
+        Node first = node(start, kit.aboard());
         first.cost = 0;
+        first.air = kit.air();
         open.add(new Queued(first, first.estimate));
         Node[] best = new Node[WEIGHTS.length];
         double[] bestScore = new double[WEIGHTS.length];
         Arrays.fill(best, first);
         Arrays.fill(bestScore, first.estimate);
         int expanded = 0;
-        while (!open.isEmpty() && nodes.size() < MAX_NODES) {
+        while (!open.isEmpty() && nodes.size() + boatNodes.size() < MAX_NODES) {
             if (++expanded % CLOCK_EVERY == 0) {
                 long spent = (System.nanoTime() - began) / 1_000_000;
                 if (spent > millis * FAILURE_STRETCH || spent > millis && partial(start, best) != null) {
@@ -99,7 +116,7 @@ public final class Pathfinder {
             if (goal.reached(terrain.blocks(), current.pos)) {
                 return trace(start, current, true);
             }
-            for (int i = 0; i < WEIGHTS.length; i++) {
+            for (int i = 0; i < WEIGHTS.length && current.under == 0; i++) {
                 double score = current.estimate + current.cost / WEIGHTS[i];
                 if (score < bestScore[i] - MIN_IMPROVEMENT) {
                     bestScore[i] = score;
@@ -107,7 +124,7 @@ public final class Pathfinder {
                 }
             }
             Pos p = current.pos;
-            moves.expand(p.x(), p.y(), p.z(), current.onPlaced,
+            moves.expand(p.x(), p.y(), p.z(), current.onPlaced, current.afloat,
                 (move, x, y, z, stepCost, placed) -> offer(current, move, x, y, z, stepCost, placed));
         }
         Node partial = partial(start, best);
@@ -118,11 +135,19 @@ public final class Pathfinder {
     }
 
     private void offer(Node from, Move move, int x, int y, int z, double stepCost, boolean placed) {
+        boolean submerged = has(terrain.traits(x, y + 1, z), WATER);
+        // Of the step that takes the head under, only the last stroke is under: before it the body sinks with its eyes out.
+        double held = from.under == 0 ? Math.min(stepCost, Costs.DIVE) : stepCost;
+        double under = submerged ? from.under + held : 0;
+        double air = submerged ? from.air - held : Math.min(Air.FULL, from.air + Air.REFILL * stepCost);
+        if (submerged && !Air.canTurnBack(air, under)) {
+            return;
+        }
         Pos pos = new Pos(x, y, z);
         if (favored.contains(pos)) {
             stepCost *= FAVORED;
         }
-        Node next = node(pos);
+        Node next = node(pos, move == Move.ROW);
         double cost = from.cost + stepCost;
         if (cost < next.cost - MIN_IMPROVEMENT) {
             next.cost = cost;
@@ -130,6 +155,8 @@ public final class Pathfinder {
             next.move = move;
             next.stepCost = stepCost;
             next.onPlaced = placed;
+            next.air = air;
+            next.under = under;
             open.add(new Queued(next, cost + next.estimate));
         }
     }
@@ -154,8 +181,8 @@ public final class Pathfinder {
         return farthest;
     }
 
-    private Node node(Pos pos) {
-        return nodes.computeIfAbsent(pos.key(), key -> new Node(pos, goal.estimate(pos)));
+    private Node node(Pos pos, boolean afloat) {
+        return (afloat ? boatNodes : nodes).computeIfAbsent(pos.key(), key -> new Node(pos, afloat, goal.estimate(pos)));
     }
 
     private Path trace(Pos start, Node end, boolean complete) {
