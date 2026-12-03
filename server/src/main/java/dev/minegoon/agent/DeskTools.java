@@ -92,8 +92,7 @@ public final class DeskTools {
         return Tool.of("start_mission", """
             Starts work on anything that needs the helper to act and is more than a plain get: several items, \
             a way or place to search, a chest or furnace to use, or something to do after, such as coming back. \
-            Restate the request in \
-            full, with every detail the speaker gave.""", """
+            Restate the request in full, with every detail the speaker gave.""", """
             {"type": "object", "properties": {"request": {"type": "string"}}, "required": ["request"]}""",
             (args, speaker) -> {
                 foreman.undertake(speaker.id(), speaker.name(), speaker.location(), args.text("request"));
