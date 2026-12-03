@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import java.util.logging.Logger;
 import org.bukkit.Material;
@@ -103,7 +104,7 @@ public final class Prospector {
     private final Vision vision;
     private final Structures structures;
     private final Tunneler tunneler;
-    private final String who;
+    private final Supplier<String> who;
     private final Logger log;
     private final Set<Long> seen = new HashSet<>();
     private final Map<String, List<Pos>> visits = new HashMap<>();
@@ -113,7 +114,7 @@ public final class Prospector {
     private SearchOrders orders = SearchOrders.NONE;
 
     public Prospector(Knowledge knowledge, Lessons lessons, Mover mover, Vision vision, Structures structures,
-                      Tunneler tunneler, String who, Logger log) {
+                      Tunneler tunneler, Supplier<String> who, Logger log) {
         this.knowledge = knowledge;
         this.lessons = lessons;
         this.mover = mover;
@@ -299,7 +300,7 @@ public final class Prospector {
                 if (movesOnRung < limit(way) && move(way, checkpoint)) {
                     movesOnRung++;
                     places++;
-                    log.info(who + " looking for " + what + ": " + way.key() + " to " + mover.feet());
+                    log.info(who.get() + " looking for " + what + ": " + way.key() + " to " + mover.feet());
                     return;
                 }
                 rung++;
@@ -307,13 +308,13 @@ public final class Prospector {
             }
             if (descend(checkpoint)) {
                 places++;
-                log.info(who + " looking for " + what + ": stairs to " + mover.feet());
+                log.info(who.get() + " looking for " + what + ": stairs to " + mover.feet());
                 rung = 0;
                 movesOnRung = 0;
                 return;
             }
             frontier(checkpoint, deep(), waterside());
-            log.info(who + " looking for " + what + ": new ground at " + mover.feet());
+            log.info(who.get() + " looking for " + what + ": new ground at " + mover.feet());
             places++;
             dryPasses++;
             rung = 0;

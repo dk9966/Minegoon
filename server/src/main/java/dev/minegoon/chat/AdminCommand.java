@@ -26,7 +26,7 @@ public final class AdminCommand implements TabExecutor {
 
     private static final List<String> SUBCOMMANDS = List.of(
         "get", "status", "inventory", "stop", "pause", "resume", "come", "give", "protect", "allow", "watch", "chase", "free", "back",
-        "ask", "plan", "results", "reset");
+        "rename", "ask", "plan", "results", "reset");
 
     private final Helper helper;
     private final Commands commands;

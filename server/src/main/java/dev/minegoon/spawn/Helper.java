@@ -1,6 +1,7 @@
 package dev.minegoon.spawn;
 
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.HeightMap;
@@ -24,23 +25,29 @@ public final class Helper implements Listener {
     private static final FakePlayer.Controls HOLD_ON = new FakePlayer.Controls(0, 0, false, false, true);
     private static final FakePlayer.Controls TREAD_WATER = new FakePlayer.Controls(0, 0, true, false);
 
+    /** What the game allows in a player name. */
+    public static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
+
     private final Plugin plugin;
-    private final String name;
+    private final Nickname nickname;
     private final String worldName;
+    /** Read from chat threads; only the server thread changes it. */
+    private volatile String name;
     private Player player;
     /** This tick's keys, or null when nothing drove. */
     private FakePlayer.Controls controls;
     private boolean overridden;
     private Consumer<Location> onDeath = location -> { };
 
-    public Helper(Plugin plugin, String name, String worldName) {
+    public Helper(Plugin plugin, Nickname nickname, String worldName) {
         this.plugin = plugin;
-        this.name = name;
+        this.nickname = nickname;
         this.worldName = worldName;
+        this.name = nickname.read();
     }
 
     public void spawn() {
-        player = FakePlayer.spawn(name, spawnPoint());
+        player = FakePlayer.spawn(nickname.account(), name, spawnPoint());
         player.setSleepingIgnored(true);
         say("Hi, I'm here. Say get 5 diamond, or help.");
     }
@@ -135,6 +142,23 @@ public final class Helper implements Listener {
 
     public String name() {
         return name;
+    }
+
+    /**
+     * Goes by a new name from now on, over its head, in the player list and in
+     * chat, and after a restart. It stays in the world, so work in hand carries
+     * on. False when another player here already has the name. Main thread.
+     */
+    public boolean rename(String newName) {
+        if (Bukkit.getOnlinePlayers().stream().anyMatch(other -> !is(other) && other.getName().equalsIgnoreCase(newName))) {
+            return false;
+        }
+        if (online()) {
+            FakePlayer.rename(player, newName);
+        }
+        nickname.write(newName);
+        name = newName;
+        return true;
     }
 
     public boolean online() {

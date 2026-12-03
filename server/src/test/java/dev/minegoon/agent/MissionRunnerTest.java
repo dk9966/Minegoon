@@ -268,7 +268,7 @@ class MissionRunnerTest {
         ModelFires recorded = new ModelFires(
             fire -> fires.add((fire.big() ? "big " : "small ") + fire.role()), null);
         return new MissionRunner(model, agent, missions, tools, () -> "at 0 64 0", (check, m) -> met.test(check, m),
-            said::add, clock::get, "Builder", recorded);
+            said::add, clock::get, () -> "Builder", recorded);
     }
 
     /** Only the name is read: the runner never touches the world. */

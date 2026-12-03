@@ -16,7 +16,8 @@ import java.util.Set;
  */
 final class Plain {
 
-    record Order(String verb, int number, String item) {
+    /** what is the item to get, or the new name. */
+    record Order(String verb, int number, String what) {
     }
 
     private static final Set<String> LEADING = Set.of(
@@ -40,12 +41,15 @@ final class Plain {
     /** Words that look like a get but are not an item, so plain chat is not stolen. */
     private static final Set<String> NOT_ITEM = Set.of("it", "that", "this", "them", "something", "stuff", "things");
 
+    private static final Set<String> RENAME_SKIP = Set.of("yourself", "you", "to", "as", "please");
+
     private Plain() {
     }
 
     /** strict is for a ! line: extra words are ignored instead of rejecting the line. */
     static Optional<Order> read(String line, String helperName, boolean strict) {
-        List<String> words = words(line);
+        List<String> typed = words(line);
+        List<String> words = typed.stream().map(word -> word.toLowerCase(Locale.ROOT)).toList();
         int at = skipLeading(words, helperName);
         if (at >= words.size()) {
             return Optional.empty();
@@ -61,6 +65,7 @@ final class Plain {
         return switch (verb) {
             case "get" -> readGet(rest, strict);
             case "protect", "allow" -> readZone(verb, rest, strict);
+            case "rename" -> readRename(typed.subList(at + 1, typed.size()), strict);
             default -> readSimple(verb, rest, strict);
         };
     }
@@ -109,6 +114,17 @@ final class Plain {
         return Optional.of(new Order(verb, radius, ""));
     }
 
+    /** The name keeps its capitals: "rename yourself to Bob" and "!rename Bob" are the same. */
+    private static Optional<Order> readRename(List<String> rest, boolean strict) {
+        List<String> names = rest.stream()
+            .filter(word -> !RENAME_SKIP.contains(word.toLowerCase(Locale.ROOT)))
+            .toList();
+        if (!strict && names.size() > 1) {
+            return Optional.empty();
+        }
+        return Optional.of(new Order("rename", 0, String.join(" ", names)));
+    }
+
     private static Optional<Order> readSimple(String verb, List<String> rest, boolean strict) {
         if (!strict && rest.stream().anyMatch(word -> !TAIL.contains(word))) {
             return Optional.empty();
@@ -121,7 +137,7 @@ final class Plain {
         return switch (word) {
             case "get", "grab", "fetch", "bring" -> "get";
             case "come", "give", "status", "inventory", "stop", "pause", "resume", "protect", "allow", "watch",
-                "chase", "free", "back", "help", "plan" -> word;
+                "chase", "free", "back", "help", "plan", "rename" -> word;
             case "inv" -> "inventory";
             default -> null;
         };
@@ -162,7 +178,7 @@ final class Plain {
     private static int skipLeading(List<String> words, String helperName) {
         List<String> name = new ArrayList<>();
         for (String part : helperName.toLowerCase(Locale.ROOT).split("\\s+")) {
-            String clean = part.replaceAll("^[^a-z0-9]+|[^a-z0-9]+$", "");
+            String clean = part.replaceAll("^[^a-z0-9_]+|[^a-z0-9_]+$", "");
             if (!clean.isEmpty()) {
                 name.add(clean);
             }
@@ -192,6 +208,7 @@ final class Plain {
         return true;
     }
 
+    /** As typed, without punctuation around them. An underscore stays: player names may have one. */
     private static List<String> words(String line) {
         String text = line.trim();
         if (text.startsWith("!")) {
@@ -199,7 +216,7 @@ final class Plain {
         }
         List<String> out = new ArrayList<>();
         for (String raw : text.trim().split("\\s+")) {
-            String word = raw.replaceAll("^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "").toLowerCase(Locale.ROOT);
+            String word = raw.replaceAll("^[^A-Za-z0-9_]+|[^A-Za-z0-9_]+$", "");
             if (!word.isEmpty()) {
                 out.add(word);
             }
