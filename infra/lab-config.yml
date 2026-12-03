@@ -8,8 +8,8 @@ openrouter:
   url: https://openrouter.ai/api/v1/chat/completions
   timeout-seconds: 180
   planner-model: anthropic/claude-opus-5.5
-  desk-model: google/gemini-3.8-flash
-  advice-model: google/gemini-3.8-flash
+  desk-model: google/gemini-4-hydrogen
+  advice-model: google/gemini-4-hydrogen
   fallback-model: anthropic/claude-opus-5.5
 
 # How much one mission may use before it stops and says why.
