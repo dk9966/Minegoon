@@ -22,8 +22,8 @@ public final class Commands {
     /** Chores look at every block of their circle, so it stays the size of a farm. */
     private static final int MAX_CHORE_RADIUS = 32;
     public static final int MAX_COUNT = 64 * 9;
-    private static final String HELP = "Say get 5 diamond, come, give 5 carrot, farm, feed, status, plan, inventory, "
-        + "effects, stop, pause, resume, protect 20, allow 10, watch, chase, free, back, or rename Bob.";
+    private static final String HELP = "Say get 5 diamond, come, give 5 carrot, farm, feed, mobfarm, status, plan, "
+        + "inventory, effects, stop, pause, resume, protect 20, allow 10, watch, chase, free, back, or rename Bob.";
 
     /** Who asked, and where they were standing. Console requests have no id. */
     public record Speaker(UUID id, String name, Location location) {
@@ -76,6 +76,7 @@ public final class Commands {
             case "give" -> give(speaker, order.number(), order.what());
             case "farm" -> chore(speaker, order.number(), foreman::harvest);
             case "feed" -> chore(speaker, order.number(), foreman::feed);
+            case "mobfarm" -> foreman.buildFarm();
             case "status" -> foreman.status().forEach(helper::say);
             case "plan" -> foreman.plan().forEach(helper::say);
             case "inventory" -> peek.open(speaker.id());

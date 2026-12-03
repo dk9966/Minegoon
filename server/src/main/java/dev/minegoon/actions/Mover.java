@@ -136,6 +136,13 @@ public final class Mover {
         return diggable && follow(new Step(Move.DOWNWARD, feet, under, Costs.fall(1), false)) && settle().y() < feet.y();
     }
 
+    /** Jumps and puts a throwaway block underfoot. False when the helper ends up no higher. */
+    public boolean pillar() {
+        Pos feet = settle();
+        return follow(new Step(Move.PILLAR, feet, feet.offset(0, 1, 0), Costs.JUMP + Costs.PLACE, true))
+            && settle().y() > feet.y();
+    }
+
     public Pos feet() {
         return body.main().call(() -> located(body.player()));
     }

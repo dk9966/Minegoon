@@ -14,7 +14,10 @@ import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.spawn.Helper;
+import dev.minegoon.trips.FarmBuilder;
 import dev.minegoon.trips.Fighter;
+import dev.minegoon.trips.MobFarm;
+import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
@@ -74,8 +77,8 @@ public final class MissionTools {
     }
 
     public List<Tool<Mission>> all() {
-        return List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(), fight(), planPreview(),
-            senses.lookAroundTool(), senses.inventoryTool(), say());
+        return List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(), fight(), buildMobFarm(),
+            planPreview(), senses.lookAroundTool(), senses.inventoryTool(), say());
     }
 
     private Tool<Mission> getItems() {
@@ -218,6 +221,27 @@ public final class MissionTools {
                 }
                 return Receipt.refused("fight", tally.died() ? "Died fighting the " + name + "."
                     : tally.fled() ? "Backed off from the " + name + " to stay alive." : "The " + name + " got away.");
+            });
+    }
+
+    private Tool<Mission> buildMobFarm() {
+        String bill = MobFarm.bill().entrySet().stream()
+            .map(entry -> entry.getValue() + " " + ItemSet.key(FarmBuilder.fetched(entry.getKey())))
+            .collect(Collectors.joining(", "));
+        return Tool.of("build_mob_farm", """
+            Builds a mob farm on the nearest open, level ground near the helper: a cobblestone tower %d blocks \
+            tall with a dark corridor on top, where monsters spawn and drop down a shaft to their death, and \
+            their drops go into a chest at the foot. It only runs while a player waits by the chest. Needs %s \
+            (any wooden trapdoor will do); without them it refuses with what is missing, so get_items those \
+            first. Building uses them up, so no done_when should count them.""".formatted(MobFarm.HEIGHT + 4, bill),
+            (args, mission) -> {
+                List<String> missing = crew.farmBuilder().missing();
+                if (!missing.isEmpty()) {
+                    return Receipt.refused("build_mob_farm", "Missing " + String.join(", ", missing) + ".");
+                }
+                Pos wait = crew.farmBuilder().build();
+                return Receipt.confirmed("build_mob_farm", "Built the mob farm. It runs while a player waits at "
+                    + wait + ", by its chest.");
             });
     }
 

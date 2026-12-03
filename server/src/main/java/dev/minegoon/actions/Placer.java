@@ -4,14 +4,17 @@ import dev.minegoon.ItemSet;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 
 /** Puts a block down near the helper and remembers it as the helper's own. */
@@ -49,6 +52,34 @@ public final class Placer {
             body.policy().recordPlaced(block);
             player.swingMainHand();
             return spot;
+        });
+    }
+
+    /**
+     * Puts {@code data} into {@code cell}, which must be free, within reach,
+     * outside the body, and next to a solid face, and spends one of its item.
+     */
+    public void put(Pos cell, BlockData data) {
+        body.main().run(() -> {
+            Player player = body.player();
+            ItemSet item = ItemSet.of(data.getPlacementMaterial());
+            String what = item.name() + " at " + cell;
+            if (Hands.count(player, item) == 0) {
+                throw new ActionFailed("has no " + item.name() + " to place");
+            }
+            Location eye = player.getEyeLocation();
+            Pos feet = Pos.of(player.getLocation());
+            if (eye.distance(cell.feet(player.getWorld()).add(0, 0.5, 0)) > Goal.REACH) {
+                throw new ActionFailed("can't reach " + what);
+            }
+            if (cell.equals(feet) || cell.equals(feet.offset(0, 1, 0)) || !fits(body.live(), cell)) {
+                throw new ActionFailed("can't place " + what);
+            }
+            Block block = cell.block(player.getWorld());
+            block.setBlockData(data);
+            Hands.remove(player, item, 1);
+            body.policy().recordPlaced(block);
+            player.swingMainHand();
         });
     }
 

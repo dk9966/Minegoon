@@ -206,7 +206,7 @@ A farm file is only the blocks. The bot also has to do the setup the file cannot
 
 Functional rooms come from human schematics: a [starter base with auto-furnaces, bulk storage, and a trading hall](https://buildschematics.com/presets/starter-base-with-auto-furnaces-and-trading-hall) (58 x 47 x 61, 37,767 blocks, listed for 1.21 through 26.3), and a [lakehouse](https://mcbuild.org/schematics/18536:lakehouse) with 52 chests, furnaces, a brewing stand, and a level-30 enchanting setup. An older [all-in-one machine](https://mcbuild.org/schematics/13165:ultimate-survival-machine) (1.12.2) bundles a 417-item sorter, smelting, and an iron farm, which is too old to trust on 26.3.
 
-**What this means for Minegoon.** Generate the shell and the pretty rooms. For anything that has to *work* (iron farm, creeper farm, sorter, trading hall), keep a small library of version-checked `.litematic` modules and a playbook for the living parts: villagers, animals, name tags, and a test that the machine actually produces items. Drop those modules into a generated base instead of asking the model to invent the farm.
+**What this means for Minegoon.** Generate the shell and the pretty rooms. For anything that has to *work* (iron farm, creeper farm, sorter, trading hall), keep a small library of version-checked `.litematic` modules and a playbook for the living parts: villagers, animals, name tags, and a test that the machine actually produces items. Drop those modules into a generated base instead of asking the model to invent the farm. The first of these, a mob farm the helper builds from a fixed blueprint, is in `05-mob-farm.md`.
 
 ---
 

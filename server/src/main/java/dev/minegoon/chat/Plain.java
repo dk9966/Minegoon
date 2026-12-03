@@ -159,7 +159,7 @@ final class Plain {
             case "farm", "harvest", "replant", "tend" -> "farm";
             case "feed", "breed" -> "feed";
             case "come", "status", "inventory", "effects", "stop", "pause", "resume", "protect", "allow", "watch",
-                "chase", "free", "back", "help", "plan", "rename" -> word;
+                "chase", "free", "back", "help", "plan", "rename", "mobfarm" -> word;
             case "inv" -> "inventory";
             case "effect" -> "effects";
             default -> null;

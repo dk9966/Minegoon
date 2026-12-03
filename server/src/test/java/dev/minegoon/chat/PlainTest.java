@@ -89,6 +89,7 @@ class PlainTest {
         assertEquals(order("watch", 0, ""), Plain.read("watch", NAMES, false));
         assertEquals(order("back", 0, ""), Plain.read("back", NAMES, false));
         assertEquals(order("help", 0, ""), Plain.read("help", NAMES, false));
+        assertEquals(order("mobfarm", 0, ""), Plain.read("!mobfarm", NAMES, true));
     }
 
     @Test
