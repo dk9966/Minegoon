@@ -49,10 +49,10 @@ class PathfinderTest {
 
     @Test
     void walksAStraightLineToAGoalOffTheCompassLines() {
-        Pos goal = new Pos(12, 0, 5);
+        Pos goal = new Pos(30, 0, 11);
         Path path = find(new Grid(), Kit.BARE, goal);
         assertTrue(path.complete());
-        assertEquals(12, path.steps().size());
+        assertEquals(30, path.steps().size());
         for (Step step : path.steps()) {
             double onLine = step.to().x() * (double) goal.z() / goal.x();
             assertTrue(Math.abs(step.to().z() - onLine) <= 0.5, step.toString());

@@ -13,16 +13,17 @@ import java.util.List;
  */
 final class Straightener {
 
-    /** Steps one line may replace, which keeps a long route cheap to redraw. */
-    private static final int REACH = 24;
-
     private final Moves moves;
 
     Straightener(Moves moves) {
         this.moves = moves;
     }
 
-    /** From each step, the longest stretch of plain walking ahead that a straight line can replace. */
+    /**
+     * From each step, the stretch of plain walking ahead that one straight line
+     * covers, grown a step at a time until a line no longer fits. Stopping at the
+     * first misfit keeps the work within the square of the route's length.
+     */
     List<Step> straighten(List<Step> steps) {
         List<Step> out = new ArrayList<>(steps.size());
         int i = 0;
@@ -31,12 +32,13 @@ final class Straightener {
             List<Step> best = List.of(first);
             int end = i;
             if (plain(first)) {
-                for (int j = i + 1; j < Math.min(steps.size(), i + REACH) && plain(steps.get(j)); j++) {
+                for (int j = i + 1; j < steps.size() && plain(steps.get(j)); j++) {
                     List<Step> line = line(first.from(), steps.get(j).to());
-                    if (line != null) {
-                        best = line;
-                        end = j;
+                    if (line == null) {
+                        break;
                     }
+                    best = line;
+                    end = j;
                 }
             }
             out.addAll(best);
