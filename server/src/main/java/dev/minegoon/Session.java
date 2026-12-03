@@ -1,6 +1,7 @@
 package dev.minegoon;
 
 import dev.minegoon.actions.Body;
+import dev.minegoon.agent.Asking;
 import dev.minegoon.agent.DeskTools;
 import dev.minegoon.agent.DoneWhen;
 import dev.minegoon.agent.FrontDesk;
@@ -450,9 +451,10 @@ public final class Session {
         watch = new Watch(plugin, helper);
         peek = new Peek(plugin, helper);
         commands = new Commands(helper, foreman, zones, watch, peek);
+        Asking asking = new Asking();
         desk = new FrontDesk(shared.router(), settings.agent().deskModel(),
-            new DeskTools(commands, foreman, missions, senses).all(), missions, foreman, results, fires, helper::say,
-            log, helperName);
+            new DeskTools(commands, foreman, missions, senses, asking).all(), missions, foreman, results, fires,
+            helper::say, log, helperName, asking);
         listen(helper);
         listen(watch);
         listen(peek);

@@ -12,6 +12,7 @@ import dev.minegoon.models.ModelFires;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -19,9 +20,11 @@ import java.util.stream.Collectors;
 /**
  * Reads one sentence aimed at the helper, such as "Builder, what are you
  * carrying?", with one cheap model turn: answers it, acts on it at once, or
- * starts or changes a mission. A sentence during a mission is briefed with the
- * mission's plan and its latest lines. A ! line and the plain brakes (stop,
- * pause, resume, come) never come here.
+ * starts or changes a mission. When what is wanted is unclear it asks, at most
+ * twice per request, and the answer is briefed with the request it answers. A
+ * sentence during a mission is briefed with the mission's plan and its latest
+ * lines. A ! line and the plain brakes (stop, pause, resume, come) never come
+ * here.
  */
 public final class FrontDesk {
 
@@ -37,11 +40,20 @@ public final class FrontDesk {
         coming back after: start_mission, with the request restated in full.
         While a mission runs, a message that adds to it or changes it: amend_mission. Dropping it: command stop.
         Something survival cannot give, such as bedrock or a command block: answer, and say why.
+        A missing detail: go with the likeliest meaning and say what you assumed. Ask only when the answer
+        changes what you would do, one short question at a time, at most %d per request.
+        Which item is meant is unclear, such as "oak wood" (logs, bark blocks, or planks): ask, and start nothing.
+        A big get, such as a stack or more or something found far away, with nothing said about where to look or
+        where to bring it: get at once, with a question saying what you assumed. A small get: just get.
+        A line answering your question: act on the request with it. If it changes a get already under way:
+        start_mission, with the request restated in full. If it changes nothing: answer briefly.
         """;
 
     private final ModelClient model;
     private final String deskModel;
     private final Toolbox<Speaker> toolbox;
+    /** Every tool but ask, for when the questions are used up. */
+    private final List<String> decide;
     private final MissionBoard missions;
     private final Foreman foreman;
     private final Results results;
@@ -49,13 +61,15 @@ public final class FrontDesk {
     private final Consumer<String> say;
     private final Logger log;
     private final String helperName;
+    private final Asking asking;
 
     public FrontDesk(ModelClient model, String deskModel, List<Tool<Speaker>> tools, MissionBoard missions,
                      Foreman foreman, Results results, ModelFires fires, Consumer<String> say, Logger log,
-                     String helperName) {
+                     String helperName, Asking asking) {
         this.model = model;
         this.deskModel = deskModel;
         this.toolbox = new Toolbox<>(tools, () -> "");
+        this.decide = tools.stream().map(Tool::name).filter(name -> !name.equals("ask")).toList();
         this.missions = missions;
         this.foreman = foreman;
         this.results = results;
@@ -63,28 +77,38 @@ public final class FrontDesk {
         this.say = say;
         this.log = log;
         this.helperName = helperName;
+        this.asking = asking;
     }
 
     public boolean enabled() {
         return model.enabled();
     }
 
+    /** The helper asked this player something, so their next line is for the desk even without its name. */
+    public boolean awaits(UUID player) {
+        return asking.awaits(player, System.currentTimeMillis());
+    }
+
     /** Not on the server thread: the model call blocks. */
     public void hear(Speaker speaker, String text) {
         Optional<Mission> mission = missions.current();
+        Optional<Asking.Open> open = asking.hear(speaker.id(), text, System.currentTimeMillis());
+        boolean mayAsk = open.map(asked -> asked.questions().size() < Asking.MOST).orElse(true);
         ToolCall call;
         fires.calling(false, "desk", deskModel);
         try {
-            call = model.pick(deskModel, SYSTEM.formatted(helperName), briefing(speaker, text, mission),
-                toolbox.specs());
+            call = model.pick(deskModel, SYSTEM.formatted(helperName, Asking.MOST),
+                briefing(speaker, text, mission, open), mayAsk ? toolbox.specs() : toolbox.specs(decide));
         } catch (IOException e) {
             log.warning("Could not read chat with the model: " + e.getMessage());
             String said = "Sorry, I didn't catch that. Try get 5 diamond.";
             say.accept(said);
             results.desk(new Results.Desk(null, "{}", false, said, 0));
+            asking.settle(speaker.id());
             return;
         }
         Receipt receipt = toolbox.run(call, speaker);
+        asking.settle(speaker.id());
         fires.fired(false, "desk", deskModel, call.usage(), call.name());
         missions.event(mission.map(Mission::id).orElse(null), "small desk: " + call.name() + " " + call.arguments()
             + " -> " + (receipt.confirmed() ? "ok" : "failed") + ", %d+%d tokens, cost %.5f".formatted(
@@ -97,8 +121,13 @@ public final class FrontDesk {
             call.usage().cost()));
     }
 
-    private String briefing(Speaker speaker, String text, Optional<Mission> mission) {
+    private String briefing(Speaker speaker, String text, Optional<Mission> mission, Optional<Asking.Open> open) {
         StringBuilder briefing = new StringBuilder();
+        open.ifPresent(asked -> briefing.append(speaker.name()).append(" asked for: ").append(asked.request())
+            .append("\nYou asked: ").append(String.join(" / ", asked.questions()))
+            .append("\nThe line below is their answer, unless it is plainly about something else. ")
+            .append(asked.questions().size() < Asking.MOST ? "You may ask once more." : "No more questions: decide.")
+            .append('\n'));
         briefing.append(speaker.name()).append(" said: ").append(text).append('\n');
         briefing.append(String.join("\n", foreman.status())).append('\n');
         mission.ifPresent(running -> {
