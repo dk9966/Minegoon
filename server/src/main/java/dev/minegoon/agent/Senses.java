@@ -2,6 +2,7 @@ package dev.minegoon.agent;
 
 import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread;
+import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
@@ -11,7 +12,6 @@ import dev.minegoon.world.Pos;
 import dev.minegoon.world.Structures;
 import dev.minegoon.world.Vision;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +26,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
 
 /** What the helper can tell about itself and what is around it, in words for a model. */
 public final class Senses {
@@ -68,23 +67,8 @@ public final class Senses {
 
     /** Everything the helper holds, counted by item. */
     public String inventory() {
-        Map<Material, Integer> counts = main.call(() -> {
-            Map<Material, Integer> held = new EnumMap<>(Material.class);
-            if (helper.online()) {
-                for (ItemStack stack : helper.player().getInventory().getContents()) {
-                    if (stack != null && !stack.getType().isAir()) {
-                        held.merge(stack.getType(), stack.getAmount(), Integer::sum);
-                    }
-                }
-            }
-            return held;
-        });
-        if (counts.isEmpty()) {
-            return "Holding nothing.";
-        }
-        return "Holding " + counts.entrySet().stream()
-            .map(entry -> entry.getValue() + " " + ItemSet.key(entry.getKey()))
-            .collect(Collectors.joining(", ")) + ".";
+        return "Holding " + main.call(() -> helper.online()
+            ? Hands.tally(helper.player().getInventory().getContents()) : "nothing") + ".";
     }
 
     /** Biomes, structures, and creatures in sight, and where the given blocks are, if any are. */

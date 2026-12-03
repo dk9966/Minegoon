@@ -43,6 +43,7 @@ import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Reflexes;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.trips.Storekeeper;
 import dev.minegoon.trips.Tunneler;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Names;
@@ -396,8 +397,10 @@ public final class Session {
         foreman = new Foreman(body, new JobBoard(db), missions, inspector, new Planner(shared.cookbook()),
             crew, tutor, zones, results, db, log);
         Senses senses = new Senses(main, helper, vision, structures, crew.sleeper());
+        Storekeeper storekeeper = new Storekeeper(body, mover, vision, retreat.homeward());
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
-            new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, Names::biome).all(),
+            new MissionTools(foreman, crew, missions, inspector, vision, senses, storekeeper, helper, Names::biome)
+                .all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
             helperName, fires);
         foreman.runMissionsWith(runner::run);

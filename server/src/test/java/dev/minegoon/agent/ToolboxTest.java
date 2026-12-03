@@ -26,7 +26,7 @@ class ToolboxTest {
 
     /** Building the tools touches none of what they act on. */
     private static final List<Tool<Mission>> MISSION = new MissionTools(null, null, null, null, null,
-        new Senses(null, null, null, null, null), null, Set.of("plains")::contains).all();
+        new Senses(null, null, null, null, null), null, null, Set.of("plains")::contains).all();
     private static final List<Tool<Speaker>> DESK = new DeskTools(null, null, null,
         new Senses(null, null, null, null, null)).all();
 
@@ -69,6 +69,18 @@ class ToolboxTest {
         assertRefused(toolbox, "get_items", search("{\"ways\": [\"visit\"]}"), "no search move called visit");
         assertRefused(toolbox, "get_items", search("{\"ways\": [\"teleport\"]}"), "no search move called teleport");
         assertRefused(toolbox, "get_items", search("{\"biomes\": [\"moon\"]}"), "no biome called moon");
+    }
+
+    @Test
+    void containersAreCheckedBeforeTheHelperMoves() {
+        Toolbox<Mission> toolbox = new Toolbox<>(MISSION, () -> "");
+        assertRefused(toolbox, "look_in", "{}", "block is missing");
+        assertRefused(toolbox, "look_in", "{\"block\": \"strongbox\"}", "no block called strongbox");
+        assertRefused(toolbox, "look_in", "{\"block\": \"chest\", \"at\": {\"x\": 1, \"z\": 3}}", "y is missing");
+        assertRefused(toolbox, "look_in", "{\"block\": \"chest\", \"at\": [1, 2, 3]}", "at must be an object");
+        assertRefused(toolbox, "take_from", "{\"block\": \"chest\", \"count\": 2}", "item is missing");
+        assertRefused(toolbox, "put_in", "{\"block\": \"furnace\", \"item\": \"not_a_thing\", \"count\": 2}",
+            "no item called not_a_thing");
     }
 
     @Test

@@ -2,7 +2,10 @@ package dev.minegoon.actions;
 
 import dev.minegoon.ItemSet;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.data.BlockData;
@@ -141,5 +144,21 @@ public final class Hands {
 
     public static boolean full(Player player) {
         return player.getInventory().firstEmpty() == -1;
+    }
+
+    /** Stacks counted by item, such as "12 iron_ingot, 3 bread", or "nothing". */
+    public static String tally(ItemStack[] stacks) {
+        Map<Material, Integer> counts = new EnumMap<>(Material.class);
+        for (ItemStack stack : stacks) {
+            if (stack != null && !stack.getType().isAir()) {
+                counts.merge(stack.getType(), stack.getAmount(), Integer::sum);
+            }
+        }
+        if (counts.isEmpty()) {
+            return "nothing";
+        }
+        return counts.entrySet().stream()
+            .map(entry -> entry.getValue() + " " + ItemSet.key(entry.getKey()))
+            .collect(Collectors.joining(", "));
     }
 }

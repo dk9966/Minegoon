@@ -91,7 +91,8 @@ public final class DeskTools {
     private Tool<Speaker> startMission() {
         return Tool.of("start_mission", """
             Starts work on anything that needs the helper to act and is more than a plain get: several items, \
-            a way or place to search, or something to do after, such as coming back. Restate the request in \
+            a way or place to search, a chest or furnace to use, or something to do after, such as coming back. \
+            Restate the request in \
             full, with every detail the speaker gave.""", """
             {"type": "object", "properties": {"request": {"type": "string"}}, "required": ["request"]}""",
             (args, speaker) -> {

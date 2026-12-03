@@ -19,6 +19,7 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.NameAndId;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -203,6 +204,15 @@ public final class FakePlayer {
         ServerPlayer handle = handle(player);
         var stack = handle.getItemInHand(InteractionHand.MAIN_HAND);
         return handle.gameMode.useItem(handle, handle.level(), stack, InteractionHand.MAIN_HAND).consumesAction();
+    }
+
+    /**
+     * Shift-clicks a slot of the open window. The window moves the stack by its
+     * own rules, the same as for a client's click.
+     */
+    public static void quickMove(Player player, int slot) {
+        ServerPlayer handle = handle(player);
+        handle.containerMenu.clicked(slot, 0, ContainerInput.QUICK_MOVE, handle);
     }
 
     public static UUID offlineUuid(String name) {

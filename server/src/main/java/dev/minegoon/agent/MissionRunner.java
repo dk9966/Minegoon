@@ -80,6 +80,9 @@ public final class MissionRunner {
         goes down once, then ask for each item.
         Give get_items a search only when the player said how or where to look, and use the dig way only when
         they asked for strip or branch mining.
+        look_in, take_from and put_in open chests, barrels, furnaces and any other block with slots. Chests
+        belong to players: take from one only when the player asked. When they point to one that holds what is
+        needed, take it rather than gathering it again.
         When a step fails, read why, then try another way or write a new plan.
         Call finish with a one-sentence summary once the request is done; it checks done_when first. Call
         give_up with the reason when the request cannot be done in survival or keeps failing. Both are said in

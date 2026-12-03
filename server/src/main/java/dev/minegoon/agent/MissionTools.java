@@ -15,6 +15,8 @@ import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Fighter;
+import dev.minegoon.trips.Storekeeper;
+import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
@@ -52,30 +54,47 @@ public final class MissionTools {
           "player": {"type": "string", "description": "Leave empty for the player who asked"}
         }}""";
 
+    private static final String CONTAINER = """
+          "block": {"type": "string", "description": "What it is, such as chest, barrel, furnace or shulker_box"},
+          "at": {"type": "object", "description": "Where it is, as look_around says. Leave out for the nearest in sight.",
+            "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}, "z": {"type": "integer"}},
+            "required": ["x", "y", "z"]}""";
+
+    private static final String CONTAINER_ITEM_AND_COUNT = """
+        {"type": "object", "properties": {%s,
+          "item": {"type": "string", "description": "A Minecraft item id"},
+          "count": {"type": "integer", "minimum": 1, "maximum": %d}
+        }, "required": ["block", "item", "count"]}""".formatted(CONTAINER, Commands.MAX_COUNT);
+
+    /** As far out as a world border goes. */
+    private static final int FARTHEST = 30_000_000;
+
     private final Foreman foreman;
     private final Foreman.Crew crew;
     private final MissionBoard missions;
     private final Inspector inspector;
     private final Vision vision;
     private final Senses senses;
+    private final Storekeeper storekeeper;
     private final Helper helper;
     private final Predicate<String> knownBiome;
 
     public MissionTools(Foreman foreman, Foreman.Crew crew, MissionBoard missions, Inspector inspector, Vision vision,
-                        Senses senses, Helper helper, Predicate<String> knownBiome) {
+                        Senses senses, Storekeeper storekeeper, Helper helper, Predicate<String> knownBiome) {
         this.foreman = foreman;
         this.crew = crew;
         this.missions = missions;
         this.inspector = inspector;
         this.vision = vision;
         this.senses = senses;
+        this.storekeeper = storekeeper;
         this.helper = helper;
         this.knownBiome = knownBiome;
     }
 
     public List<Tool<Mission>> all() {
         return List.of(getItems(), bringBack(), give(), comeTo(), sleep(), fight(), planPreview(),
-            senses.lookAroundTool(), senses.inventoryTool(), say());
+            senses.lookAroundTool(), senses.inventoryTool(), lookIn(), takeFrom(), putIn(), say());
     }
 
     private Tool<Mission> getItems() {
@@ -230,6 +249,28 @@ public final class MissionTools {
             });
     }
 
+    private Tool<Mission> lookIn() {
+        return Tool.of("look_in", """
+            Walks to a chest, barrel, furnace, hopper, shulker box, ender chest, or any other block that opens to \
+            slots, opens it, and says what it holds.""", """
+            {"type": "object", "properties": {%s}, "required": ["block"]}""".formatted(CONTAINER),
+            (args, mission) -> storekeeper.look(spot(args)));
+    }
+
+    private Tool<Mission> takeFrom() {
+        return Tool.of("take_from", """
+            Opens a container and takes items out of it into the helper's inventory, such as a furnace's \
+            output.""", CONTAINER_ITEM_AND_COUNT,
+            (args, mission) -> storekeeper.take(spot(args), args.item("item"), args.count("count")));
+    }
+
+    private Tool<Mission> putIn() {
+        return Tool.of("put_in", """
+            Opens a container and puts items from the helper's inventory in it, where a shift-click would: \
+            in a furnace, what smelts goes on top and fuel below.""", CONTAINER_ITEM_AND_COUNT,
+            (args, mission) -> storekeeper.put(spot(args), args.item("item"), args.count("count")));
+    }
+
     private Tool<Mission> say() {
         return Tool.of("say", "Says something in chat. Keep it short; the helper reports most things itself.", """
             {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}""",
@@ -249,6 +290,20 @@ public final class MissionTools {
             throw new Args.Refused("the request came from the console, so name a player");
         }
         return mission.owner();
+    }
+
+    private static Storekeeper.Spot spot(Args args) {
+        String name = args.text("block");
+        Material block = Material.matchMaterial(name);
+        if (block == null) {
+            throw new Args.Refused("there is no block called " + name);
+        }
+        if (!args.has("at")) {
+            return new Storekeeper.Spot(block, null);
+        }
+        Args at = args.object("at");
+        return new Storekeeper.Spot(block, new Pos(at.number("x", -FARTHEST, FARTHEST),
+            at.number("y", -FARTHEST, FARTHEST), at.number("z", -FARTHEST, FARTHEST)));
     }
 
     private static Receipt handed(int handed, Material item, String to) {
