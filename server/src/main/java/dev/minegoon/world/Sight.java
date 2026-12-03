@@ -1,12 +1,16 @@
 package dev.minegoon.world;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Tag;
 
 /**
  * What a pair of eyes can see. A block counts only when one of its faces is
- * open and the look from the eyes to that opening stays in passable blocks.
- * Looks walk the exact cells a line passes through, so a far look costs about
- * one check per block of distance.
+ * open and the look from the eyes to that opening stays in blocks the eyes see
+ * through: passable blocks and leaves, the way a player sees a trunk through a
+ * canopy. A reach to mine stays in passable blocks, since hands cannot reach
+ * through leaves. Looks walk the exact cells a line passes through, so a far
+ * look costs about one check per block of distance.
  */
 public final class Sight {
 
@@ -29,7 +33,7 @@ public final class Sight {
             int nx = x + face[0];
             int ny = y + face[1];
             int nz = z + face[2];
-            if (!Blocks.passable(world.type(nx, ny, nz))) {
+            if (!seeThrough(world.type(nx, ny, nz))) {
                 continue;
             }
             if (clear(world, eye.x(), eye.y(), eye.z(), nx + 0.5, ny + 0.5, nz + 0.5)) {
@@ -47,30 +51,34 @@ public final class Sight {
     /** An open face, before paying for a line of sight. Buried ore fails here. */
     public static boolean open(BlockReader world, int x, int y, int z) {
         for (int[] face : FACES) {
-            if (Blocks.passable(world.type(x + face[0], y + face[1], z + face[2]))) {
+            if (seeThrough(world.type(x + face[0], y + face[1], z + face[2]))) {
                 return true;
             }
         }
         return false;
     }
 
-    /** The segment stays in passable blocks. */
+    /** The segment stays in blocks the eyes see through. */
     public static boolean clear(BlockReader world, double x0, double y0, double z0, double x1, double y1, double z1) {
-        return walk(world, x0, y0, z0, x1, y1, z1, false, 0, 0, 0);
+        return walk(world, x0, y0, z0, x1, y1, z1, true, false, 0, 0, 0);
     }
 
     /**
-     * Same walk, but the cell of {@code block} does not count. Reaching to mine
-     * aims at the block's middle, which is solid.
+     * The segment stays in passable blocks, but the cell of {@code block} does
+     * not count. Reaching to mine aims at the block's middle, which is solid.
      */
     public static boolean clearIgnoring(BlockReader world, double x0, double y0, double z0,
                                         double x1, double y1, double z1, int blockX, int blockY, int blockZ) {
-        return walk(world, x0, y0, z0, x1, y1, z1, true, blockX, blockY, blockZ);
+        return walk(world, x0, y0, z0, x1, y1, z1, false, true, blockX, blockY, blockZ);
+    }
+
+    private static boolean seeThrough(Material material) {
+        return Blocks.passable(material) || Tag.LEAVES.isTagged(material);
     }
 
     /** Visits every cell the segment crosses after the one it starts in. */
     private static boolean walk(BlockReader world, double x0, double y0, double z0,
-                                double x1, double y1, double z1,
+                                double x1, double y1, double z1, boolean throughLeaves,
                                 boolean ignore, int blockX, int blockY, int blockZ) {
         int x = (int) Math.floor(x0);
         int y = (int) Math.floor(y0);
@@ -105,7 +113,8 @@ public final class Sight {
             if (ignore && x == blockX && y == blockY && z == blockZ) {
                 continue;
             }
-            if (!Blocks.passable(world.type(x, y, z))) {
+            Material type = world.type(x, y, z);
+            if (!(throughLeaves ? seeThrough(type) : Blocks.passable(type))) {
                 return false;
             }
         }
