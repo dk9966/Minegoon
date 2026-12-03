@@ -5,8 +5,6 @@ import dev.minegoon.Session;
 import dev.minegoon.agent.FrontDesk;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import java.util.List;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -14,13 +12,12 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 
 /**
- * Reads chat. A sentence for the helper, such as "get me 5 diamonds", one
- * that names it, or the answer to something it asked, goes to its front desk:
- * a model reads it and picks the code to run. Its nicknames count as naming
- * it. Three kinds skip the model: a ! line, which runs that command as typed;
- * a plain stop, pause, resume or come, which must act at once; and, with no
- * key, any plain command. One helper hears every player. Several helpers each
- * hear the world they are standing in.
+ * Reads chat. Every line goes to the helper's front desk, where a model decides
+ * whether it was meant for the helper and, if so, picks the code to run. Three
+ * kinds skip the model: a ! line, which runs that command as typed; a plain
+ * stop, pause, resume or come, which must act at once; and, with no key, any
+ * plain command. One helper hears every player. Several helpers each hear the
+ * world they are standing in.
  */
 public final class ChatListener implements Listener {
 
@@ -47,8 +44,7 @@ public final class ChatListener implements Listener {
         FrontDesk desk = session.desk();
         if (text.startsWith("!") || commands.controls(text) || (!desk.enabled() && commands.understands(text))) {
             Thread.ofVirtual().start(() -> commands.handle(speaker(player), text));
-        } else if (desk.enabled()
-            && (commands.understands(text) || mentions(session, text) || desk.awaits(player.getUniqueId()))) {
+        } else if (desk.enabled()) {
             Thread.ofVirtual().start(() -> desk.hear(speaker(player), text));
         }
     }
@@ -63,11 +59,6 @@ public final class ChatListener implements Listener {
             .filter(session -> session.helper().player().getWorld().equals(player.getWorld()))
             .findFirst()
             .orElse(null);
-    }
-
-    private boolean mentions(Session session, String text) {
-        String names = session.helper().names().stream().map(Pattern::quote).collect(Collectors.joining("|"));
-        return Pattern.compile("\\b(" + names + ")\\b", Pattern.CASE_INSENSITIVE).matcher(text).find();
     }
 
     private Commands.Speaker speaker(Player player) {

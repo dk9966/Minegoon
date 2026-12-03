@@ -12,8 +12,9 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * The tools of the front desk: one cheap turn per sentence aimed at the
- * helper. They answer, act at once, or hand the request to a mission. None of
+ * The tools of the front desk: one cheap turn per chat line. They ignore a
+ * line meant for someone else, answer, act at once, or hand the request to a
+ * mission. None of
  * them moves the helper themselves, so they run on the chat thread. What a
  * tool observed is what the helper says back.
  */
@@ -40,8 +41,15 @@ public final class DeskTools {
     }
 
     public List<Tool<Speaker>> all() {
-        return List.of(answer(), ask(), status(), effects(), senses.inventoryTool(), senses.lookAroundTool(), command(),
-            get(), give(), rename(), startMission(), amendMission());
+        return List.of(ignore(), answer(), ask(), status(), effects(), senses.inventoryTool(), senses.lookAroundTool(),
+            command(), get(), give(), rename(), startMission(), amendMission());
+    }
+
+    private Tool<Speaker> ignore() {
+        return Tool.of("ignore", """
+            Says nothing, because the line was not meant for the helper, such as players talking to each other. \
+            When it may have been, ask with answer instead.""",
+            (args, speaker) -> Receipt.confirmed("ignore", ""));
     }
 
     private Tool<Speaker> answer() {

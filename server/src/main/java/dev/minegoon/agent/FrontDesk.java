@@ -10,29 +10,39 @@ import dev.minegoon.models.ModelClient;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelFires;
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * Reads one sentence aimed at the helper, such as "Builder, what are you
- * carrying?", with one cheap model turn: answers it, acts on it at once, or
- * starts or changes a mission. When what is wanted is unclear it asks, at most
- * twice per request, and the answer is briefed with the request it answers. A
- * sentence during a mission is briefed with the mission's plan and its latest
- * lines. A ! line and the plain brakes (stop, pause, resume, come) never come
- * here.
+ * Reads every chat line with one cheap model turn, briefed with the chat just
+ * before it: ignores a line meant for someone else, asks when it cannot tell,
+ * and otherwise answers it, acts on it at once, or starts or changes a
+ * mission. When what is wanted is unclear it asks, at most twice per request,
+ * and the answer is briefed with the request it answers. A line during a
+ * mission is briefed with the mission's plan and its latest lines. A ! line
+ * and the plain brakes (stop, pause, resume, come) never come here.
  */
 public final class FrontDesk {
 
     private static final int RECENT_LINES = 3;
+    private static final int RECENT_CHAT = 8;
+    private static final List<String> NICKNAMES = List.of("goon", "minegoon", "bot", "helper");
 
     private static final String SYSTEM = """
-        You read Minecraft chat aimed at a helper player called %s in Minecraft Java 26.3 survival, and pick one tool.
+        You read every Minecraft chat line near %s, a helper player in Minecraft Java 26.3 survival, and pick one
+        tool. Players may call it by its name, part of it, or a nickname such as %s.
+        First decide whether the line is meant for the helper, using the chat before it. A line that names the
+        helper, follows up on the helper's own words, or asks a helper for something is meant for it. Players
+        talking to each other or about something else: ignore. When you cannot tell: answer with a short question,
+        such as "Were you talking to me?".
         Questions and greetings: answer, from what the briefing says. What it is carrying: inventory. What is
         around: look_around. How the work is going: status. What is affecting it, such as poison or regeneration: effects.
         A request for some of one item and nothing more: get ("a few" is 3, "some" is 8, "a stack" is 64).
@@ -64,6 +74,7 @@ public final class FrontDesk {
     private final Logger log;
     private final Supplier<List<String>> names;
     private final Asking asking;
+    private final Deque<String> chat = new ArrayDeque<>();
 
     /** names are every name the helper answers to, its current one first. */
     public FrontDesk(ModelClient model, String deskModel, List<Tool<Speaker>> tools, MissionBoard missions,
@@ -87,25 +98,25 @@ public final class FrontDesk {
         return model.enabled();
     }
 
-    /** The helper asked this player something, so their next line is for the desk even without its name. */
-    public boolean awaits(UUID player) {
-        return asking.awaits(player, System.currentTimeMillis());
-    }
-
     /** Not on the server thread: the model call blocks. */
     public void hear(Speaker speaker, String text) {
         Optional<Mission> mission = missions.current();
+        List<String> before = remember(speaker.name() + ": " + text);
         Optional<Asking.Open> open = asking.hear(speaker.id(), text, System.currentTimeMillis());
         boolean mayAsk = open.map(asked -> asked.questions().size() < Asking.MOST).orElse(true);
+        List<String> called = names.get();
         ToolCall call;
         fires.calling(false, "desk", deskModel);
         try {
-            call = model.pick(deskModel, SYSTEM.formatted(String.join(" or ", names.get()), Asking.MOST),
-                briefing(speaker, text, mission, open), mayAsk ? toolbox.specs() : toolbox.specs(decide));
+            call = model.pick(deskModel, SYSTEM.formatted(called.getFirst(), nicknames(called), Asking.MOST),
+                briefing(speaker, text, before, mission, open), mayAsk ? toolbox.specs() : toolbox.specs(decide));
         } catch (IOException e) {
             log.warning("Could not read chat with the model: " + e.getMessage());
-            String said = "Sorry, I didn't catch that. Try get 5 diamond.";
-            say.accept(said);
+            // Every line comes here, so only a line that names the helper is owed an apology.
+            String said = mentions(called, text) ? "Sorry, I didn't catch that. Try get 5 diamond." : "";
+            if (!said.isEmpty()) {
+                reply(said);
+            }
             results.desk(new Results.Desk(null, "{}", false, said, 0));
             asking.settle(speaker.id());
             return;
@@ -118,14 +129,44 @@ public final class FrontDesk {
                 call.usage().promptTokens(), call.usage().completionTokens(), call.usage().cost()));
         String said = receipt.confirmed() ? receipt.observed() : "Sorry, I can't: " + receipt.observed();
         if (!said.isBlank()) {
-            say.accept(said);
+            reply(said);
         }
         results.desk(new Results.Desk(call.name(), call.arguments().toString(), receipt.confirmed(), said,
             call.usage().cost()));
     }
 
-    private String briefing(Speaker speaker, String text, Optional<Mission> mission, Optional<Asking.Open> open) {
+    private void reply(String said) {
+        say.accept(said);
+        remember(names.get().getFirst() + ": " + said);
+    }
+
+    /** Adds a line to the recent chat and returns the lines that came before it. Lines arrive on many threads. */
+    private synchronized List<String> remember(String line) {
+        List<String> before = List.copyOf(chat);
+        chat.addLast(line);
+        if (chat.size() > RECENT_CHAT) {
+            chat.removeFirst();
+        }
+        return before;
+    }
+
+    /** The helper's other names and the words players use for any helper, without repeats. */
+    private static String nicknames(List<String> called) {
+        return Stream.concat(called.stream().skip(1), NICKNAMES.stream()).distinct().collect(Collectors.joining(", "));
+    }
+
+    private static boolean mentions(List<String> called, String text) {
+        String any = Stream.concat(called.stream(), NICKNAMES.stream()).map(Pattern::quote)
+            .collect(Collectors.joining("|"));
+        return Pattern.compile("\\b(" + any + ")\\b", Pattern.CASE_INSENSITIVE).matcher(text).find();
+    }
+
+    private String briefing(Speaker speaker, String text, List<String> before, Optional<Mission> mission,
+                            Optional<Asking.Open> open) {
         StringBuilder briefing = new StringBuilder();
+        if (!before.isEmpty()) {
+            briefing.append("Chat before:\n").append(String.join("\n", before)).append('\n');
+        }
         open.ifPresent(asked -> briefing.append(speaker.name()).append(" asked for: ").append(asked.request())
             .append("\nYou asked: ").append(String.join(" / ", asked.questions()))
             .append("\nThe line below is their answer, unless it is plainly about something else. ")
