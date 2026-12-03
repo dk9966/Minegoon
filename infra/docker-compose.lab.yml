@@ -30,6 +30,7 @@ services:
       ALLOW_NETHER: ${ALLOW_NETHER:-true}
       MOTD: Minegoon lab
       ENABLE_RCON: "true"
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

@@ -347,7 +347,7 @@ scripts/long-tasks.sh 1 agent                       # every agent task
 scripts/long-tasks.sh 2 agent say-wool,sheep        # some of them
 ```
 
-It needs `openrouter.api-key` in the lab server's `plugins/Minegoon/config.yml`. Without it, the first spoken trip stops the lane and says so.
+It needs `OPENROUTER_API_KEY` in the shell that runs the suite, or `openrouter.api-key` in the lab server's `plugins/Minegoon/config.yml`. The config key wins when both are set. A container that already exists keeps the environment it was made with, so recreate it after setting the variable. Without a key, the first spoken trip stops the lane and says so.
 
 With no key, `scripts/scripted_model.py` can stand in for the models. It answers each desk turn from words in the sentence, and each mission with a fixed plan for its request. That checks that chat, the desk, missions, tools and results work in a real game, but not what a real model would choose. Run it on the machine, then set `api-key: stand-in` and `url: http://172.17.0.1:8765/api/v1/chat/completions` under `openrouter:` in `infra/data/plugins/Minegoon/config.yml` before the template world is made. Every request and reply goes to `scripts/scripted-model.jsonl`.
 

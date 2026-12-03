@@ -72,7 +72,7 @@ public final class MinegoonPlugin extends JavaPlugin {
 
         getServer().getScheduler().runTaskTimer(this, () -> sessions.forEach(Session::tick), 1, 1);
         if (!router.enabled()) {
-            getLogger().info("No OpenRouter key set: only direct commands are read, and the helper decides without a model.");
+            getLogger().info("No OpenRouter key in config.yml or OPENROUTER_API_KEY: only direct commands are read, and the helper decides without a model.");
         }
     }
 

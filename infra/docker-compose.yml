@@ -17,6 +17,7 @@ services:
       VIEW_DISTANCE: 16
       SIMULATION_DISTANCE: 8
       MOTD: Minegoon practice server
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
