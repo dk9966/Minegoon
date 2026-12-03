@@ -31,6 +31,7 @@ import java.util.function.Predicate;
 import java.util.logging.Logger;
 import org.bukkit.Location;
 import org.bukkit.block.data.Openable;
+import org.bukkit.entity.Boat;
 import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
@@ -39,7 +40,9 @@ import org.bukkit.util.Vector;
  * Drives the body along a route with the keys a player would press, one game
  * tick at a time: forward, strafe, sprint and jump, head turned the way it goes.
  * It runs along the ground, in a straight line where it can, and jumps to go up,
- * over a gap, out of water, or for speed down a long straight run. Blocks in the way are dug, doors and gates opened
+ * over a gap, out of water, or for speed down a long straight run. Under water
+ * it swims flat, and across open water it rows, getting into the boat at the
+ * crossing's first step and out at the step after its last. Blocks in the way are dug, doors and gates opened
  * and closed again behind, and missing floors placed, from the live world just
  * before the step that needs them. Every tick it works out which step the body is on
  * from where the body really is, so being pushed back or carried ahead does not
@@ -92,6 +95,12 @@ public final class PathExecutor {
     /** Feet this far above the block's floor clear the block about to be placed under them. */
     private static final double PILLAR_PLACE = 1.02;
     private static final float CREEP = 0.4f;
+    /** A boat this close to the centre of its last block is near enough to get out onto the next. */
+    private static final double MOORED = 1;
+    /** Blocks a tick: a boat this slow has come to rest. */
+    private static final double RESTING = 0.05;
+    /** Blocks of open water the boat steers for at once, so it runs on through the route's corners. */
+    private static final int ROW_AHEAD = 3;
 
     private sealed interface Order {
     }
@@ -100,6 +109,13 @@ public final class PathExecutor {
     }
 
     private record Dig(Pos cell) implements Order {
+    }
+
+    private record Board(Pos cell) implements Order {
+    }
+
+    /** Out of the boat toward {@code toward}, the next step's end. */
+    private record Land(Pos toward) implements Order {
     }
 
     private record Done() implements Order {
@@ -116,6 +132,7 @@ public final class PathExecutor {
     private final Body body;
     private final Miner miner;
     private final Placer placer;
+    private final Boating boating;
     /** Cells the live world would not let a route open, though the snapshot it was planned on did. */
     private final Set<Pos> refused = ConcurrentHashMap.newKeySet();
     private final Set<Pos> untrusted = ConcurrentHashMap.newKeySet();
@@ -123,10 +140,11 @@ public final class PathExecutor {
     /** Doors and gates opened on the way, to close once the body is through, on this route or the next. Main thread. */
     private final List<Pos> opened = new ArrayList<>();
 
-    public PathExecutor(Body body, Miner miner, Placer placer) {
+    public PathExecutor(Body body, Miner miner, Placer placer, Boating boating) {
         this.body = body;
         this.miner = miner;
         this.placer = placer;
+        this.boating = boating;
     }
 
     /** {@code digging}, with every refused cell closed, so the next route goes round them. */
@@ -196,6 +214,13 @@ public final class PathExecutor {
                         return gaveUp(receipt.toString());
                     }
                 }
+                case Board board -> {
+                    if (!boating.board(board.cell())) {
+                        flaky(board.cell());
+                        return gaveUp("could not get into a boat at " + board.cell());
+                    }
+                }
+                case Land land -> boating.land(land.toward());
                 case Done done -> {
                     return true;
                 }
@@ -293,9 +318,13 @@ public final class PathExecutor {
          * The feet block. A swimming body bobs below the surface it swims along, so one
          * block low still counts. A jump lifts the feet into the block above the route;
          * that still counts as the block under them, or the route thinks the jump left it
-         * and turns back.
+         * and turns back. In a boat, the water the boat floats in.
          */
         private Pos feet(Location at, Player player) {
+            Boat boat = Boating.ridden(player);
+            if (boat != null) {
+                return Boating.cell(boat);
+            }
             if (player.isInWater()) {
                 Pos feet = Pos.standing(at);
                 Pos above = feet.offset(0, 1, 0);
@@ -330,11 +359,12 @@ public final class PathExecutor {
             BlockReader live = body.live();
             Pos to = step.to();
             Vector velocity = player.getVelocity();
-            return String.format("body at %.2f %.2f %.2f facing %.0f moving %.2f %.2f %.2f%s%s%s, to %s/%s over %s,"
+            return String.format("body at %.2f %.2f %.2f facing %.0f moving %.2f %.2f %.2f%s%s%s%s, to %s/%s over %s,"
                     + " %d ticks on the step and %d on the route",
                 at.getX(), at.getY(), at.getZ(), at.getYaw(), velocity.getX(), velocity.getY(), velocity.getZ(),
                 FakePlayer.grounded(player) ? " grounded" : "", player.isInWater() ? " wet" : "",
-                FakePlayer.climbing(player) ? " climbing" : "", name(live, to), name(live, to.offset(0, 1, 0)),
+                FakePlayer.climbing(player) ? " climbing" : "", Boating.ridden(player) != null ? " aboard" : "",
+                name(live, to), name(live, to.offset(0, 1, 0)),
                 name(live, to.offset(0, -1, 0)), stepTicks, routeTicks);
         }
 
@@ -377,8 +407,15 @@ public final class PathExecutor {
             return Math.hypot(to.x() + 0.5 - at.getX(), to.z() + 0.5 - at.getZ());
         }
 
-        /** In the step's end block and steady there; centred too, unless the route goes straight on. */
+        /**
+         * In the step's end block and steady there; centred too, unless the route
+         * goes straight on. A boat about to be left only has to come to rest near its end block.
+         */
         private boolean finished(Step step, Step next, Pos feet, Location at, Player player) {
+            if (step.move() == Move.ROW && !rows(next)) {
+                return feet.y() == step.to().y() && offCentre(step.to(), at) <= MOORED
+                    && Math.hypot(moved.getX(), moved.getZ()) <= RESTING;
+            }
             if (!feet.equals(step.to()) || !settled(player)) {
                 return false;
             }
@@ -392,6 +429,10 @@ public final class PathExecutor {
          * wherever the body stands.
          */
         private Order prepare(Step step, Pos feet, Location at, Player player) {
+            boolean aboard = Boating.ridden(player) != null;
+            if (aboard != (step.move() == Move.ROW)) {
+                return aboard ? new Land(step.to()) : new Board(step.to());
+            }
             boolean atStart = feet.equals(step.from());
             if (!atStart && !FakePlayer.grounded(player)) {
                 return null;
@@ -450,6 +491,12 @@ public final class PathExecutor {
          * just overshot, never swings the head round.
          */
         private Controls controls(Step step, Step next, Location at, Player player) {
+            if (step.move() == Move.DIVE) {
+                return Swimming.toward(player, step.to());
+            }
+            if (step.move() == Move.ROW) {
+                return row(player);
+            }
             Pos to = step.to();
             double distance = offCentre(to, at);
             boolean grounded = FakePlayer.grounded(player);
@@ -509,8 +556,18 @@ public final class PathExecutor {
             double length = Math.max(Math.hypot(x, z), 1e-6);
             float forward = (float) (press * (z * Math.cos(yaw) - x * Math.sin(yaw)) / length);
             float strafe = (float) (press * (x * Math.cos(yaw) + z * Math.sin(yaw)) / length);
-            sprint &= forward >= SPRINT_FORWARD;
+            // Lying flat to swim, the eyes are under the surface. Not sprinting stands the body up.
+            sprint &= forward >= SPRINT_FORWARD && !player.isSwimming();
             return new Controls(forward, strafe, jump, sprint && !hold, hold);
+        }
+
+        /** Steers for the farthest of the next few blocks of the crossing, coming to rest on its last. */
+        private Controls row(Player player) {
+            int last = index;
+            while (last < Math.min(steps.size() - 1, index + ROW_AHEAD) && rows(steps.get(last + 1))) {
+                last++;
+            }
+            return boating.steer(player, steps.get(last).to(), !rows(next(last)));
         }
 
         /**
@@ -647,7 +704,12 @@ public final class PathExecutor {
     }
 
     private static boolean settled(Player player) {
-        return FakePlayer.grounded(player) || player.isInWater() || FakePlayer.climbing(player);
+        return FakePlayer.grounded(player) || player.isInWater() || FakePlayer.climbing(player)
+            || Boating.ridden(player) != null;
+    }
+
+    private static boolean rows(Step step) {
+        return step != null && step.move() == Move.ROW;
     }
 
     /** The route ends here or goes up or down next, so the body must stop at the centre of the block. */

@@ -3,6 +3,7 @@ package dev.minegoon.spawn;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
@@ -24,6 +25,7 @@ import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -70,7 +72,14 @@ public final class FakePlayer {
         }
         GameProfile profile = new GameProfile(offlineUuid(account), name);
         ClientInformation seeing = seeing(ClientInformation.createDefault());
-        ServerPlayer player = new ServerPlayer(server, level, profile, seeing);
+        // A boat goes where its passenger's client says, and ours has none. Vanilla's
+        // game-test players say the server moves them instead; this one does while it rides.
+        ServerPlayer player = new ServerPlayer(server, level, profile, seeing) {
+            @Override
+            public boolean isClientAuthoritative() {
+                return !(getVehicle() instanceof AbstractBoat);
+            }
+        };
 
         try (var reporter = new ProblemReporter.ScopedCollector(player.problemPath(), LogUtils.getLogger())) {
             var saved = server.getPlayerList()
@@ -151,12 +160,16 @@ public final class FakePlayer {
      *
      * The game's own movement runs on the controls: gravity, jumps, sprinting,
      * swimming, ladders and knockback all happen, and so does fall damage, which
-     * the server would otherwise take from the client's reports.
+     * the server would otherwise take from the client's reports. In a boat the
+     * keys work the oars: forward and back push, strafe turns, and sneaking gets out.
      */
     public static void tick(Player player, Controls controls) {
         ServerPlayer handle = handle(player);
         if (!handle.isAlive()) {
             return;
+        }
+        if (handle.getVehicle() instanceof AbstractBoat boat) {
+            row(boat, controls);
         }
         double x = handle.getX();
         double y = handle.getY();
@@ -184,6 +197,28 @@ public final class FakePlayer {
         }
         handle.doCheckFallDamage(handle.getX() - x, handle.getY() - y, handle.getZ() - z, handle.onGround());
         handle.level().getChunkSource().move(handle);
+    }
+
+    /** The boat's own steering, which the game only runs on the passenger's client. */
+    private static void row(AbstractBoat boat, Controls controls) {
+        boat.setInput(controls.strafe() > 0, controls.strafe() < 0, controls.forward() > 0, controls.forward() < 0);
+        try {
+            CONTROL_BOAT.invoke(boat);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("AbstractBoat.controlBoat failed", e);
+        }
+    }
+
+    private static final Method CONTROL_BOAT = controlBoat();
+
+    private static Method controlBoat() {
+        try {
+            Method method = AbstractBoat.class.getDeclaredMethod("controlBoat");
+            method.setAccessible(true);
+            return method;
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("Paper no longer steers boats in AbstractBoat.controlBoat", e);
+        }
     }
 
     /**

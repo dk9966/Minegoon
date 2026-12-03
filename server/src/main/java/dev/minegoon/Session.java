@@ -27,6 +27,7 @@ import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.JobBoard;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
+import dev.minegoon.jobs.Shipwright;
 import dev.minegoon.jobs.Tutor;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Lessons;
@@ -428,9 +429,11 @@ public final class Session {
         fighter = new Fighter(body, mover);
         retreat = new Retreat(main, helper, fighter);
         Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, fighter);
+        Crafter crafter = new Crafter(body, miner, placer, pickup);
+        mover.craftBoatsWith(new Shipwright(body, new Planner(shared.cookbook()), crafter));
         Foreman.Crew crew = new Foreman.Crew(
             gatherer,
-            new Crafter(body, miner, placer, pickup),
+            crafter,
             new Homecoming(body, mover, tunneler, pickup, fighter, retreat.homeward()),
             retreat,
             new Farmer(body, mover, miner, pickup, retreat, vision, prospector),

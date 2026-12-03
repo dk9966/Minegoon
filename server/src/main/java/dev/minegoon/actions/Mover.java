@@ -26,6 +26,7 @@ import java.util.concurrent.CompletionException;
 import java.util.logging.Logger;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.entity.Boat;
 import org.bukkit.entity.Player;
 
 /**
@@ -52,20 +53,33 @@ public final class Mover {
 
     private final Body body;
     private final Miner miner;
+    private final Boating boating;
     private final PathExecutor executor;
+    private Boatwright boatwright = Boatwright.NONE;
+    /** Making a boat failed on this walk, so its routes go without one. */
+    private volatile boolean boatless;
 
     public Mover(Body body, Miner miner, Placer placer) {
         this.body = body;
         this.miner = miner;
-        this.executor = new PathExecutor(body, miner, placer);
+        this.boating = new Boating(body);
+        this.executor = new PathExecutor(body, miner, placer, boating);
+    }
+
+    /** From now on a route may take a boat made on the way. */
+    public void craftBoatsWith(Boatwright boatwright) {
+        this.boatwright = boatwright;
     }
 
     /**
      * Returns false when the goal cannot be reached. A leg that ends no closer is a
-     * setback; any number of legs is fine while they keep getting closer.
+     * setback; any number of legs is fine while they keep getting closer. A leg
+     * that rows without a boat to hand waits for one to be made, or is planned
+     * again without boats. The walk ends out of the boat.
      */
     public boolean walk(Goal goal, Checkpoint checkpoint) {
         executor.reopen();
+        boatless = false;
         Lookahead ahead = new Lookahead(goal);
         Set<Pos> favored = Set.of();
         int setbacks = 0;
@@ -75,15 +89,21 @@ public final class Mover {
             checkpoint.check();
             Pos start = settle();
             if (reached(goal, start)) {
+                ashore();
                 return true;
             }
             Path path = ahead.take(start);
             if (path == null) {
-                path = plan(start, goal, favored);
+                path = plan(start, goal, favored, body.main().call(() -> Boating.ridden(body.player()) != null));
+            }
+            if (path != null && rows(path) && !body.main().call(this::boatToHand)) {
+                boatless = !boatwright.make() || !body.main().call(this::boatToHand);
+                continue;
             }
             if (path != null) {
                 Path walking = path;
-                Runnable planNext = walking.complete() ? null : () -> ahead.begin(walking.end(), cells(walking));
+                Runnable planNext = walking.complete() ? null
+                    : () -> ahead.begin(walking.end(), cells(walking), endsAfloat(walking));
                 if (!executor.follow(walking, checkpoint, planNext)) {
                     favored = cells(walking);
                 }
@@ -96,6 +116,7 @@ public final class Mover {
                 setbacks++;
             }
         }
+        ashore();
         Pos end = settle();
         boolean reached = reached(goal, end);
         if (!reached) {
@@ -147,8 +168,15 @@ public final class Mover {
         return body.main().call(() -> located(body.player()));
     }
 
-    /** The feet block. A body bobbing just under the surface counts as swimming at it. Main thread. */
+    /**
+     * The feet block. A body bobbing just under the surface counts as swimming at
+     * it, and one in a boat is where the boat floats. Main thread.
+     */
     private Pos located(Player player) {
+        Boat boat = Boating.ridden(player);
+        if (boat != null) {
+            return Boating.cell(boat);
+        }
         BlockReader live = body.live();
         if (!player.isInWater()) {
             return Footing.of(player, live);
@@ -161,12 +189,13 @@ public final class Mover {
         return bobbing ? above : feet;
     }
 
-    /** Waits for the body to come to rest on ground, in water, or on a ladder, falling the way anyone falls. */
+    /** Waits for the body to come to rest on ground, in water, on a ladder or in a boat, falling the way anyone falls. */
     public Pos settle() {
         for (int tick = 0; tick < SETTLE_TICKS; tick++) {
             Pos feet = body.main().tick(() -> {
                 Player player = body.player();
-                boolean settled = FakePlayer.grounded(player) || player.isInWater() || FakePlayer.climbing(player);
+                boolean settled = FakePlayer.grounded(player) || player.isInWater() || FakePlayer.climbing(player)
+                    || Boating.ridden(player) != null;
                 return settled ? located(player) : null;
             });
             if (feet != null) {
@@ -184,7 +213,11 @@ public final class Mover {
         return body.main().call(() -> goal.reached(body.live(), feet));
     }
 
-    private Path plan(Pos start, Goal goal, Set<Pos> favored) {
+    /**
+     * A leg from {@code start}, in a boat there when {@code aboard}. It plans on
+     * the breath the body has now, which is never more than it will have there.
+     */
+    private Path plan(Pos start, Goal goal, Set<Pos> favored, boolean aboard) {
         World world = body.main().call(body::world);
         Pos focus = clamp(start, goal.focus());
         WorldView view = WorldView.capture(body.main(), world,
@@ -194,8 +227,11 @@ public final class Mover {
         }
         Means means = body.main().call(() -> {
             Player player = body.player();
-            Kit kit = body.policy().isGentle() ? Kit.BARE
-                : new Kit(Placer.throwaways(player), player.getInventory().contains(Material.WATER_BUCKET), true);
+            boolean gentle = body.policy().isGentle();
+            double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
+            Kit kit = new Kit(gentle ? 0 : Placer.throwaways(player),
+                !gentle && player.getInventory().contains(Material.WATER_BUCKET), true, boat, aboard,
+                player.getRemainingAir());
             return new Means(Digging.of(player, body.policy()), kit);
         });
         return Pathfinder.find(executor.untrusting(Terrain.of(view, executor.closing(means.digging()))), means.kit(), start, goal, favored,
@@ -217,6 +253,26 @@ public final class Mover {
         Set<Pos> cells = new HashSet<>();
         path.steps().forEach(step -> cells.add(step.to()));
         return cells;
+    }
+
+    private static boolean rows(Path path) {
+        return path.steps().stream().anyMatch(step -> step.move() == Move.ROW);
+    }
+
+    private static boolean endsAfloat(Path path) {
+        return !path.steps().isEmpty() && path.steps().getLast().move() == Move.ROW;
+    }
+
+    /** Main thread. */
+    private boolean boatToHand() {
+        Player player = body.player();
+        return Boating.carried(player) || Boating.ridden(player) != null;
+    }
+
+    private void ashore() {
+        if (body.main().call(() -> Boating.ridden(body.player()) != null)) {
+            boating.land(null);
+        }
     }
 
     /**
@@ -261,9 +317,9 @@ public final class Mover {
             this.goal = goal;
         }
 
-        void begin(Pos from, Set<Pos> favored) {
+        void begin(Pos from, Set<Pos> favored, boolean aboard) {
             this.from = from;
-            this.next = CompletableFuture.supplyAsync(() -> plan(from, goal, favored),
+            this.next = CompletableFuture.supplyAsync(() -> plan(from, goal, favored, aboard),
                 task -> Thread.ofVirtual().start(task));
         }
 
