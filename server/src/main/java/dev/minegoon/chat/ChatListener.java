@@ -13,9 +13,9 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 
 /**
- * Reads chat. A sentence for the helper, such as "get me 5 diamonds" or one
- * that names it, goes to its front desk: a model reads it and picks the code
- * to run. Three kinds skip the model: a ! line, which runs that command as
+ * Reads chat. A sentence for the helper, such as "get me 5 diamonds", one
+ * that names it, or the answer to something it asked, goes to its front desk:
+ * a model reads it and picks the code to run. Three kinds skip the model: a ! line, which runs that command as
  * typed; a plain stop, pause, resume or come, which must act at once; and,
  * with no key, any plain command. One helper hears every player. Several
  * helpers each hear the world they are standing in.
@@ -45,7 +45,8 @@ public final class ChatListener implements Listener {
         FrontDesk desk = session.desk();
         if (text.startsWith("!") || commands.controls(text) || (!desk.enabled() && commands.understands(text))) {
             Thread.ofVirtual().start(() -> commands.handle(speaker(player), text));
-        } else if (desk.enabled() && (commands.understands(text) || mentions(session, text))) {
+        } else if (desk.enabled()
+            && (commands.understands(text) || mentions(session, text) || desk.awaits(player.getUniqueId()))) {
             Thread.ofVirtual().start(() -> desk.hear(speaker(player), text));
         }
     }
