@@ -121,7 +121,6 @@ public final class Steward implements Gate {
         String system = SYSTEM.formatted(helperName.get(), ASK_WAIT.toSeconds());
         JsonArray offered = proposal.gear().isEmpty() ? toolbox.specs(always) : toolbox.specs();
         for (int turn = 1; turn <= MAX_TURNS && decision.chosen == null; turn++) {
-            fires.calling(false, "steward", deskModel);
             ToolCall call;
             try {
                 call = model.pick(deskModel, system, briefing(decision, turn), offered);

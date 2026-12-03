@@ -125,7 +125,6 @@ public final class Advisor {
             return Optional.empty();
         }
         try {
-            fires.calling(false, "advice", model);
             ModelClient.Answer answer = router.ask(model, DETOUR, card, "detour", DETOUR_SCHEMA);
             fires.fired(false, "advice", model, answer.usage(), "detour");
             JsonObject body = answer.body();
