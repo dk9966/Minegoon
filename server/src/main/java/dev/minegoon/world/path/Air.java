@@ -22,14 +22,17 @@ import java.util.Map;
  */
 public final class Air {
 
-    /** Farther than this from the start, along the three axes, is not looked at. */
-    static final int REACH = 12;
     /** A player's air, in ticks under water, when the bar is full. */
     public static final int FULL = 300;
     /** Air comes back this much each tick the head is out. */
     static final int REFILL = 4;
     /** Ticks of air still left when the head comes out, whatever the swim up took. */
     public static final int SPARE = 100;
+    /**
+     * Blocks a full breath swims out and back with {@link #SPARE} left. Farther
+     * than this from the start, along the three axes, is not looked at.
+     */
+    static final int REACH = (int) ((FULL - SPARE) / (2 * Costs.DIVE));
     /** Up first, so of two ways the same length the one with less turning is found. */
     private static final int[][] SIDES = {{0, 1, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}};
 

@@ -39,7 +39,11 @@ public final class Pathfinder {
     /** Keeps searching this many times longer while it has no partial route worth taking. */
     private static final int FAILURE_STRETCH = 4;
 
-    /** A feet position, in a boat or not: the same block is a different place to go on from. */
+    /**
+     * A feet position, in a boat or not, and with the head under for some number
+     * of strokes or not: the same block is a different place to go on from in
+     * each, since a body short of breath cannot go on as far as one that just breathed.
+     */
     private static final class Node {
         final Pos pos;
         final boolean afloat;
@@ -73,8 +77,10 @@ public final class Pathfinder {
     private final Goal goal;
     private final Set<Pos> favored;
     private final Moves moves;
-    private final Map<Long, Node> nodes = new HashMap<>();
+    /** On foot, by how many strokes the head has been under; zero while it breathes. */
+    private final List<Map<Long, Node>> nodes = new ArrayList<>();
     private final Map<Long, Node> boatNodes = new HashMap<>();
+    private int created;
     private final PriorityQueue<Queued> open = new PriorityQueue<>();
 
     private Pathfinder(Terrain terrain, Kit kit, Goal goal, Set<Pos> favored) {
@@ -92,7 +98,7 @@ public final class Pathfinder {
 
     private Path search(Pos start, long millis) {
         long began = System.nanoTime();
-        Node first = node(start, kit.aboard());
+        Node first = node(start, kit.aboard(), 0);
         first.cost = 0;
         first.air = kit.air();
         open.add(new Queued(first, first.estimate));
@@ -101,7 +107,7 @@ public final class Pathfinder {
         Arrays.fill(best, first);
         Arrays.fill(bestScore, first.estimate);
         int expanded = 0;
-        while (!open.isEmpty() && nodes.size() + boatNodes.size() < MAX_NODES) {
+        while (!open.isEmpty() && created < MAX_NODES) {
             if (++expanded % CLOCK_EVERY == 0) {
                 long spent = (System.nanoTime() - began) / 1_000_000;
                 if (spent > millis * FAILURE_STRETCH || spent > millis && partial(start, best) != null) {
@@ -147,7 +153,7 @@ public final class Pathfinder {
         if (favored.contains(pos)) {
             stepCost *= FAVORED;
         }
-        Node next = node(pos, move == Move.ROW);
+        Node next = node(pos, move == Move.ROW, (int) Math.ceil(under / Costs.DIVE - MIN_IMPROVEMENT));
         double cost = from.cost + stepCost;
         if (cost < next.cost - MIN_IMPROVEMENT) {
             next.cost = cost;
@@ -181,8 +187,14 @@ public final class Pathfinder {
         return farthest;
     }
 
-    private Node node(Pos pos, boolean afloat) {
-        return (afloat ? boatNodes : nodes).computeIfAbsent(pos.key(), key -> new Node(pos, afloat, goal.estimate(pos)));
+    private Node node(Pos pos, boolean afloat, int strokes) {
+        while (nodes.size() <= strokes) {
+            nodes.add(new HashMap<>());
+        }
+        return (afloat ? boatNodes : nodes.get(strokes)).computeIfAbsent(pos.key(), key -> {
+            created++;
+            return new Node(pos, afloat, goal.estimate(pos));
+        });
     }
 
     private Path trace(Pos start, Node end, boolean complete) {

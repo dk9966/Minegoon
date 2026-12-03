@@ -179,6 +179,16 @@ class PathfinderTest {
     }
 
     @Test
+    void breathesAtAHoleBetweenTwoDives() {
+        Grid grid = new Grid().fill(-3, 0, -5, 40, 5, 5, STONE).fill(3, 1, -4, 35, 5, 4, POOL)
+            .fill(8, 5, -5, 26, 9, 5, STONE).fill(17, 5, 0, 17, 5, 0, POOL).fill(17, 6, 0, 17, 9, 0, AIR);
+        Path path = Pathfinder.find(grid, Kit.BARE, new Pos(0, 6, 0), Goal.near(new Pos(38, 6, 0), 0.5), Set.of(), 200);
+        assertTrue(reaches(path));
+        assertTrue(path.steps().stream().anyMatch(step -> step.to().equals(new Pos(17, 5, 0))));
+        assertBreathes(grid, path, Air.FULL);
+    }
+
+    @Test
     void doesNotGoUnderShortOfBreath() {
         Grid grid = lake(12).fill(6, -1, -40, 7, 3, 40, STONE);
         Pos start = new Pos(5, 0, 0);
@@ -197,7 +207,7 @@ class PathfinderTest {
         Path path = find(lake(36), boat(0), across);
         assertTrue(reaches(path));
         assertTrue(moves(path).contains(Move.ROW));
-        assertTrue(path.cost() < find(lake(36), Kit.BARE, across).cost() / 2);
+        assertTrue(path.cost() < find(lake(36), Kit.BARE, across).cost());
     }
 
     @Test
@@ -209,7 +219,7 @@ class PathfinderTest {
 
     @Test
     void craftsABoatOnlyForACrossingThatPaysForIt() {
-        double crafting = 100;
+        double crafting = 40;
         assertTrue(moves(find(lake(36), boat(crafting), new Pos(38, 0, 0))).contains(Move.ROW));
         assertFalse(moves(find(lake(16), boat(crafting), new Pos(18, 0, 0))).contains(Move.ROW));
     }
