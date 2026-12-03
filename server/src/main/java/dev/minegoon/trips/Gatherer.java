@@ -11,6 +11,7 @@ import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
 import dev.minegoon.jobs.Step;
+import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
@@ -121,7 +122,9 @@ public final class Gatherer {
                 search.next(checkpoint);
                 continue;
             }
-            Pos block = candidates.poll();
+            Pos seen = candidates.poll();
+            Pos foot = body.main().call(() -> foot(seen));
+            Pos block = skipped.contains(foot) ? seen : foot;
             skipped.add(block);
             boolean still = body.main().call(() -> minable.contains(body.live().type(block.x(), block.y(), block.z())));
             boolean walked = still && mover.walk(Goal.reach(block), checkpoint);
@@ -213,6 +216,25 @@ public final class Gatherer {
                 && body.policy().mayBreak(view, pos.x(), pos.y(), pos.z())
                 && !Digging.floodsIfOpened(view, pos.x(), pos.y(), pos.z());
         };
+    }
+
+    /**
+     * The lowest log of the trunk this log is in, so a tree seen through its
+     * leaves is walked to and chopped from the ground up. Any other block is
+     * its own foot. Main thread.
+     */
+    private Pos foot(Pos block) {
+        BlockReader world = body.live();
+        Material type = world.type(block.x(), block.y(), block.z());
+        if (!Tag.LOGS.isTagged(type)) {
+            return block;
+        }
+        Pos foot = block;
+        while (world.type(foot.x(), foot.y() - 1, foot.z()) == type
+            && body.policy().mayBreak(world, foot.x(), foot.y() - 1, foot.z())) {
+            foot = foot.offset(0, -1, 0);
+        }
+        return foot;
     }
 
     private int count(ItemSet item) {
