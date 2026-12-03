@@ -2,8 +2,12 @@ package dev.minegoon.spawn;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import net.kyori.adventure.text.Component;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.Connection;
@@ -17,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.NameAndId;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.storage.TagValueInput;
@@ -24,6 +29,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -50,16 +56,19 @@ public final class FakePlayer {
     private FakePlayer() {
     }
 
-    /** Places the player in the world, restoring its saved inventory and position if it has played before. */
+    /**
+     * Places the player in the world, restoring its saved inventory and position if it has played before.
+     * The account fixes its UUID, which is what the game saves it under; the name is what everyone sees.
+     */
     @SuppressWarnings("deprecation")
-    public static Player spawn(String name, Location fallback) {
+    public static Player spawn(String account, String name, Location fallback) {
         MinecraftServer server = MinecraftServer.getServer();
         ServerLevel level = ((CraftWorld) fallback.getWorld()).getHandle();
         org.bukkit.World world = fallback.getWorld();
         if (world.getSendViewDistance() < VIEW_CHUNKS) {
             world.setSendViewDistance(VIEW_CHUNKS);
         }
-        GameProfile profile = new GameProfile(offlineUuid(name), name);
+        GameProfile profile = new GameProfile(offlineUuid(account), name);
         ClientInformation seeing = seeing(ClientInformation.createDefault());
         ServerPlayer player = new ServerPlayer(server, level, profile, seeing);
 
@@ -95,6 +104,31 @@ public final class FakePlayer {
     /** Saves and removes the player, the same way a real player logs out. */
     public static void despawn(Player player) {
         MinecraftServer.getServer().getPlayerList().remove(handle(player));
+    }
+
+    /**
+     * Gives the player a new name everywhere the server keeps one: the profile
+     * clients show over its head and in the player list, its display name, and
+     * the table commands such as /tp look names up in, which is otherwise only
+     * filled at login. Its UUID, and so its saved data, stays the same.
+     */
+    public static void rename(Player player, String name) {
+        Map<String, ServerPlayer> byName = playersByName();
+        byName.remove(handle(player).getScoreboardName().toLowerCase(Locale.ROOT));
+        player.setPlayerProfile(Bukkit.createProfileExact(player.getUniqueId(), name));
+        player.displayName(Component.text(name));
+        byName.put(name.toLowerCase(Locale.ROOT), handle(player));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, ServerPlayer> playersByName() {
+        try {
+            Field field = PlayerList.class.getDeclaredField("playersByName");
+            field.setAccessible(true);
+            return (Map<String, ServerPlayer>) field.get(MinecraftServer.getServer().getPlayerList());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Paper no longer keeps players by name in PlayerList.playersByName", e);
+        }
     }
 
     /**

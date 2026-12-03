@@ -37,6 +37,7 @@ import dev.minegoon.safety.BreakPolicy;
 import dev.minegoon.safety.Zones;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.spawn.Helper;
+import dev.minegoon.spawn.Nickname;
 import dev.minegoon.trips.Bestiary;
 import dev.minegoon.trips.Farmer;
 import dev.minegoon.trips.Farmhand;
@@ -103,7 +104,8 @@ public final class Session {
     private final Settings settings;
     private final MainThread main;
     private final String worldName;
-    private final String helperName;
+    /** The name in config.yml, which the game saves the helper under. It goes by its nickname. */
+    private final String account;
     private final Path folder;
     private final boolean lane;
     private final List<Listener> listeners = new ArrayList<>();
@@ -125,33 +127,29 @@ public final class Session {
     private FrontDesk desk;
     private AdminCommand admin;
 
-    private Session(Plugin plugin, Shared shared, String worldName, String helperName, Path folder, boolean lane) {
+    private Session(Plugin plugin, Shared shared, String worldName, String account, Path folder, boolean lane) {
         this.plugin = plugin;
         this.shared = shared;
         this.settings = shared.settings();
         this.main = shared.main();
         this.worldName = worldName;
-        this.helperName = helperName;
+        this.account = account;
         this.folder = folder;
         this.lane = lane;
     }
 
-    public static Session open(Plugin plugin, Shared shared, String worldName, String helperName, boolean lane)
+    public static Session open(Plugin plugin, Shared shared, String worldName, String account, boolean lane)
         throws SQLException {
         Path folder = lane
             ? plugin.getDataFolder().toPath().resolve(worldName)
             : plugin.getDataFolder().toPath();
-        Session session = new Session(plugin, shared, worldName, helperName, folder, lane);
+        Session session = new Session(plugin, shared, worldName, account, folder, lane);
         session.start();
         return session;
     }
 
     public String worldName() {
         return worldName;
-    }
-
-    public String helperName() {
-        return helperName;
     }
 
     public Helper helper() {
@@ -224,12 +222,12 @@ public final class Session {
     /** Brings the helper back where it left, holding what it held, and it picks up work it was in the middle of. */
     public void spawn(CommandSender sender) {
         if (online()) {
-            sender.sendMessage(helperName + " is already in the world.");
+            sender.sendMessage(helper.name() + " is already in the world.");
             return;
         }
         stayAway(false);
         arrive();
-        sender.sendMessage(helperName + " is back in the world.");
+        sender.sendMessage(helper.name() + " is back in the world.");
     }
 
     /**
@@ -239,7 +237,7 @@ public final class Session {
      */
     public void despawn(CommandSender sender) {
         if (!online()) {
-            sender.sendMessage(helperName + " is not in the world.");
+            sender.sendMessage(helper.name() + " is not in the world.");
             return;
         }
         foreman.shutdown();
@@ -248,7 +246,7 @@ public final class Session {
         helper.say("Bye for now.");
         helper.despawn();
         stayAway(true);
-        sender.sendMessage(helperName + " left the world. /minegoon spawn brings it back.");
+        sender.sendMessage(helper.name() + " left the world. /minegoon spawn brings it back.");
     }
 
     /**
@@ -281,7 +279,7 @@ public final class Session {
             return;
         }
         if (!online()) {
-            sender.sendMessage(helperName + " is not in the world.");
+            sender.sendMessage(helper.name() + " is not in the world.");
             return;
         }
         NamespacedKey key = NamespacedKey.fromString(mob);
@@ -397,7 +395,7 @@ public final class Session {
         db = new Database(folder.resolve("minegoon.db"));
         Zones zones = new Zones(db);
         BreakPolicy policy = new BreakPolicy(db, zones);
-        helper = new Helper(plugin, helperName, worldName);
+        helper = new Helper(plugin, new Nickname(db, account), worldName);
         Body body = new Body(main, helper, policy);
 
         Logger log = plugin.getLogger();
@@ -409,7 +407,7 @@ public final class Session {
         Vision vision = new Vision(main, helper::player, FakePlayer.VIEW_CHUNKS * 16);
         Structures structures = new Structures(vision, knowledge.structures(), folder.resolve("structures.json"), log);
         Tunneler tunneler = new Tunneler(body, mover, vision);
-        prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helperName, log);
+        prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helper::name, log);
         fighter = new Fighter(body, mover);
         retreat = new Retreat(main, helper, fighter);
         Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, fighter);
@@ -439,14 +437,14 @@ public final class Session {
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, Names::biome).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
-            helperName, fires);
+            helper::name, fires);
         foreman.runMissionsWith(runner::run);
         helper.onDeath(spot -> {
             diedAt = Bukkit.getCurrentTick();
             org.bukkit.entity.Player dead = helper.player();
             if (dead != null) {
                 var cause = dead.getLastDamageCause();
-                log.info(helperName + " died at " + Pos.of(spot) + " from "
+                log.info(helper.name() + " died at " + Pos.of(spot) + " from "
                     + (cause == null ? "unknown" : cause.getCause().name().toLowerCase()) + ", fighting "
                     + fighter.engaged() + ", around: " + Bestiary.nearby(dead, 16));
             }
@@ -456,11 +454,11 @@ public final class Session {
         watch = new Watch(plugin, helper);
         peek = new Peek(plugin, helper);
         Effects effects = new Effects(main, helper);
-        commands = new Commands(helper, foreman, zones, watch, peek, effects);
+        commands = new Commands(main, helper, foreman, zones, watch, peek, effects);
         Asking asking = new Asking();
         desk = new FrontDesk(shared.router(), settings.agent().deskModel(),
             new DeskTools(commands, foreman, missions, senses, asking, effects).all(), missions, foreman, results, fires,
-            helper::say, log, helperName, asking);
+            helper::say, log, helper::name, asking);
         listen(helper);
         listen(watch);
         listen(peek);
@@ -469,7 +467,7 @@ public final class Session {
 
         reflexes = new Reflexes(helper, fighter::engaged, fighter::running);
         if (Files.exists(folder.resolve(AWAY))) {
-            plugin.getLogger().info(helperName + " stays out of " + worldName + " until /minegoon spawn.");
+            plugin.getLogger().info(helper.name() + " stays out of " + worldName + " until /minegoon spawn.");
             return;
         }
         arrive();
@@ -478,7 +476,7 @@ public final class Session {
     private void arrive() {
         helper.spawn();
         foreman.resumeAfterRestart();
-        plugin.getLogger().info(helperName + " is in " + worldName + ".");
+        plugin.getLogger().info(helper.name() + " is in " + worldName + ".");
     }
 
     private void stayAway(boolean away) {

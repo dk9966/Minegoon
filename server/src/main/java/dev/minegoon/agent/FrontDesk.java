@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
@@ -39,6 +40,7 @@ public final class FrontDesk {
         Anything else the helper must do, such as several items, a way or place to search, strip mining, or
         coming back after: start_mission, with the request restated in full.
         While a mission runs, a message that adds to it or changes it: amend_mission. Dropping it: command stop.
+        A new name for the helper, such as "call yourself Steve": rename.
         Something survival cannot give, such as bedrock or a command block: answer, and say why.
         A missing detail: go with the likeliest meaning and say what you assumed. Ask only when the answer
         changes what you would do, one short question at a time, at most %d per request.
@@ -60,12 +62,12 @@ public final class FrontDesk {
     private final ModelFires fires;
     private final Consumer<String> say;
     private final Logger log;
-    private final String helperName;
+    private final Supplier<String> helperName;
     private final Asking asking;
 
     public FrontDesk(ModelClient model, String deskModel, List<Tool<Speaker>> tools, MissionBoard missions,
                      Foreman foreman, Results results, ModelFires fires, Consumer<String> say, Logger log,
-                     String helperName, Asking asking) {
+                     Supplier<String> helperName, Asking asking) {
         this.model = model;
         this.deskModel = deskModel;
         this.toolbox = new Toolbox<>(tools, () -> "");
@@ -97,7 +99,7 @@ public final class FrontDesk {
         ToolCall call;
         fires.calling(false, "desk", deskModel);
         try {
-            call = model.pick(deskModel, SYSTEM.formatted(helperName, Asking.MOST),
+            call = model.pick(deskModel, SYSTEM.formatted(helperName.get(), Asking.MOST),
                 briefing(speaker, text, mission, open), mayAsk ? toolbox.specs() : toolbox.specs(decide));
         } catch (IOException e) {
             log.warning("Could not read chat with the model: " + e.getMessage());

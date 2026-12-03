@@ -6,7 +6,7 @@ description: A survival helper you talk to in chat.
 commands:
   minegoon:
     description: Admin controls for the helper (console or operators).
-    usage: /minegoon <get|status|inventory|effects|stop|pause|resume|come|give|farm|feed|protect|allow|watch|back|plan|results|reset|spawn|despawn>
+    usage: /minegoon <get|status|inventory|effects|stop|pause|resume|come|give|farm|feed|protect|allow|watch|back|rename|plan|results|reset|spawn|despawn>
     permission: minegoon.admin
 permissions:
   minegoon.admin:

@@ -1,6 +1,7 @@
 package dev.minegoon.chat;
 
 import dev.minegoon.ItemSet;
+import dev.minegoon.MainThread;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Request;
 import dev.minegoon.safety.Zones;
@@ -22,12 +23,13 @@ public final class Commands {
     private static final int MAX_CHORE_RADIUS = 32;
     public static final int MAX_COUNT = 64 * 9;
     private static final String HELP = "Say get 5 diamond, come, give 5 carrot, farm, feed, status, plan, inventory, "
-        + "effects, stop, pause, resume, protect 20, allow 10, watch, chase, free, or back.";
+        + "effects, stop, pause, resume, protect 20, allow 10, watch, chase, free, back, or rename Bob.";
 
     /** Who asked, and where they were standing. Console requests have no id. */
     public record Speaker(UUID id, String name, Location location) {
     }
 
+    private final MainThread main;
     private final Helper helper;
     private final Foreman foreman;
     private final Zones zones;
@@ -35,7 +37,9 @@ public final class Commands {
     private final Peek peek;
     private final Effects effects;
 
-    public Commands(Helper helper, Foreman foreman, Zones zones, Watch watch, Peek peek, Effects effects) {
+    public Commands(MainThread main, Helper helper, Foreman foreman, Zones zones, Watch watch, Peek peek,
+            Effects effects) {
+        this.main = main;
         this.helper = helper;
         this.foreman = foreman;
         this.zones = zones;
@@ -67,9 +71,9 @@ public final class Commands {
 
     private void dispatch(Speaker speaker, Plain.Order order) {
         switch (order.verb()) {
-            case "get" -> get(speaker, order.number(), order.item());
+            case "get" -> get(speaker, order.number(), order.what());
             case "come" -> foreman.come(speaker.id());
-            case "give" -> give(speaker, order.number(), order.item());
+            case "give" -> give(speaker, order.number(), order.what());
             case "farm" -> chore(speaker, order.number(), foreman::harvest);
             case "feed" -> chore(speaker, order.number(), foreman::feed);
             case "status" -> foreman.status().forEach(helper::say);
@@ -85,6 +89,7 @@ public final class Commands {
             case "chase" -> watch.chase(speaker.id());
             case "free" -> watch.free(speaker.id());
             case "back" -> watch.stop(speaker.id());
+            case "rename" -> rename(order.what());
             case "help" -> helper.say(HELP);
             default -> helper.say(HELP);
         }
@@ -125,6 +130,22 @@ public final class Commands {
             return;
         }
         foreman.give(speaker.id(), ItemSet.of(goal), most);
+    }
+
+    private void rename(String name) {
+        if (name.isBlank()) {
+            helper.say("Rename me to what? Try rename Bob.");
+            return;
+        }
+        if (!Helper.NAME.matcher(name).matches()) {
+            helper.say("A name has to be 3 to 16 letters, digits or underscores.");
+            return;
+        }
+        if (!main.call(() -> helper.rename(name))) {
+            helper.say("Someone here is already called " + name + ".");
+            return;
+        }
+        helper.say("Call me " + name + " from now on.");
     }
 
     private void protect(Speaker speaker, int given) {

@@ -41,7 +41,7 @@ public final class DeskTools {
 
     public List<Tool<Speaker>> all() {
         return List.of(answer(), ask(), status(), effects(), senses.inventoryTool(), senses.lookAroundTool(), command(),
-            get(), give(), startMission(), amendMission());
+            get(), give(), rename(), startMission(), amendMission());
     }
 
     private Tool<Speaker> answer() {
@@ -138,6 +138,16 @@ public final class DeskTools {
                 int count = args.number("count", 1, Commands.MAX_COUNT, 0);
                 commands.handle(speaker, "!give" + (count == 0 ? "" : " " + count) + " " + item);
                 return Receipt.confirmed("give", "");
+            });
+    }
+
+    private Tool<Speaker> rename() {
+        return Tool.of("rename", "Gives the helper the name the speaker wants it to go by.", """
+            {"type": "object", "properties": {
+              "name": {"type": "string", "pattern": "^[A-Za-z0-9_]{3,16}$", "description": "Spelled as the speaker wrote it"}
+            }, "required": ["name"]}""", (args, speaker) -> {
+                commands.handle(speaker, "!rename " + args.text("name"));
+                return Receipt.confirmed("rename", "");
             });
     }
 

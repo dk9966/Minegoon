@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/** The plugin's SQLite file: tasks, jobs, missions, zones, placed blocks, and an event log. */
+/** The plugin's SQLite file: tasks, jobs, missions, zones, placed blocks, nicknames, and an event log. */
 public final class Database implements AutoCloseable {
 
     private static final String SCHEMA = """
@@ -88,6 +88,10 @@ public final class Database implements AutoCloseable {
             kind TEXT NOT NULL,
             detail TEXT NOT NULL,
             at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS nicknames (
+            account TEXT PRIMARY KEY,
+            name TEXT NOT NULL
         );
         """;
 

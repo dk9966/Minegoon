@@ -89,7 +89,22 @@ class PlainTest {
     }
 
     @Test
+    void readsARenameWithItsCapitals() {
+        assertEquals(order("rename", 0, "Steve"), Plain.read("!rename Steve", "Builder", true));
+        assertEquals(order("rename", 0, "Mr_Dig"), Plain.read("Builder, rename yourself to Mr_Dig", "Builder", false));
+        assertEquals(order("rename", 0, "Steve"), Plain.read("please rename to Steve!", "Builder", false));
+        assertEquals(order("rename", 0, ""), Plain.read("!rename", "Builder", true));
+        assertEquals(order("rename", 0, "Big Steve"), Plain.read("!rename Big Steve", "Builder", true));
+    }
+
+    @Test
+    void answersToItsNewName() {
+        assertEquals(order("come", 0, ""), Plain.read("Mr_Dig, come here", "Mr_Dig", false));
+    }
+
+    @Test
     void leavesOrdinaryChatAlone() {
+        assertEquals(Optional.empty(), Plain.read("rename the castle gate", "Builder", false));
         assertEquals(Optional.empty(), Plain.read("come look at this", "Builder", false));
         assertEquals(Optional.empty(), Plain.read("bring it back", "Builder", false));
         assertEquals(Optional.empty(), Plain.read("I'm back", "Builder", false));

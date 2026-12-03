@@ -99,7 +99,7 @@ public final class MissionRunner {
     private final BiPredicate<Check, Mission> met;
     private final Consumer<String> say;
     private final LongSupplier clock;
-    private final String helperName;
+    private final Supplier<String> helperName;
     private final ModelFires fires;
 
     /**
@@ -108,7 +108,7 @@ public final class MissionRunner {
      */
     public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
-                         LongSupplier clock, String helperName, ModelFires fires) {
+                         LongSupplier clock, Supplier<String> helperName, ModelFires fires) {
         this.model = model;
         this.agent = agent;
         this.missions = missions;
@@ -219,7 +219,7 @@ public final class MissionRunner {
 
     /** Asks the chosen model for one call, trying again on errors. Null when it cannot be reached. */
     private ToolCall pick(Mission mission, String chosen, JsonArray tools) {
-        String system = SYSTEM.formatted(helperName);
+        String system = SYSTEM.formatted(helperName.get());
         for (int attempt = 1; ; attempt++) {
             try {
                 return model.pick(chosen, system, briefing(mission), tools);
