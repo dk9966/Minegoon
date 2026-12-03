@@ -72,6 +72,10 @@ public final class PathExecutor {
     /** A running jump leaves from this far past the centre of the last block: the edge, with a tick to spare. */
     private static final double TAKE_OFF = 0.45;
     private static final double ASCEND_JUMP = 1.2;
+    /** Closer than this to a step's line, the 0.6-wide body rises wholly inside the step's columns. */
+    private static final double LINED_UP = 0.2;
+    /** How far ahead on a step's line the legs aim while squaring up to it. */
+    private static final double LEAD = 0.3;
     private static final double HALF_WIDTH = 0.3;
     /** The head turns only to a point at least this far off, or a tiny offset swings it right round. */
     private static final double LOOK_NEAR = 1;
@@ -469,7 +473,8 @@ public final class PathExecutor {
             switch (step.move()) {
                 case TRAVERSE, DIAGONAL -> jump |= grounded && (runway(step, toward, at) || bump(player, at));
                 case SWIM, DESCEND, FALL -> jump |= grounded && bump(player, at);
-                case ASCEND -> jump |= (grounded || FakePlayer.climbing(player)) && distance < ASCEND_JUMP;
+                case ASCEND -> jump |= (grounded || FakePlayer.climbing(player)) && distance < ASCEND_JUMP
+                    && across(step, at) <= LINED_UP;
                 case PARKOUR -> {
                     sprint = true;
                     jump |= grounded && along(step, at) >= TAKE_OFF;
@@ -492,9 +497,15 @@ public final class PathExecutor {
             // Sneaking keeps a hanging body on the vine, but on the ground it also stops the body at the edge it is leaving.
             boolean hold = !grounded && FakePlayer.climbing(player) && step.move().horizontal()
                 && step.to().y() >= step.from().y() && !jump;
-            double yaw = Math.toRadians(player.getLocation().getYaw());
             double x = toward.x() + 0.5 - at.getX();
             double z = toward.z() + 0.5 - at.getZ();
+            // Rising beside the column, the shoulder catches whatever stands next to the step. Square up to its line first.
+            if (step.move() == Move.ASCEND && across(step, at) > LINED_UP) {
+                double lead = Math.min(along(step, at) + LEAD, 1);
+                x = step.from().x() + 0.5 + step.dx() * lead - at.getX();
+                z = step.from().z() + 0.5 + step.dz() * lead - at.getZ();
+            }
+            double yaw = Math.toRadians(player.getLocation().getYaw());
             double length = Math.max(Math.hypot(x, z), 1e-6);
             float forward = (float) (press * (z * Math.cos(yaw) - x * Math.sin(yaw)) / length);
             float strafe = (float) (press * (x * Math.cos(yaw) + z * Math.sin(yaw)) / length);
@@ -677,6 +688,12 @@ public final class PathExecutor {
 
     private static double offCentre(Pos cell, Location at) {
         return Math.hypot(cell.x() + 0.5 - at.getX(), cell.z() + 0.5 - at.getZ());
+    }
+
+    /** How far the body is to one side of the line through the centres of a straight step's blocks. */
+    private static double across(Step step, Location at) {
+        Pos from = step.from();
+        return Math.abs((at.getX() - from.x() - 0.5) * step.dz() - (at.getZ() - from.z() - 0.5) * step.dx());
     }
 
     /** How far past the centre of the step's first block the body is, along the step's direction. */
