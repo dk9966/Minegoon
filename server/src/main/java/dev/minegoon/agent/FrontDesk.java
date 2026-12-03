@@ -136,7 +136,6 @@ public final class FrontDesk {
         Optional<Mission> mission = missions.current();
         List<String> called = names.get();
         ToolCall call;
-        fires.calling(false, "desk", deskModel);
         try {
             call = model.pick(deskModel, SYSTEM.formatted(called.getFirst(), nicknames(called), MOST_ROUNDS),
                 briefing(heard, before, mission) + answers, heard.mayAsk() ? toolbox.specs() : toolbox.specs(decide));
