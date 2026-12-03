@@ -17,8 +17,10 @@ import dev.minegoon.models.ModelFires;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
@@ -32,6 +34,9 @@ import org.junit.jupiter.api.io.TempDir;
 class MissionRunnerTest {
 
     private static final String PLAN = "{\"steps\": [\"do the work\"], \"done_when\": []}";
+    private static final UUID STEVE = UUID.randomUUID();
+    private static final String WOOD = """
+        {"questions": [{"question": "Which kind?", "options": ["any", "oak", "spruce"]}]}""";
     private static final Settings.Agent AGENT = new Settings.Agent("planner", "cheap", 40, 12, 90);
 
     @TempDir
@@ -45,6 +50,8 @@ class MissionRunnerTest {
     private final List<Long> carried = new ArrayList<>();
     private final List<String> fires = new ArrayList<>();
     private BiPredicate<Check, Mission> met = (check, mission) -> true;
+    private Questions questions = new Questions((player, asked) -> { });
+    private Duration wait = Duration.ofSeconds(5);
 
     @BeforeEach
     void open() throws SQLException {
@@ -115,7 +122,7 @@ class MissionRunnerTest {
         List<String> offered = new ArrayList<>();
         model.offered.getFirst().forEach(spec -> offered.add(spec.getAsJsonObject().getAsJsonObject("function")
             .get("name").getAsString()));
-        assertEquals(List.of("write_plan", "give_up"), offered);
+        assertEquals(List.of("write_plan", "give_up", "ask_player"), offered);
         Mission mission = missions.mission(id).orElseThrow();
         assertTrue(mission.log().getFirst().receipt().observed().startsWith("Write the plan first"));
         assertEquals(List.of("planner", "planner", "cheap"), model.models);
@@ -236,6 +243,51 @@ class MissionRunnerTest {
         assertTrue(last.endsWith("Now at 0 64 0.\nTurn 3 of 40."), last);
     }
 
+    @Test
+    void thePlayerIsAskedFirstAndTheAnswerIsInTheNextBriefing() {
+        questions = new Questions((player, asked) -> Thread.ofVirtual().start(() -> asked.pick(0, 2)));
+        ScriptedModel model = new ScriptedModel()
+            .then("ask_player", WOOD)
+            .then("write_plan", PLAN)
+            .then("finish", "{\"summary\": \"Done.\"}");
+        long id = missions.create(STEVE, "Steve", new Location(world(), 0, 64, 0), "get 4 logs");
+        runner(model, AGENT).run(id);
+
+        Receipt answered = missions.mission(id).orElseThrow().log().getFirst().receipt();
+        assertTrue(answered.confirmed());
+        assertTrue(model.briefings.get(1).contains("Steve answered: Which kind? spruce"), model.briefings.get(1));
+        assertFalse(questions.waiting(STEVE));
+    }
+
+    @Test
+    void noAnswerInTimeLeavesTheChoiceToTheModel() {
+        wait = Duration.ofMillis(50);
+        ScriptedModel model = new ScriptedModel()
+            .then("ask_player", WOOD)
+            .then("write_plan", PLAN)
+            .then("finish", "{\"summary\": \"Done.\"}");
+        long id = missions.create(STEVE, "Steve", new Location(world(), 0, 64, 0), "get 4 logs");
+        runner(model, AGENT).run(id);
+
+        Receipt receipt = missions.mission(id).orElseThrow().log().getFirst().receipt();
+        assertTrue(receipt.confirmed());
+        assertTrue(receipt.observed().startsWith("No answer in time"), receipt.observed());
+        assertFalse(questions.waiting(STEVE));
+    }
+
+    @Test
+    void aRequestFromTheConsoleHasNobodyToAsk() {
+        ScriptedModel model = new ScriptedModel()
+            .then("ask_player", WOOD)
+            .then("write_plan", PLAN)
+            .then("finish", "{\"summary\": \"Done.\"}");
+        long id = run(model, AGENT);
+
+        Receipt receipt = missions.mission(id).orElseThrow().log().getFirst().receipt();
+        assertFalse(receipt.confirmed());
+        assertTrue(receipt.observed().contains("console"), receipt.observed());
+    }
+
     private void assertBlocked(long id, String reason) {
         Mission mission = missions.mission(id).orElseThrow();
         assertEquals(Task.Status.BLOCKED, mission.status());
@@ -264,7 +316,8 @@ class MissionRunnerTest {
             Tool.of("fetch", "carries on with a task", (args, mission) -> {
                 carried.add(mission.pending().orElseThrow().task());
                 return Receipt.confirmed("fetch", "Holding 4 oak_log.");
-            }));
+            }),
+            MissionTools.askPlayer(questions, wait));
         ModelFires recorded = new ModelFires(
             fire -> fires.add((fire.big() ? "big " : "small ") + fire.role()), null);
         return new MissionRunner(model, agent, missions, tools, () -> "at 0 64 0", (check, m) -> met.test(check, m),

@@ -2,7 +2,6 @@ package dev.minegoon.agent;
 
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.chat.Commands.Speaker;
-import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
@@ -14,7 +13,10 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -25,13 +27,31 @@ import java.util.stream.Stream;
  * Reads every chat line with one cheap model turn, briefed with the chat just
  * before it: ignores a line meant for someone else, asks when it cannot tell,
  * and otherwise answers it, acts on it at once, or starts or changes a
- * mission. When what is wanted is unclear it asks, at most twice per request,
- * and the answer is briefed with the request it answers. A line during a
+ * mission. When what is wanted is unclear it asks, as questions the player
+ * clicks or types an answer to, at most twice per request, and the answer
+ * brings another turn briefed with the request it answers. A line during a
  * mission is briefed with the mission's plan and its latest lines. A ! line
  * and the plain brakes (stop, pause, resume, come) never come here.
  */
 public final class FrontDesk {
 
+    /** A line the desk is reading, and how many times its speaker has been asked about it. */
+    public record Heard(Speaker speaker, String text, int rounds) {
+
+        /** Only a player can be asked, and only {@link #MOST_ROUNDS} times, so the desk never asks in circles. */
+        boolean mayAsk() {
+            return speaker.id() != null && rounds < MOST_ROUNDS;
+        }
+    }
+
+    /** Puts questions about the line being read to its speaker; the answer comes back as another turn. */
+    public interface Asker {
+        /** started: the work began anyway, so no answer is fine and nothing more is said. */
+        void ask(Heard heard, List<Questions.Question> questions, boolean started);
+    }
+
+    static final String ASK = "ask";
+    static final int MOST_ROUNDS = 2;
     private static final int RECENT_LINES = 3;
     private static final int RECENT_CHAT = 8;
     private static final List<String> NICKNAMES = List.of("goon", "minegoon", "bot", "helper");
@@ -53,45 +73,54 @@ public final class FrontDesk {
         A new name for the helper, such as "call yourself Steve": rename.
         Something survival cannot give, such as bedrock or a command block: answer, and say why.
         A missing detail: go with the likeliest meaning and say what you assumed. Ask only when the answer
-        changes what you would do, one short question at a time, at most %d per request.
+        changes what you would do and the briefing, inventory or look_around cannot settle it, at most %d times
+        per request, with the fewest questions that settle it and the likeliest option first.
         Which item is meant is unclear, such as "oak wood" (logs, bark blocks, or planks): ask, and start nothing.
         A big get, such as a stack or more or something found far away, with nothing said about where to look or
         where to bring it: get at once, with a question saying what you assumed. A small get: just get.
-        A line answering your question: act on the request with it. If it changes a get already under way:
+        A briefing with their answer: act on the request with it. If it changes a get already under way:
         start_mission, with the request restated in full. If it changes nothing: answer briefly.
         """;
 
     private final ModelClient model;
     private final String deskModel;
-    private final Toolbox<Speaker> toolbox;
-    /** Every tool but ask, for when the questions are used up. */
+    private final Toolbox<Heard> toolbox;
+    /** Every tool but ask, for when asking is used up. */
     private final List<String> decide;
     private final MissionBoard missions;
-    private final Foreman foreman;
+    private final Supplier<List<String>> status;
+    private final Supplier<String> state;
+    private final Questions questions;
     private final Results results;
     private final ModelFires fires;
     private final Consumer<String> say;
     private final Logger log;
     private final Supplier<List<String>> names;
-    private final Asking asking;
     private final Deque<String> chat = new ArrayDeque<>();
 
-    /** names are every name the helper answers to, its current one first. */
-    public FrontDesk(ModelClient model, String deskModel, List<Tool<Speaker>> tools, MissionBoard missions,
-                     Foreman foreman, Results results, ModelFires fires, Consumer<String> say, Logger log,
-                     Supplier<List<String>> names, Asking asking) {
+    /**
+     * {@code tools} are built around this desk's {@link Asker}. {@code status} is what the helper is working on;
+     * {@code state} is where it is and how it is doing. {@code names} are every name it answers to, its current
+     * one first.
+     */
+    public FrontDesk(ModelClient model, String deskModel, Function<Asker, List<Tool<Heard>>> tools,
+                     MissionBoard missions, Supplier<List<String>> status, Supplier<String> state, Questions questions,
+                     Results results, ModelFires fires, Consumer<String> say, Logger log,
+                     Supplier<List<String>> names) {
         this.model = model;
         this.deskModel = deskModel;
-        this.toolbox = new Toolbox<>(tools, () -> "");
-        this.decide = tools.stream().map(Tool::name).filter(name -> !name.equals("ask")).toList();
+        List<Tool<Heard>> all = tools.apply(this::ask);
+        this.toolbox = new Toolbox<>(all, () -> "");
+        this.decide = all.stream().map(Tool::name).filter(name -> !name.equals(ASK)).toList();
         this.missions = missions;
-        this.foreman = foreman;
+        this.status = status;
+        this.state = state;
+        this.questions = questions;
         this.results = results;
         this.fires = fires;
         this.say = say;
         this.log = log;
         this.names = names;
-        this.asking = asking;
     }
 
     public boolean enabled() {
@@ -100,29 +129,28 @@ public final class FrontDesk {
 
     /** Not on the server thread: the model call blocks. */
     public void hear(Speaker speaker, String text) {
+        turn(new Heard(speaker, text, 0), remember(speaker.name() + ": " + text), "");
+    }
+
+    private void turn(Heard heard, List<String> before, String answers) {
         Optional<Mission> mission = missions.current();
-        List<String> before = remember(speaker.name() + ": " + text);
-        Optional<Asking.Open> open = asking.hear(speaker.id(), text, System.currentTimeMillis());
-        boolean mayAsk = open.map(asked -> asked.questions().size() < Asking.MOST).orElse(true);
         List<String> called = names.get();
         ToolCall call;
         fires.calling(false, "desk", deskModel);
         try {
-            call = model.pick(deskModel, SYSTEM.formatted(called.getFirst(), nicknames(called), Asking.MOST),
-                briefing(speaker, text, before, mission, open), mayAsk ? toolbox.specs() : toolbox.specs(decide));
+            call = model.pick(deskModel, SYSTEM.formatted(called.getFirst(), nicknames(called), MOST_ROUNDS),
+                briefing(heard, before, mission) + answers, heard.mayAsk() ? toolbox.specs() : toolbox.specs(decide));
         } catch (IOException e) {
             log.warning("Could not read chat with the model: " + e.getMessage());
             // Every line comes here, so only a line that names the helper is owed an apology.
-            String said = mentions(called, text) ? "Sorry, I didn't catch that. Try get 5 diamond." : "";
+            String said = mentions(called, heard.text()) ? "Sorry, I didn't catch that. Try get 5 diamond." : "";
             if (!said.isEmpty()) {
                 reply(said);
             }
             results.desk(new Results.Desk(null, "{}", false, said, 0));
-            asking.settle(speaker.id());
             return;
         }
-        Receipt receipt = toolbox.run(call, speaker);
-        asking.settle(speaker.id());
+        Receipt receipt = toolbox.run(call, heard);
         fires.fired(false, "desk", deskModel, call.usage(), call.name());
         missions.event(mission.map(Mission::id).orElse(null), "small desk: " + call.name() + " " + call.arguments()
             + " -> " + (receipt.confirmed() ? "ok" : "failed") + ", %d+%d tokens, cost %.5f".formatted(
@@ -133,6 +161,28 @@ public final class FrontDesk {
         }
         results.desk(new Results.Desk(call.name(), call.arguments().toString(), receipt.confirmed(), said,
             call.usage().cost()));
+    }
+
+    private void ask(Heard heard, List<Questions.Question> asked, boolean started) {
+        if (!heard.mayAsk()) {
+            if (started) {
+                return;
+            }
+            throw new Args.Refused("no more questions; act on the request with the likeliest meaning");
+        }
+        Speaker speaker = heard.speaker();
+        questions.ask(speaker.id(), asked)
+            .orTimeout(Questions.WAIT.toMillis(), TimeUnit.MILLISECONDS)
+            .whenComplete((answer, failure) -> {
+                if (answer != null) {
+                    List<String> before = remember(speaker.name() + ": " + answer);
+                    // A click completes the answer on the server thread, and a turn blocks on the model.
+                    Thread.ofVirtual().start(() -> turn(new Heard(speaker, heard.text(), heard.rounds() + 1), before,
+                        Questions.describe(asked, answer) + '\n'));
+                } else if (failure instanceof TimeoutException && !started) {
+                    reply("Never mind, " + speaker.name() + ". Tell me again when you're ready.");
+                }
+            });
     }
 
     private void reply(String said) {
@@ -161,19 +211,15 @@ public final class FrontDesk {
         return Pattern.compile("\\b(" + any + ")\\b", Pattern.CASE_INSENSITIVE).matcher(text).find();
     }
 
-    private String briefing(Speaker speaker, String text, List<String> before, Optional<Mission> mission,
-                            Optional<Asking.Open> open) {
+    private String briefing(Heard heard, List<String> before, Optional<Mission> mission) {
         StringBuilder briefing = new StringBuilder();
         if (!before.isEmpty()) {
             briefing.append("Chat before:\n").append(String.join("\n", before)).append('\n');
         }
-        open.ifPresent(asked -> briefing.append(speaker.name()).append(" asked for: ").append(asked.request())
-            .append("\nYou asked: ").append(String.join(" / ", asked.questions()))
-            .append("\nThe line below is their answer, unless it is plainly about something else. ")
-            .append(asked.questions().size() < Asking.MOST ? "You may ask once more." : "No more questions: decide.")
-            .append('\n'));
-        briefing.append(speaker.name()).append(" said: ").append(text).append('\n');
-        briefing.append(String.join("\n", foreman.status())).append('\n');
+        briefing.append(heard.speaker().name()).append(heard.rounds() == 0 ? " said: " : " asked for: ")
+            .append(heard.text()).append('\n');
+        briefing.append(String.join("\n", status.get())).append('\n');
+        briefing.append("The helper is ").append(state.get()).append(".\n");
         mission.ifPresent(running -> {
             if (running.plan() != null) {
                 briefing.append("Its plan: ").append(String.join("; ", running.plan().steps())).append('\n');

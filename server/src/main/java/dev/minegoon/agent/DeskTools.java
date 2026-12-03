@@ -2,6 +2,8 @@ package dev.minegoon.agent;
 
 import dev.minegoon.ItemSet;
 import dev.minegoon.actions.Receipt;
+import dev.minegoon.agent.FrontDesk.Asker;
+import dev.minegoon.agent.FrontDesk.Heard;
 import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Commands.Speaker;
 import dev.minegoon.chat.Effects;
@@ -9,14 +11,14 @@ import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
  * The tools of the front desk: one cheap turn per chat line. They ignore a
- * line meant for someone else, answer, act at once, or hand the request to a
- * mission. None of
- * them moves the helper themselves, so they run on the chat thread. What a
- * tool observed is what the helper says back.
+ * line meant for someone else, answer, ask, act at once, or hand the request
+ * to a mission. None of them moves the helper themselves, so they run on the
+ * chat thread. What a tool observed is what the helper says back.
  */
 public final class DeskTools {
 
@@ -27,66 +29,58 @@ public final class DeskTools {
     private final Foreman foreman;
     private final MissionBoard missions;
     private final Senses senses;
-    private final Asking asking;
     private final Effects effects;
 
-    public DeskTools(Commands commands, Foreman foreman, MissionBoard missions, Senses senses, Asking asking,
-            Effects effects) {
+    public DeskTools(Commands commands, Foreman foreman, MissionBoard missions, Senses senses, Effects effects) {
         this.commands = commands;
         this.foreman = foreman;
         this.missions = missions;
         this.senses = senses;
-        this.asking = asking;
         this.effects = effects;
     }
 
-    public List<Tool<Speaker>> all() {
-        return List.of(ignore(), answer(), ask(), status(), effects(), senses.inventoryTool(), senses.lookAroundTool(),
-            command(), get(), give(), rename(), startMission(), amendMission());
+    public List<Tool<Heard>> all(Asker asker) {
+        return List.of(ignore(), answer(), ask(asker), status(), effects(), senses.inventoryTool(),
+            senses.lookAroundTool(), command(), get(asker), give(), rename(), startMission(), amendMission());
     }
 
-    private Tool<Speaker> ignore() {
+    private Tool<Heard> ignore() {
         return Tool.of("ignore", """
             Says nothing, because the line was not meant for the helper, such as players talking to each other. \
             When it may have been, ask with answer instead.""",
-            (args, speaker) -> Receipt.confirmed("ignore", ""));
+            (args, heard) -> Receipt.confirmed("ignore", ""));
     }
 
-    private Tool<Speaker> answer() {
+    private Tool<Heard> answer() {
         return Tool.of("answer", """
             Answers in chat: a question, a greeting, or why a request cannot be done in survival Minecraft.""", """
             {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}""",
-            (args, speaker) -> Receipt.confirmed("answer", args.text("text")));
+            (args, heard) -> Receipt.confirmed("answer", args.text("text")));
     }
 
-    private Tool<Speaker> ask() {
-        return Tool.of("ask", """
-            Asks the speaker one short question and starts nothing until they answer. Only when what they want \
-            is unclear and no guess is safe, such as which item "oak wood" means: logs, bark blocks, or planks. \
-            At most %d questions per request.""".formatted(Asking.MOST), """
-            {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}""",
-            (args, speaker) -> {
-                String question = args.text("question");
-                if (!asking.ask(speaker.id(), question)) {
-                    throw new Args.Refused("%d questions are asked already, so go with the likeliest meaning"
-                        .formatted(Asking.MOST));
-                }
-                return Receipt.confirmed("ask", question);
+    static Tool<Heard> ask(Asker asker) {
+        return Tool.of(FrontDesk.ASK, """
+            Asks the speaker what the request leaves out and starts nothing until they answer: questions with a \
+            few options each, which they click or answer by typing. Only when what they want is unclear and no \
+            guess is safe, such as which item "oak wood" means: logs, bark blocks, or planks. Their answer comes \
+            back to you with the request.""", Questions.SCHEMA, (args, heard) -> {
+                asker.ask(heard, Questions.read(args), false);
+                return Receipt.confirmed(FrontDesk.ASK, "");
             });
     }
 
-    private Tool<Speaker> status() {
+    private Tool<Heard> status() {
         return Tool.of("status", "Says what the helper is working on and how far it has got.",
-            (args, speaker) -> Receipt.confirmed("status", String.join(" ", foreman.status())));
+            (args, heard) -> Receipt.confirmed("status", String.join(" ", foreman.status())));
     }
 
-    private Tool<Speaker> effects() {
+    private Tool<Heard> effects() {
         return Tool.of("effects",
             "Says the potion effects on the helper right now, such as poison or regeneration, and how long each has left.",
-            (args, speaker) -> Receipt.confirmed("effects", effects.report()));
+            (args, heard) -> Receipt.confirmed("effects", effects.report()));
     }
 
-    private Tool<Speaker> command() {
+    private Tool<Heard> command() {
         String names = COMMANDS.stream().map(name -> "\"" + name + "\"").collect(Collectors.joining(", "));
         return Tool.of("command", """
             Does one of the instant commands. come: walk to the speaker. \
@@ -100,18 +94,18 @@ public final class DeskTools {
             {"type": "object", "properties": {
               "name": {"type": "string", "enum": [%s]},
               "radius": {"type": "integer", "minimum": 1, "maximum": 128, "description": "For protect, allow, farm, and feed"}
-            }, "required": ["name"]}""".formatted(names), (args, speaker) -> {
+            }, "required": ["name"]}""".formatted(names), (args, heard) -> {
                 String name = args.text("name");
                 if (!COMMANDS.contains(name)) {
                     throw new Args.Refused("there is no command called " + name);
                 }
                 int radius = args.number("radius", 1, 128, 0);
-                commands.handle(speaker, "!" + name + (radius == 0 ? "" : " " + radius));
+                commands.handle(heard.speaker(), "!" + name + (radius == 0 ? "" : " " + radius));
                 return Receipt.confirmed("command", "");
             });
     }
 
-    private Tool<Speaker> get() {
+    private Tool<Heard> get(Asker asker) {
         return Tool.of("get", """
             Fetches a number of one item from wherever it is nearest and brings it to the speaker. Only for a \
             request that is just an item and a number, with nothing said about how or where to look and nothing \
@@ -120,65 +114,64 @@ public final class DeskTools {
               "item": {"type": "string", "description": "A Minecraft item id, such as oak_log"},
               "count": {"type": "integer", "minimum": 1, "maximum": %d,
                         "description": "a few is 3, some is 8, a stack is 64"},
-              "question": {"type": "string",
-                           "description": "For a big job: what you assumed about where to look and where to \
-            bring it, asked while the work starts, such as \\"From the nearest trees, brought to you. Somewhere \
-            else?\\""}
-            }, "required": ["item", "count"]}""".formatted(Commands.MAX_COUNT), (args, speaker) -> {
+              "question": %s
+            }, "required": ["item", "count"]}""".formatted(Commands.MAX_COUNT, Questions.QUESTION), (args, heard) -> {
                 int count = args.count("count");
                 String item = args.text("item");
-                String question = args.text("question", "");
-                commands.handle(speaker, "!get " + count + " " + item);
-                boolean asked = !question.isBlank() && asking.ask(speaker.id(), question);
-                return Receipt.confirmed("get", asked ? question : "");
+                Optional<Questions.Question> question = args.has("question")
+                    ? Optional.of(Questions.question(args.object("question"))) : Optional.empty();
+                commands.handle(heard.speaker(), "!get " + count + " " + item);
+                question.ifPresent(asked -> asker.ask(heard, List.of(asked), true));
+                return Receipt.confirmed("get", "");
             });
     }
 
-    private Tool<Speaker> give() {
+    private Tool<Heard> give() {
         return Tool.of("give", """
             Walks to the speaker and hands over items the helper already holds, such as "give me your carrots" \
             or "give me 5 torches". With no item, what the last task got. With no count, all it holds.""", """
             {"type": "object", "properties": {
               "item": {"type": "string", "description": "A Minecraft item id, such as carrot"},
               "count": {"type": "integer", "minimum": 1, "maximum": %d}
-            }}""".formatted(Commands.MAX_COUNT), (args, speaker) -> {
+            }}""".formatted(Commands.MAX_COUNT), (args, heard) -> {
                 String item = args.text("item", "").isEmpty() ? "" : ItemSet.key(args.item("item"));
                 int count = args.number("count", 1, Commands.MAX_COUNT, 0);
-                commands.handle(speaker, "!give" + (count == 0 ? "" : " " + count) + " " + item);
+                commands.handle(heard.speaker(), "!give" + (count == 0 ? "" : " " + count) + " " + item);
                 return Receipt.confirmed("give", "");
             });
     }
 
-    private Tool<Speaker> rename() {
+    private Tool<Heard> rename() {
         return Tool.of("rename", "Gives the helper the name the speaker wants it to go by.", """
             {"type": "object", "properties": {
               "name": {"type": "string", "pattern": "^[A-Za-z0-9_]{3,16}$", "description": "Spelled as the speaker wrote it"}
-            }, "required": ["name"]}""", (args, speaker) -> {
-                commands.handle(speaker, "!rename " + args.text("name"));
+            }, "required": ["name"]}""", (args, heard) -> {
+                commands.handle(heard.speaker(), "!rename " + args.text("name"));
                 return Receipt.confirmed("rename", "");
             });
     }
 
-    private Tool<Speaker> startMission() {
+    private Tool<Heard> startMission() {
         return Tool.of("start_mission", """
             Starts work on anything that needs the helper to act and is more than a plain get: several items, \
             a way or place to search, or something to do after, such as coming back. Restate the request in \
             full, with every detail the speaker gave.""", """
             {"type": "object", "properties": {"request": {"type": "string"}}, "required": ["request"]}""",
-            (args, speaker) -> {
+            (args, heard) -> {
+                Speaker speaker = heard.speaker();
                 foreman.undertake(speaker.id(), speaker.name(), speaker.location(), args.text("request"));
                 return Receipt.confirmed("start_mission", "On it.");
             });
     }
 
-    private Tool<Speaker> amendMission() {
+    private Tool<Heard> amendMission() {
         return Tool.of("amend_mission", """
             Adds what the speaker just said to the mission that is running, such as "and bring a bucket too". \
             It is read before the mission's next step. To drop the work now, use the stop command instead.""", """
             {"type": "object", "properties": {"change": {"type": "string"}}, "required": ["change"]}""",
-            (args, speaker) -> {
+            (args, heard) -> {
                 Mission mission = missions.current().orElseThrow(() -> new Args.Refused("there is no mission to change"));
-                missions.append(mission.id(), Mission.Line.note(speaker.name() + " added: " + args.text("change")));
+                missions.append(mission.id(), Mission.Line.note(heard.speaker().name() + " added: " + args.text("change")));
                 return Receipt.confirmed("amend_mission", "Got it.");
             });
     }

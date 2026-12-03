@@ -1,0 +1,126 @@
+package dev.minegoon.agent;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonArray;
+import dev.minegoon.Database;
+import dev.minegoon.actions.Receipt;
+import dev.minegoon.agent.FrontDesk.Heard;
+import dev.minegoon.chat.Commands.Speaker;
+import dev.minegoon.jobs.MissionBoard;
+import dev.minegoon.jobs.Results;
+import dev.minegoon.models.ModelFires;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Logger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class FrontDeskTest {
+
+    private static final Speaker STEVE = new Speaker(UUID.randomUUID(), "Steve", null);
+    private static final String WOOD = """
+        {"questions": [
+          {"question": "Where?", "options": ["at the base", "away from the base"]},
+          {"question": "Which kind?", "options": ["any", "oak", "spruce"]}]}""";
+
+    @TempDir
+    Path folder;
+
+    private Database db;
+    private final BlockingQueue<String> said = new LinkedBlockingQueue<>();
+
+    @BeforeEach
+    void open() throws SQLException {
+        db = new Database(folder.resolve("minegoon.db"));
+    }
+
+    @AfterEach
+    void close() throws SQLException {
+        db.close();
+    }
+
+    @Test
+    void anAnswerBringsATurnBriefedWithTheRequest() throws InterruptedException {
+        Questions questions = new Questions((player, asked) -> Thread.ofVirtual().start(() -> {
+            asked.pick(1, 2);
+            asked.pick(0, 0);
+        }));
+        ScriptedModel model = new ScriptedModel()
+            .then("ask", WOOD)
+            .then("answer", "{\"text\": \"Spruce from the base, then.\"}");
+        desk(model, questions).hear(STEVE, "Builder, get wood");
+
+        assertEquals("Spruce from the base, then.", said.poll(5, TimeUnit.SECONDS));
+        assertTrue(model.briefings.get(0).startsWith("Steve said: Builder, get wood\n"), model.briefings.get(0));
+        String briefing = model.briefings.get(1);
+        assertTrue(briefing.contains("Steve asked for: Builder, get wood\n"), briefing);
+        assertTrue(briefing.endsWith("You asked: 1. Where? (at the base / away from the base) "
+            + "2. Which kind? (any / oak / spruce)\nThey answered: Where? at the base; Which kind? spruce\n"), briefing);
+        assertTrue(said.isEmpty());
+    }
+
+    @Test
+    void asksAtMostTwicePerRequest() throws InterruptedException {
+        Questions questions = new Questions((player, asked) -> Thread.ofVirtual().start(() -> {
+            for (int i = 0; i < asked.questions().size(); i++) {
+                asked.pick(i, 0);
+            }
+        }));
+        ScriptedModel model = new ScriptedModel()
+            .then("ask", WOOD)
+            .then("ask", WOOD)
+            .then("answer", "{\"text\": \"Oak from the base.\"}");
+        desk(model, questions).hear(STEVE, "Builder, get wood");
+
+        assertEquals("Oak from the base.", said.poll(5, TimeUnit.SECONDS));
+        assertTrue(names(model.offered.get(0)).contains("ask"));
+        assertTrue(names(model.offered.get(1)).contains("ask"));
+        assertFalse(names(model.offered.get(2)).contains("ask"));
+    }
+
+    @Test
+    void theConsoleIsNeverAsked() throws InterruptedException {
+        ScriptedModel model = new ScriptedModel().then("answer", "{\"text\": \"Hi.\"}");
+        desk(model, new Questions((player, asked) -> { })).hear(new Speaker(null, "CONSOLE", null), "hello");
+
+        assertEquals("Hi.", said.poll(5, TimeUnit.SECONDS));
+        assertFalse(names(model.offered.getFirst()).contains("ask"));
+    }
+
+    @Test
+    void theHelperStateIsInTheBriefing() throws InterruptedException {
+        ScriptedModel model = new ScriptedModel().then("answer", "{\"text\": \"Here.\"}");
+        desk(model, new Questions((player, asked) -> { })).hear(STEVE, "where are you");
+
+        assertEquals("Here.", said.poll(5, TimeUnit.SECONDS));
+        assertTrue(model.briefings.getFirst().contains("The helper is at 0 64 0 in plains.\n"),
+            model.briefings.getFirst());
+    }
+
+    private FrontDesk desk(ScriptedModel model, Questions questions) {
+        Tool<Heard> answer = Tool.of("answer", "says something", """
+            {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}""",
+            (args, heard) -> Receipt.confirmed("answer", args.text("text")));
+        return new FrontDesk(model, "cheap", asker -> List.of(answer, DeskTools.ask(asker)),
+            new MissionBoard(db, mission -> { }), () -> List.of("Idle."), () -> "at 0 64 0 in plains", questions,
+            new Results(folder.resolve("results.jsonl")), ModelFires.NONE, said::add, Logger.getAnonymousLogger(),
+            () -> List.of("Builder"));
+    }
+
+    private static List<String> names(JsonArray specs) {
+        List<String> names = new ArrayList<>();
+        specs.forEach(spec -> names.add(spec.getAsJsonObject().getAsJsonObject("function").get("name").getAsString()));
+        return names;
+    }
+}

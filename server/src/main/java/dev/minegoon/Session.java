@@ -1,7 +1,6 @@
 package dev.minegoon;
 
 import dev.minegoon.actions.Body;
-import dev.minegoon.agent.Asking;
 import dev.minegoon.agent.DeskTools;
 import dev.minegoon.agent.DoneWhen;
 import dev.minegoon.agent.FrontDesk;
@@ -9,6 +8,7 @@ import dev.minegoon.agent.GearTools;
 import dev.minegoon.agent.Inbox;
 import dev.minegoon.agent.MissionRunner;
 import dev.minegoon.agent.MissionTools;
+import dev.minegoon.agent.Questions;
 import dev.minegoon.agent.Senses;
 import dev.minegoon.agent.Steward;
 import dev.minegoon.actions.Crafter;
@@ -17,6 +17,7 @@ import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
 import dev.minegoon.actions.Placer;
 import dev.minegoon.chat.AdminCommand;
+import dev.minegoon.chat.Choices;
 import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Effects;
 import dev.minegoon.chat.Peek;
@@ -131,6 +132,7 @@ public final class Session {
     private Commands commands;
     private FrontDesk desk;
     private Inbox inbox;
+    private Questions questions;
     private AdminCommand admin;
 
     private Session(Plugin plugin, Shared shared, String worldName, String account, Path folder, boolean lane) {
@@ -172,6 +174,10 @@ public final class Session {
 
     public Inbox inbox() {
         return inbox;
+    }
+
+    public Questions questions() {
+        return questions;
     }
 
     public AdminCommand admin() {
@@ -226,6 +232,7 @@ public final class Session {
         reflexes = null;
         commands = null;
         desk = null;
+        questions = null;
         admin = null;
     }
 
@@ -451,8 +458,9 @@ public final class Session {
         foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
             crew, steward, tutor, zones, results, db, log);
         gatherer.whenIdle(foreman::glance);
+        questions = new Questions(new Choices(helper)::show);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
-            new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, Names::biome).all(),
+            new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, questions, Names::biome).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
             helper::name, fires);
         foreman.runMissionsWith(runner::run);
@@ -472,10 +480,9 @@ public final class Session {
         peek = new Peek(plugin, helper);
         Effects effects = new Effects(main, helper);
         commands = new Commands(main, helper, foreman, zones, watch, peek, effects);
-        Asking asking = new Asking();
         desk = new FrontDesk(shared.router(), settings.agent().deskModel(),
-            new DeskTools(commands, foreman, missions, senses, asking, effects).all(), missions, foreman, results, fires,
-            helper::say, log, helper::names, asking);
+            new DeskTools(commands, foreman, missions, senses, effects)::all, missions, foreman::status, senses::state,
+            questions, results, fires, helper::say, log, helper::names);
         listen(helper);
         listen(watch);
         listen(peek);

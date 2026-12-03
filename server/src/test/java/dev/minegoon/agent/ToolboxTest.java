@@ -10,7 +10,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Receipt;
-import dev.minegoon.chat.Commands.Speaker;
+import dev.minegoon.agent.FrontDesk.Heard;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelClient.Usage;
@@ -26,9 +26,10 @@ class ToolboxTest {
 
     /** Building the tools touches none of what they act on. */
     private static final List<Tool<Mission>> MISSION = new MissionTools(null, null, null, null, null,
-        new Senses(null, null, null, null, null), null, Set.of("plains")::contains).all();
-    private static final List<Tool<Speaker>> DESK = new DeskTools(null, null, null,
-        new Senses(null, null, null, null, null), new Asking(), null).all();
+        new Senses(null, null, null, null, null), null, new Questions((player, asked) -> { }),
+        Set.of("plains")::contains).all();
+    private static final List<Tool<Heard>> DESK = new DeskTools(null, null, null,
+        new Senses(null, null, null, null, null), null).all((heard, asked, started) -> { });
 
     @Test
     void everySchemaIsAnObjectSchemaWhoseRequiredFieldsExist() {

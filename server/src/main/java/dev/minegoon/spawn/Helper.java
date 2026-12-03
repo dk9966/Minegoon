@@ -1,6 +1,7 @@
 package dev.minegoon.spawn;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -180,6 +181,14 @@ public final class Helper implements Listener {
 
     public void say(String text) {
         Bukkit.broadcast(Component.text("<" + name + "> " + text));
+    }
+
+    /** Says a line to one player only, if they are online. */
+    public void tell(UUID listener, Component line) {
+        Player player = Bukkit.getPlayer(listener);
+        if (player != null) {
+            player.sendMessage(Component.text("<" + name + "> ").append(line));
+        }
     }
 
     /** Called the moment the helper dies, with where it died. It respawns on the next tick. */

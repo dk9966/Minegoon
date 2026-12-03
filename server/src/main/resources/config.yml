@@ -6,13 +6,14 @@ helper:
 openrouter:
   # Paste the key here on the server only, or leave it empty and set
   # OPENROUTER_API_KEY in the server's environment. "get 5 diamond" and the other
-  # commands work with or without a key. With a key, a sentence that names the
-  # helper goes to the desk model, which answers it, acts on it at once, or
-  # starts a mission: the planner model writes a plan, then the helper works
-  # through it one tool at a time, with the desk model taking the turns that
-  # go to plan. When a search keeps coming up empty the advice model is asked
-  # once where to look; good advice is kept in lessons.json. Without a key,
-  # the helper searches with what it knows.
+  # commands work with or without a key. With a key, every chat line goes to the
+  # desk model, which ignores lines meant for someone else, answers, acts at
+  # once, asks what a request leaves out (click an option or type the answer),
+  # or starts a mission: the planner model writes a plan, may ask too, then the
+  # helper works through it one tool at a time, with the desk model taking the
+  # turns that go to plan. When a search keeps coming up empty the advice model
+  # is asked once where to look; good advice is kept in lessons.json. Without a
+  # key, the helper searches with what it knows.
   api-key: ""
   # Any server that answers OpenRouter's chat completions API.
   url: https://openrouter.ai/api/v1/chat/completions
