@@ -1,8 +1,11 @@
 package dev.minegoon.trips;
 
+import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread;
 import dev.minegoon.actions.Checkpoint;
+import dev.minegoon.actions.Hands;
 import dev.minegoon.spawn.Helper;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -47,11 +50,16 @@ public final class Retreat implements Checkpoint {
         }
     }
 
+    /** A tool someone may hand over, and when to stop waiting for it and make one instead. */
+    public record Due(ItemSet tool, Instant by) {
+    }
+
     private final MainThread main;
     private final Helper helper;
     private final Fighter fighter;
     private volatile Set<Material> keep = Set.of();
     private volatile boolean spendingLastTool;
+    private volatile Due due;
 
     public Retreat(MainThread main, Helper helper, Fighter fighter) {
         this.main = main;
@@ -84,11 +92,17 @@ public final class Retreat implements Checkpoint {
         spendingLastTool = spending;
     }
 
+    /** Gathering stops once {@code due} runs out with the tool still not held. Null waits for nothing. */
+    public void await(Due due) {
+        this.due = due;
+    }
+
     /**
      * Also stops when every tool that passes {@code needed} is about to break, or
      * the last one broke. A worn tool's last uses still go on targets already in
      * sight; it is replaced when there are none left to spend them on. Work that
-     * needs no tool, such as logs, never stops for one.
+     * needs no tool, such as logs, never stops for one, but does stop when a
+     * tool it waited for has not come.
      */
     public Checkpoint guarding(Predicate<ItemStack> needed, BooleanSupplier targetInSight) {
         return new Checkpoint() {
@@ -97,6 +111,11 @@ public final class Retreat implements Checkpoint {
             @Override
             public void check() {
                 steady(false);
+                Due waiting = due;
+                if (waiting != null && Instant.now().isAfter(waiting.by())
+                    && main.call(() -> Hands.count(helper.player(), waiting.tool())) == 0) {
+                    throw new Needed(Reason.TOOL, "no " + waiting.tool().name() + " came");
+                }
                 if (spendingLastTool) {
                     return;
                 }
