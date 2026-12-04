@@ -86,8 +86,8 @@ public final class DeskTools {
             Does one of the instant commands. come: walk to the speaker. \
             farm: pick the ripe crops within radius of the speaker and plant them again, breaking nothing else. \
             feed: feed the grown animals within radius of the speaker in pairs so they breed. \
-            stop: drop all work. pause and resume. protect: never dig within radius blocks of the speaker. \
-            allow: may dig player-made blocks within radius for the current task. watch: let the speaker see \
+            stop: drop all work. pause and resume. protect: never dig or hunt within radius blocks of the speaker. \
+            allow: may dig player-made blocks and hunt kept animals within radius for the current task. watch: let the speaker see \
             through the helper's eyes. chase: carry the speaker's camera behind and above the helper, in third \
             person. free: stop following but stay in spectator where the camera is. back: end watching and \
             return the speaker to where they started.""", """
