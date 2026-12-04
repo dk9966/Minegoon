@@ -4,11 +4,15 @@ import dev.minegoon.ItemSet;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.EntityType;
+import org.bukkit.inventory.Recipe;
 
 /** One job's work. Stored as JSON, keyed by the record's simple name. */
 public sealed interface Step {
@@ -84,6 +88,16 @@ public sealed interface Step {
 
         public ItemSet counted() {
             return output;
+        }
+
+        /** The server's recipes this step names. Main thread. */
+        public List<Recipe> serverRecipes() {
+            return recipes.stream()
+                .map(NamespacedKey::fromString)
+                .filter(Objects::nonNull)
+                .map(Bukkit::getRecipe)
+                .filter(Objects::nonNull)
+                .toList();
         }
     }
 

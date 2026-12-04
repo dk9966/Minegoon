@@ -16,8 +16,9 @@ import dev.minegoon.world.Terrain;
 
 /**
  * Every move the body can make from one feet position, and what each costs.
- * Two rules hold for all of them: the head never ends up under water, and the
- * body never goes into lava, fire, or anything else that hurts.
+ * Two rules hold for all of them: only a dive takes the head under water, and
+ * the {@link Pathfinder} holds dives to the breath the body has; and the body
+ * never goes into lava, fire, or anything else that hurts.
  */
 final class Moves {
 
@@ -28,6 +29,8 @@ final class Moves {
     private static final double INF = Clearance.IMPOSSIBLE;
     private static final int[][] STRAIGHT = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int[][] DIAGONALS = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    private static final int[][] AROUND = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    private static final int[][] SIDES = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}};
 
     /** Takes each move found; {@code placed} says the move puts a block under the feet it ends at. */
     @FunctionalInterface
@@ -45,8 +48,12 @@ final class Moves {
         this.run = kit.sprint() ? Costs.SPRINT : Costs.WALK;
     }
 
-    /** {@code onPlaced}: the block under these feet is one the route itself put down. */
-    void expand(int x, int y, int z, boolean onPlaced, Sink sink) {
+    /**
+     * {@code onPlaced}: the block under these feet is one the route itself put down.
+     * {@code afloat}: the body sits in a boat here, so it rows on, or gets out and
+     * goes on by any other move.
+     */
+    void expand(int x, int y, int z, boolean onPlaced, boolean afloat, Sink sink) {
         int here = traits(x, y, z);
         boolean grounded = onPlaced || standable(x, y - 1, z);
         boolean swimming = has(here, WATER) && !grounded;
@@ -54,7 +61,17 @@ final class Moves {
         if (!grounded && !swimming && !climbing) {
             return;
         }
+        if (afloat) {
+            row(x, y, z, sink);
+            Sink ashore = sink;
+            sink = (move, nx, ny, nz, cost, placed) -> ashore.offer(move, nx, ny, nz, cost + Costs.LAND, placed);
+        } else if (!climbing) {
+            board(x, y, z, sink);
+        }
         boolean wading = has(here, WATER);
+        if (wading) {
+            dive(x, y, z, sink);
+        }
         for (int[] d : STRAIGHT) {
             traverse(x, y, z, d[0], d[1], grounded, wading, sink);
             ascend(x, y, z, d[0], d[1], grounded, wading, sink);
@@ -254,6 +271,81 @@ final class Moves {
         if (floor != INF) {
             sink.offer(Move.DOWNWARD, x, y - 1, z, floor + Costs.fall(1), false);
         }
+    }
+
+    /**
+     * Sprint-swims to a cell beside, above or below, the whole body in water and
+     * the head under at one end or both. Going down from the surface first waits
+     * for the body to sink until its eyes are under.
+     */
+    private void dive(int x, int y, int z, Sink sink) {
+        boolean under = submerged(x, y, z);
+        for (int[] s : SIDES) {
+            int nx = x + s[0];
+            int ny = y + s[1];
+            int nz = z + s[2];
+            if ((under || submerged(nx, ny, nz)) && swimmable(nx, ny, nz)) {
+                double sinking = !under && s[1] < 0 ? Costs.SINK : 0;
+                sink.offer(Move.DIVE, nx, ny, nz, Costs.DIVE + sinking, false);
+            }
+        }
+    }
+
+    /** Puts a boat on open water beside, level or a block down from a bank, and gets in. */
+    private void board(int x, int y, int z, Sink sink) {
+        if (kit.boat() == Kit.NO_BOAT) {
+            return;
+        }
+        for (int[] d : STRAIGHT) {
+            for (int ny = y; ny >= y - 1; ny--) {
+                if (boatable(x + d[0], ny, z + d[1])) {
+                    sink.offer(Move.ROW, x + d[0], ny, z + d[1], kit.boat() + Costs.BOARD + Costs.ROW, false);
+                    break;
+                }
+            }
+        }
+    }
+
+    /** Rows on to the next block of open water, straight or diagonally. */
+    private void row(int x, int y, int z, Sink sink) {
+        for (int[] d : AROUND) {
+            if (boatable(x + d[0], y, z + d[1])) {
+                double cost = d[0] != 0 && d[1] != 0 ? Costs.ROW * Costs.DIAGONAL : Costs.ROW;
+                sink.offer(Move.ROW, x + d[0], y, z + d[1], cost, false);
+            }
+        }
+    }
+
+    /**
+     * Open water a boat can sit in: a water surface with room for the rider over
+     * it, and nothing solid in the blocks around for a boat, wider than a block, to catch on.
+     */
+    private boolean boatable(int x, int y, int z) {
+        if (!has(traits(x, y, z), WATER) || !free(x, y, z) || !clear(x, y + 1, z) || !clear(x, y + 2, z)) {
+            return false;
+        }
+        for (int[] d : AROUND) {
+            if (!free(x + d[0], y, z + d[1]) || !free(x + d[0], y + 1, z + d[1])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Room for the whole body with its feet in water, whatever the head is in. */
+    private boolean swimmable(int x, int y, int z) {
+        return has(traits(x, y, z), WATER) && free(x, y, z) && free(x, y + 1, z);
+    }
+
+    /** The head of a body with its feet here is under water. */
+    private boolean submerged(int x, int y, int z) {
+        return has(traits(x, y + 1, z), WATER);
+    }
+
+    /** Nothing to bump into, nothing that hurts, and known. */
+    private boolean free(int x, int y, int z) {
+        int cell = traits(x, y, z);
+        return has(cell, PASSABLE) && !has(cell, HARMFUL | UNKNOWN);
     }
 
     /** Falling into this column from level {@code y} would land safely. */

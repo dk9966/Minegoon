@@ -8,6 +8,10 @@ public enum Move {
     DIAGONAL,
     /** Across the surface of deep water with the head out. */
     SWIM,
+    /** Sprint-swimming to any of the six cells around, with the head under water at one end or both. */
+    DIVE,
+    /** By boat to the next block of open water, straight or diagonally. Puts the boat on the water first when not in it. */
+    ROW,
     /** Jumps up one block onto the next column. Places the block to land on when there is none. */
     ASCEND,
     /** Walks off one block down onto the next column. */
@@ -25,7 +29,10 @@ public enum Move {
     /** A running jump over a gap, landing level or one block up. */
     PARKOUR;
 
-    /** Moves that change the column the body is in, so the executor can keep sprinting through them. */
+    /**
+     * Moves that change the column the body is in, or swim on through the water,
+     * so the executor can keep its speed up through them.
+     */
     public boolean horizontal() {
         return this != PILLAR && this != CLIMB_UP && this != CLIMB_DOWN && this != DOWNWARD;
     }

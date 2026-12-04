@@ -34,8 +34,6 @@ import org.bukkit.inventory.PlayerInventory;
  */
 public final class Reflexes {
 
-    /** Ticks of air still left when the head comes out, whatever the swim up took. */
-    private static final int SPARE_AIR = 100;
     private static final Controls TREAD = new Controls(0, 0, true, false);
     private static final double FIGHT_RANGE = 3;
     private static final float READY = 0.9f;
@@ -212,8 +210,9 @@ public final class Reflexes {
 
     /**
      * Under water, works out the swim to the nearest place the head is out, and
-     * sets off once the air left would cover it with only {@link #SPARE_AIR} to
-     * spare, or at once when no air is in reach. Back up, it treads water until
+     * sets off once the air left would cover it with only {@link Air#SPARE} to
+     * spare, or at once when no air is in reach. A route only dives as far as
+     * that leaves it, so this is for when the swim goes wrong. Back up, it treads water until
      * its air is full again. True while it has the body.
      */
     private boolean breathe(Player player) {
@@ -226,7 +225,7 @@ public final class Reflexes {
             return winded;
         }
         List<Pos> way = Surfacing.way(player);
-        winded |= way == null || player.getRemainingAir() <= Air.ticks(way) + SPARE_AIR;
+        winded |= way == null || !Air.lasts(player.getRemainingAir(), Air.ticks(way));
         if (winded) {
             helper.override(Surfacing.along(player, way));
         }
