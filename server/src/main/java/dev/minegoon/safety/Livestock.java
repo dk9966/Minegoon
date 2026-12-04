@@ -16,7 +16,11 @@ import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
  */
 final class Livestock {
 
-    /** Wild births. DEFAULT is an animal from before Paper recorded why it spawned, so the pen check decides. */
+    /**
+     * Wild births. Paper still stamps animals made with a new chunk CHUNK_GEN, though it no longer fires the
+     * event. DEFAULT is an animal from before Paper recorded why it spawned, so the pen check decides.
+     */
+    @SuppressWarnings("removal")
     private static final Set<SpawnReason> WILD = EnumSet.of(SpawnReason.NATURAL, SpawnReason.CHUNK_GEN,
         SpawnReason.DEFAULT);
     /** Half the width of a small pen, so an animal in the middle of one still sees its fence. */
