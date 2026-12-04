@@ -27,6 +27,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from lab.rcon import Rcon, RconError
+
 ROOT = Path(__file__).resolve().parents[1]
 LAB = ROOT / "infra" / "lab"
 TEMPLATE = LAB / "template"
@@ -50,6 +52,8 @@ SUITE_ENV = {
     "ALLOW_NETHER": "false",
 }
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# A lab server outside Docker, reached on its RCON port: host:port:password.
+BARE = Rcon.parse(os.environ["LAB_RCON"]) if os.environ.get("LAB_RCON") else None
 WORLD_NAMES = ("world", "world_nether", "world_the_end")
 
 
@@ -272,6 +276,11 @@ def stop_started() -> None:
 
 
 def rcon(name: str, *args: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
+    if BARE:
+        try:
+            return subprocess.CompletedProcess(args, 0, BARE.command(" ".join(args)), "")
+        except RconError as error:
+            return subprocess.CompletedProcess(args, 1, "", str(error))
     try:
         return subprocess.run(
             ["docker", "exec", name, "rcon-cli", "--", *args],
@@ -282,6 +291,8 @@ def rcon(name: str, *args: str, timeout: int = 30) -> subprocess.CompletedProces
 
 
 def running(name: str) -> bool:
+    if BARE:
+        return rcon(name, "list").returncode == 0
     result = subprocess.run(
         ["docker", "inspect", "-f", "{{.State.Running}}", name],
         capture_output=True, text=True,

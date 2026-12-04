@@ -5,6 +5,7 @@ import static dev.minegoon.world.Traits.STANDABLE;
 import static dev.minegoon.world.Traits.WATER;
 import static dev.minegoon.world.Traits.has;
 
+import dev.minegoon.lab.Trace;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Goal;
@@ -69,12 +70,15 @@ public final class Mover {
         Lookahead ahead = new Lookahead(goal);
         Set<Pos> favored = Set.of();
         int setbacks = 0;
-        double closest = goal.estimate(feet());
+        Pos began = feet();
+        double closest = goal.estimate(began);
+        body.trace().event("walk", "from", Trace.at(began), "focus", Trace.at(goal.focus()), "estimate", closest);
         while (setbacks < MAX_SETBACKS) {
             surface(checkpoint);
             checkpoint.check();
             Pos start = settle();
             if (reached(goal, start)) {
+                body.trace().event("walked", "reached", true, "at", Trace.at(start));
                 return true;
             }
             Path path = ahead.take(start);
@@ -94,6 +98,7 @@ public final class Mover {
                 setbacks = 0;
             } else {
                 setbacks++;
+                body.trace().event("setback", "n", setbacks, "left", Math.round(left), "closest", Math.round(closest));
             }
         }
         Pos end = settle();
@@ -105,7 +110,10 @@ public final class Mover {
             });
             LOG.info(body.helper().name() + " walk: no closer after " + MAX_SETBACKS + " legs, at " + end
                 + " in " + ground + " going to " + goal.focus());
+            body.trace().trouble("walk gave up", "at", Trace.at(end), "focus", Trace.at(goal.focus()),
+                "ground", ground);
         }
+        body.trace().event("walked", "reached", reached, "at", Trace.at(end));
         return reached;
     }
 
@@ -185,6 +193,24 @@ public final class Mover {
     }
 
     private Path plan(Pos start, Goal goal, Set<Pos> favored) {
+        long began = System.nanoTime();
+        Path path = route(start, goal, favored, SEARCH_MILLIS);
+        if (path == null) {
+            body.trace().event("route", "from", Trace.at(start), "found", false);
+        } else {
+            body.trace().event("route", "from", Trace.at(start), "found", true, "complete", path.complete(),
+                "cost", Math.round(path.cost()), "millis", (System.nanoTime() - began) / 1_000_000,
+                "cells", cells(path.steps()));
+        }
+        return path;
+    }
+
+    /**
+     * One leg of route toward {@code goal} from {@code start}, by the same search
+     * a walk uses, with the helper's own tools and blocks, without moving. Null
+     * when not one move is possible. Worker thread.
+     */
+    public Path route(Pos start, Goal goal, Set<Pos> favored, long millis) {
         World world = body.main().call(body::world);
         Pos focus = clamp(start, goal.focus());
         WorldView view = WorldView.capture(body.main(), world,
@@ -199,7 +225,19 @@ public final class Mover {
             return new Means(Digging.of(player, body.policy()), kit);
         });
         return Pathfinder.find(executor.untrusting(Terrain.of(view, executor.closing(means.digging()))), means.kit(), start, goal, favored,
-            SEARCH_MILLIS);
+            millis);
+    }
+
+    /** The step ends of a route, flattened to x, y, z, ... for the trace. */
+    private static int[] cells(List<Step> steps) {
+        int[] cells = new int[steps.size() * 3];
+        for (int i = 0; i < steps.size(); i++) {
+            Pos to = steps.get(i).to();
+            cells[3 * i] = to.x();
+            cells[3 * i + 1] = to.y();
+            cells[3 * i + 2] = to.z();
+        }
+        return cells;
     }
 
     private static Pos clamp(Pos start, Pos focus) {

@@ -242,10 +242,16 @@ public final class Foreman {
         switch (stall.check(task.id(), done, have, System.currentTimeMillis())) {
             case REPORT -> say("Still on " + task.describe() + ": "
                 + board.next(task.id()).map(this::progress).orElse("finishing up") + ".");
-            case ASK -> board.next(task.id()).ifPresent(job -> tutor.consult(crew.prospector().subject(job.step()),
+            case ASK -> board.next(task.id()).ifPresent(job -> {
+                body.trace().trouble("stalled", "on", job.step().describe());
+                tutor.consult(crew.prospector().subject(job.step()),
                     "nothing has moved in 10 minutes on " + job.step().describe(), () -> board.countModelCall(task.id()))
-                .ifPresent(note -> say("New idea: " + note)));
-            case GIVE_UP -> giveUp(task);
+                    .ifPresent(note -> say("New idea: " + note));
+            });
+            case GIVE_UP -> {
+                body.trace().trouble("gave up", "task", task.describe());
+                giveUp(task);
+            }
             case NOTHING -> {
             }
         }

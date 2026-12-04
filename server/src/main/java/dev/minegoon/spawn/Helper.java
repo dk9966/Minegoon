@@ -40,8 +40,11 @@ public final class Helper implements Listener {
     private Player player;
     /** This tick's keys, or null when nothing drove. */
     private FakePlayer.Controls controls;
+    /** The keys a worker or reflex held on the last tick; null when the body stood idle. */
+    private FakePlayer.Controls driven;
     private boolean overridden;
     private Consumer<Location> onDeath = location -> { };
+    private Consumer<String> onSay = text -> { };
 
     public Helper(Plugin plugin, Nickname nickname, List<String> nicknames, String worldName) {
         this.plugin = plugin;
@@ -114,11 +117,17 @@ public final class Helper implements Listener {
      * way a climb down does.
      */
     public void tick() {
+        driven = controls;
         if (online() && !player.isDead()) {
             FakePlayer.tick(player, controls != null ? controls : idle());
         }
         controls = null;
         overridden = false;
+    }
+
+    /** The keys a worker or reflex held on the last tick, or null when nothing drove. Main thread. */
+    public FakePlayer.Controls driven() {
+        return driven;
     }
 
     private FakePlayer.Controls idle() {
@@ -181,6 +190,12 @@ public final class Helper implements Listener {
 
     public void say(String text) {
         Bukkit.broadcast(Component.text("<" + name + "> " + text));
+        onSay.accept(text);
+    }
+
+    /** Hears everything the helper says in chat, for the lab's trace. */
+    public void onSay(Consumer<String> handler) {
+        onSay = handler;
     }
 
     /** Says a line to one player only, if they are online. */

@@ -31,6 +31,12 @@ import dev.minegoon.jobs.Tutor;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.knowledge.Rulings;
+import dev.minegoon.lab.Courses;
+import dev.minegoon.lab.LabCommand;
+import dev.minegoon.lab.Recorder;
+import dev.minegoon.lab.Sites;
+import dev.minegoon.lab.Survey;
+import dev.minegoon.lab.Trace;
 import dev.minegoon.models.Advisor;
 import dev.minegoon.models.ModelClient;
 import dev.minegoon.models.ModelFires;
@@ -99,6 +105,8 @@ public final class Session {
     private static final int WATCH_TICKS = 20 * 20;
     /** A file whose presence keeps the helper out of the world across restarts. */
     private static final String AWAY = "despawned";
+    /** Of a model's answer, how much a trace keeps. */
+    private static final int CLIP = 400;
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
@@ -134,6 +142,9 @@ public final class Session {
     private Inbox inbox;
     private Questions questions;
     private AdminCommand admin;
+    private Trace trace = Trace.OFF;
+    private Recorder recorder;
+    private LabCommand labCommand;
 
     private Session(Plugin plugin, Shared shared, String worldName, String account, Path folder, boolean lane) {
         this.plugin = plugin;
@@ -197,6 +208,9 @@ public final class Session {
             return;
         }
         helper.tick();
+        if (recorder != null) {
+            recorder.tick();
+        }
         reflexes.tick();
         if (Bukkit.getCurrentTick() % WATCH_TICKS == 0) {
             Thread.ofVirtual().name("minegoon-watch").start(foreman::watch);
@@ -219,6 +233,7 @@ public final class Session {
         if (helper != null) {
             helper.despawn();
         }
+        trace.stop();
         listeners.forEach(HandlerList::unregisterAll);
         listeners.clear();
         closeDb();
@@ -234,6 +249,18 @@ public final class Session {
         desk = null;
         questions = null;
         admin = null;
+        trace = Trace.OFF;
+        recorder = null;
+        labCommand = null;
+    }
+
+    /** Test harness commands: /minegoon [lane world] lab .... Practice server only. */
+    public void lab(CommandSender sender, String[] args) {
+        if (labCommand == null) {
+            sender.sendMessage("Lab commands only work on the practice server (lab: true in config.yml).");
+            return;
+        }
+        labCommand.handle(sender, args);
     }
 
     /** Brings the helper back where it left, holding what it held, and it picks up work it was in the middle of. */
@@ -413,9 +440,10 @@ public final class Session {
         Zones zones = new Zones(db);
         BreakPolicy policy = new BreakPolicy(db, zones);
         helper = new Helper(plugin, new Nickname(db, account), settings.nicknames(), worldName);
-        Body body = new Body(main, helper, policy);
-
         Logger log = plugin.getLogger();
+        trace = settings.lab() ? new Trace(log) : Trace.OFF;
+        Body body = new Body(main, helper, policy, trace);
+
         Knowledge knowledge = shared.knowledge();
         Miner miner = new Miner(body);
         Placer placer = new Placer(body);
@@ -441,7 +469,12 @@ public final class Session {
             prospector,
             new FarmBuilder(body, mover, placer));
         results = new Results(folder.resolve("results.jsonl"));
-        ModelFires fires = new ModelFires(results::modelFire, log);
+        ModelFires fires = new ModelFires(fire -> {
+            results.modelFire(fire);
+            trace.event("model", "size", fire.big() ? "big" : "small", "role", fire.role(), "what", fire.what(),
+                "answered", clip(fire.answered()), "tokens", fire.promptTokens() + fire.completionTokens(),
+                "cost", fire.cost());
+        }, log);
         Tutor tutor = new Tutor(knowledge, shared.lessons(),
             new Advisor(shared.router(), settings.adviceModel(), log, fires), vision, structures, main,
             helper::player, Names::biome, log, shared.rulings(), zones);
@@ -490,11 +523,30 @@ public final class Session {
         admin = new AdminCommand(this, helper, commands, desk, foreman, missions, peek, settings.lab());
 
         reflexes = new Reflexes(helper, fighter::engaged, fighter::running);
+        if (settings.lab()) {
+            record(log);
+        }
         if (Files.exists(folder.resolve(AWAY))) {
             plugin.getLogger().info(helper.name() + " stays out of " + worldName + " until /minegoon spawn.");
             return;
         }
         arrive();
+    }
+
+    /** The flight recorder and the harness commands around it, which only a practice server has. */
+    private void record(Logger log) {
+        recorder = new Recorder(helper, trace);
+        listen(recorder);
+        helper.onSay(recorder::said);
+        db.onLog((kind, detail) -> trace.event("log", "kind", kind, "detail", detail));
+        Path data = plugin.getDataFolder().toPath();
+        Courses courses = new Courses(main, helper, trace, folder.resolve("snaps"), data.resolve("courses"), log);
+        labCommand = new LabCommand(helper, trace, courses, new Survey(main, plugin, mover),
+            new Sites(main, plugin), results, folder, data, log);
+    }
+
+    private static String clip(String text) {
+        return text == null || text.length() <= CLIP ? text : text.substring(0, CLIP) + "...";
     }
 
     private void arrive() {

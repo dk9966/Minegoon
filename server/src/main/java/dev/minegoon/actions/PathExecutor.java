@@ -11,6 +11,7 @@ import static dev.minegoon.world.Traits.UNKNOWN;
 import static dev.minegoon.world.Traits.WATER;
 import static dev.minegoon.world.Traits.has;
 
+import dev.minegoon.lab.Trace;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.spawn.FakePlayer.Controls;
 import dev.minegoon.world.BlockReader;
@@ -105,7 +106,8 @@ public final class PathExecutor {
     private record Done() implements Order {
     }
 
-    private record Failed(String why) implements Order {
+    /** {@code kind} is a short name for the trace; {@code why} says it for a person. */
+    private record Failed(String kind, String why) implements Order {
     }
 
     private static final Order GO = new Go();
@@ -168,8 +170,9 @@ public final class PathExecutor {
      * finds another way instead of retrying it forever.
      */
     private void flaky(Pos cell) {
-        if (failures.merge(cell, 1, Integer::sum) >= FLAKY_FAILS && untrusted.size() < MAX_UNTRUSTED) {
-            untrusted.add(cell);
+        if (failures.merge(cell, 1, Integer::sum) >= FLAKY_FAILS && untrusted.size() < MAX_UNTRUSTED
+            && untrusted.add(cell)) {
+            body.trace().event("untrusted", "at", Trace.at(cell));
         }
     }
 
@@ -193,14 +196,14 @@ public final class PathExecutor {
                     Receipt receipt = miner.mine(dig.cell());
                     if (!receipt.confirmed()) {
                         refused.add(dig.cell());
-                        return gaveUp(receipt.toString());
+                        return gaveUp("dig_refused", receipt.toString());
                     }
                 }
                 case Done done -> {
                     return true;
                 }
                 case Failed failed -> {
-                    return gaveUp(failed.why());
+                    return gaveUp(failed.kind(), failed.why());
                 }
             }
             if (run.advanced || ++sinceCheck >= CHECK_TICKS) {
@@ -214,8 +217,9 @@ public final class PathExecutor {
         }
     }
 
-    private boolean gaveUp(String why) {
+    private boolean gaveUp(String kind, String why) {
         LOG.info(body.helper().name() + " route: " + why);
+        body.trace().event("route_failed", "why", kind, "detail", why);
         return false;
     }
 
@@ -268,7 +272,7 @@ public final class PathExecutor {
                 offRoute = 0;
             } else if (++offRoute > OFF_ROUTE_TICKS || away(at) > OFF_ROUTE_FAR) {
                 flaky(steps.get(index).to());
-                return new Failed("off the route on " + steps.get(index) + ", " + state(player));
+                return new Failed("off_route", "off the route on " + steps.get(index) + ", " + state(player));
             }
             while (finished(steps.get(index), next(index), feet, at, player)) {
                 moveTo(index + 1);
@@ -279,7 +283,7 @@ public final class PathExecutor {
             step = steps.get(index);
             if (++stepTicks > steps.get(furthest).cost() + STEP_SLACK) {
                 flaky(step.to());
-                return new Failed("too long on " + step + ", " + state(player));
+                return new Failed("too_long", "too long on " + step + ", " + state(player));
             }
             Order prepared = prepare(step, feet, at, player);
             if (prepared != null) {
@@ -364,6 +368,10 @@ public final class PathExecutor {
                 stepTicks = 0;
                 digs = 0;
                 advanced = true;
+                if (step < steps.size()) {
+                    body.trace().event("step", "i", step, "m", steps.get(step).move().name().toLowerCase(),
+                        "to", Trace.at(steps.get(step).to()));
+                }
             }
             index = step;
         }
@@ -402,7 +410,7 @@ public final class PathExecutor {
             BlockReader live = body.live();
             if (step.move() == Move.CLIMB_UP && !has(traits(live, step.to()), CLIMBABLE)) {
                 refused.add(step.to());
-                return new Failed("nothing to climb at " + step.to() + " for " + step);
+                return new Failed("nothing_to_climb", "nothing to climb at " + step.to() + " for " + step);
             }
             if (step.move().horizontal() && !climbs(next(index))) {
                 for (Pos cell : List.of(step.to(), step.to().offset(0, 1, 0))) {
@@ -421,13 +429,13 @@ public final class PathExecutor {
                 if (has(traits, OPENABLE)) {
                     if (!isOpen(live, cell) && !open(player, cell)) {
                         flaky(cell);
-                        return new Failed("could not open the " + name(live, cell) + " at " + cell + " for " + step);
+                        return new Failed("cannot_open", "could not open the " + name(live, cell) + " at " + cell + " for " + step);
                     }
                     continue;
                 }
                 if (has(traits, HARMFUL | UNKNOWN) || ++digs > MAX_DIGS) {
                     refused.add(cell);
-                    return new Failed("cannot clear " + cell + " for " + step);
+                    return new Failed("cannot_clear", "cannot clear " + cell + " for " + step);
                 }
                 return new Dig(cell);
             }
@@ -437,7 +445,7 @@ public final class PathExecutor {
                     return GO;
                 }
                 if (!placer.placeAt(floor)) {
-                    return new Failed("could not place a block at " + floor);
+                    return new Failed("cannot_place", "could not place a block at " + floor);
                 }
             }
             return null;

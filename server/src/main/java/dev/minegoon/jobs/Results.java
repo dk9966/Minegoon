@@ -60,6 +60,13 @@ public final class Results {
         append(line);
     }
 
+    /** The answer to a lab command that takes a while, such as a measured walk or a site search. */
+    public void lab(String kind, Object answer) {
+        Map<String, Object> line = new LinkedHashMap<>();
+        line.put(kind, answer);
+        append(line);
+    }
+
     /** One answer from the big planner or from a small desk or advice call. */
     public void modelFire(ModelFires.Fire fire) {
         Map<String, Object> line = new LinkedHashMap<>();
