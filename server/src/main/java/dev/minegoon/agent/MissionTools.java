@@ -187,8 +187,8 @@ public final class MissionTools {
 
     private Tool<Mission> recover() {
         return Tool.of("recover", """
-            Gets the body back in shape: eats, hunts cows, pigs, sheep or chickens first when there is nothing \
-            to eat, then stays put until health is full, running from anything that comes. Takes a minute or \
+            Gets the body back in shape: eats, hunts wild cows, pigs, sheep or chickens first when there is \
+            nothing to eat, never penned, named or bred ones, then stays put until health is full, running from anything that comes. Takes a minute or \
             two, longer where animals are few.""", (args, mission) -> {
                 crew.gatherer().forage();
                 return crew.retreat().mend() ? Receipt.confirmed("recover", "Fed and healed.")

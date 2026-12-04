@@ -27,7 +27,7 @@ public final class Questions {
     /** The schema of one question, for a tool that asks one. */
     static final String QUESTION = """
         {"type": "object", "properties": {
-          "question": {"type": "string", "description": "Short and plain, such as: Which kind of wood?"},
+          "question": {"type": "string", "description": "Short and plain, such as: Where should I get it?"},
           "options": {"type": "array", "minItems": %d, "maxItems": %d, "items": {"type": "string"},
                       "description": "A few words each, the likeliest first"}
         }, "required": ["question", "options"]}""".formatted(MIN_OPTIONS, MAX_OPTIONS);

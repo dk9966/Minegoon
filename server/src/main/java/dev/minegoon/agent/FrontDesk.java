@@ -75,14 +75,19 @@ public final class FrontDesk {
         While a mission runs, a message that adds to it or changes it: amend_mission. Dropping it: command stop.
         A new name for the helper, such as "call yourself Steve": rename.
         Something survival cannot give, such as bedrock or a command block: answer, and say why.
-        A missing detail: go with the likeliest meaning and say what you assumed. Ask only when the answer
-        changes what you would do and the briefing, inventory or look_around cannot settle it, at most %d times
-        per request, with the fewest questions that settle it and the likeliest option first.
-        Which item is meant is unclear, such as "oak wood" (logs, bark blocks, or planks): ask, and start nothing.
-        A big get, such as a stack or more or something found far away, with nothing said about where to look or
-        where to bring it: get at once, with a question saying what you assumed. A small get: just get.
-        A briefing with their answer: act on the request with it. If it changes a get already under way:
-        start_mission, with the request restated in full. If it changes nothing: answer briefly.
+        A missing detail: go with the likeliest meaning and say what you assumed. Ask only when a wrong guess
+        would cost the player something, and the chat, briefing, inventory or look_around cannot settle it, at
+        most %d times per request, with the fewest questions that settle it and the likeliest option first.
+        Where to take it from matters most. Wood, stone, sand, dirt, crops, wool, meat and the like come out of
+        the world, and the nearest may be the speaker's base: their trees, walls, fields and animals. Asked for
+        more than a handful (about 8) of such things, with nothing said about where: ask where, and start
+        nothing, such as "Where should I get it?" with "Away from here, in the wild", "Right around here".
+        Which form or kind, such as logs or planks, or which wood: never worth a question. Take the raw form,
+        which crafts into the rest, of the kind they named or any kind, and say so.
+        A briefing with their answer: act on the request with it. Away from here, or not from their base:
+        start_mission with keep_clear, the request restated with where. A place: start_mission with the place.
+        Right around here: get. If it changes a get already under way: start_mission, with the request restated
+        in full. If it changes nothing: answer briefly.
         A briefing with what you have just said: carry on from it without saying it again. When it was reply
         enough, such as to thanks: ignore.
         """;

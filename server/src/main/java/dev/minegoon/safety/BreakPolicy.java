@@ -9,10 +9,12 @@ import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.type.Leaves;
+import org.bukkit.entity.Entity;
 
 /**
- * Decides, for every block, whether the helper may break it. The navigator,
- * the miner, and a last-line event guard all ask this one class.
+ * Decides, for every block, whether the helper may break it, and for every
+ * animal, whether it may kill it. The navigator, the miner, and a last-line
+ * event guard ask it about blocks; the hunts ask it about animals.
  */
 public final class BreakPolicy {
 
@@ -67,6 +69,17 @@ public final class BreakPolicy {
             return partOfTree(world, x, y, z);
         }
         return true;
+    }
+
+    /** Someone's animals are off limits, as their builds are, unless an allow zone lets the helper in. Main thread. */
+    public boolean mayHunt(Entity entity) {
+        String world = entity.getWorld().getName();
+        int x = entity.getLocation().getBlockX();
+        int z = entity.getLocation().getBlockZ();
+        if (zones.protects(world, x, z)) {
+            return false;
+        }
+        return zones.allows(world, x, z) || !Livestock.kept(entity);
     }
 
     /**

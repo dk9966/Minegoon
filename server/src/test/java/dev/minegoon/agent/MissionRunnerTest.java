@@ -82,7 +82,7 @@ class MissionRunnerTest {
         assertEquals(5, mission.modelCalls());
         assertEquals(2, mission.strongCalls());
         assertEquals(5 * ScriptedModel.COST, mission.cost(), 1e-9);
-        assertEquals(List.of("My plan for \"get 4 logs\":", "do the work", "All done."), said);
+        assertEquals(List.of("My plan for \"get 4 logs\": do the work", "All done."), said);
         assertEquals(List.of(id), ended.stream().map(Mission::id).toList());
     }
 
@@ -108,7 +108,7 @@ class MissionRunnerTest {
                 + "Do: mine iron; smelt it. Watch for: lava: step back.",
             "If night falls: dig in or sleep",
             "If health is low, back off and eat"), steps);
-        assertEquals("My plan for \"get 4 logs\":", said.getFirst());
+        assertEquals(List.of("My plan for \"get 4 logs\": Wooden tools; Iron pickaxe", "All done."), said);
     }
 
     @Test

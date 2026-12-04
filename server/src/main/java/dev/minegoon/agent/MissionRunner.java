@@ -87,7 +87,7 @@ public final class MissionRunner {
         is hurt, picks off animals it passes while short of a full stock, and hunts once its food is gone, but
         you choose what comes next: when Body names a need, call recover before anything that sends the helper
         out into the world.
-        When the request leaves a choice open that changes the plan, such as which kind or where, and a wrong
+        When the request leaves a choice open that changes the plan, such as where to take it from, and a wrong
         guess would waste a long trip, ask_player, best before write_plan; otherwise decide yourself. Never ask
         what look_around, inventory or plan_preview can tell, or what the player already answered.
         When a step fails, read why, then try another way or write a new plan.
@@ -332,8 +332,8 @@ public final class MissionRunner {
                     });
                 }
                 missions.setPlan(mission.id(), new Mission.Plan(steps, checks));
-                say.accept("My plan for " + mission.describe() + ":");
-                steps.forEach(say);
+                List<String> outline = stages.isEmpty() ? steps : stages.stream().map(s -> s.text("aim")).toList();
+                say.accept("My plan for " + mission.describe() + ": " + String.join("; ", outline));
                 return Receipt.confirmed(WRITE_PLAN, "Plan saved: " + stages.size() + " stages, "
                     + (steps.size() - stages.size()) + " if-thens, " + checks.size() + " checks.");
             });
