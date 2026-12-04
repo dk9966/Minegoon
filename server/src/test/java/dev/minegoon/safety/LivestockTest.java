@@ -13,7 +13,6 @@ import org.bukkit.entity.Zombie;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.junit.jupiter.api.Test;
 
-/** The pen check reads block tags, which need a running server, so only the rules before it are tested here. */
 class LivestockTest {
 
     @Test
@@ -35,6 +34,12 @@ class LivestockTest {
     void aChickenHatchedFromAnEggIsKept() {
         assertTrue(Livestock.kept(creature(Chicken.class, Map.of("getEntitySpawnReason", SpawnReason.EGG))));
         assertTrue(Livestock.kept(creature(Chicken.class, Map.of("getEntitySpawnReason", SpawnReason.DISPENSE_EGG))));
+    }
+
+    @Test
+    void aWildAnimalIsNotKept() {
+        assertFalse(Livestock.kept(creature(Cow.class, Map.of("getEntitySpawnReason", SpawnReason.NATURAL))));
+        assertFalse(Livestock.kept(creature(Cow.class, Map.of("getEntitySpawnReason", SpawnReason.DEFAULT))));
     }
 
     @Test

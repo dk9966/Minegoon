@@ -26,10 +26,10 @@ class ToolboxTest {
 
     /** Building the tools touches none of what they act on. */
     private static final List<Tool<Mission>> MISSION = new MissionTools(null, null, null, null, null,
-        new Senses(null, null, null, null, null), null, new Questions((player, asked) -> { }),
+        new Senses(null, null, null, null, null, null), null, new Questions((player, asked) -> { }),
         Set.of("plains")::contains).all();
     private static final List<Tool<Heard>> DESK = new DeskTools(null, null, null,
-        new Senses(null, null, null, null, null), null).all((heard, asked, started) -> { });
+        new Senses(null, null, null, null, null, null), null).all((heard, asked, started) -> { });
 
     @Test
     void everySchemaIsAnObjectSchemaWhoseRequiredFieldsExist() {

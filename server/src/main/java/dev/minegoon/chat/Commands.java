@@ -161,8 +161,8 @@ public final class Commands {
             int radius = radius(given);
             Location at = speaker.location();
             zones.add(Zones.Kind.ALLOW, at.getWorld().getName(), at.getBlockX(), at.getBlockZ(), radius, task.id());
-            helper.say("Okay, for this task I may dig player-made blocks and hunt kept animals within " + radius + " blocks of "
-                + coordinates(at) + ". Protected areas still stay untouched.");
+            helper.say("Okay, for this task I may dig and hunt in the base within " + radius + " blocks of "
+                + coordinates(at) + ", player-made blocks too. Protected areas still stay untouched.");
         }, () -> helper.say("Give me a task first, then allow applies to it."));
     }
 

@@ -36,6 +36,7 @@ import dev.minegoon.models.ModelClient;
 import dev.minegoon.models.ModelFires;
 import dev.minegoon.planner.Cookbook;
 import dev.minegoon.planner.Planner;
+import dev.minegoon.safety.BaseWatch;
 import dev.minegoon.safety.BreakGuard;
 import dev.minegoon.safety.BreakPolicy;
 import dev.minegoon.safety.Zones;
@@ -449,7 +450,7 @@ public final class Session {
         MissionBoard missions = new MissionBoard(db, results::record);
         JobBoard board = new JobBoard(db);
         Inspector inspector = new Inspector(main, helper);
-        Senses senses = new Senses(main, helper, vision, structures, crew.sleeper());
+        Senses senses = new Senses(main, helper, vision, structures, crew.sleeper(), policy);
         inbox = new Inbox(helper::say);
         GearTools gear = new GearTools(body, crew.homecoming(), pickup, new Chests(body, mover), retreat.homeward());
         Steward steward = new Steward(shared.router(), settings.agent().deskModel(), missions, board, inbox,
@@ -487,6 +488,7 @@ public final class Session {
         listen(watch);
         listen(peek);
         listen(new BreakGuard(helper, policy, results::guardCaught, plugin.getLogger()));
+        listen(new BaseWatch(plugin, policy, worldName));
         admin = new AdminCommand(this, helper, commands, desk, foreman, missions, peek, settings.lab());
 
         reflexes = new Reflexes(helper, fighter::engaged, fighter::running);
