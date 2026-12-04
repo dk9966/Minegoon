@@ -717,7 +717,7 @@ def carve(lane: Lane, course: str) -> list[str]:
     raise RuntimeError(f"no course named {course}")
 
 
-def put_world_back(lane: Lane) -> None:
+def put_world_back(lane: Lane, template: Path = TEMPLATE) -> None:
     unloaded = rcon(CONTAINER, "minegoon", "lane", lane.name, "unload")
     text = clean(unloaded.stdout or unloaded.stderr)
     if unloaded.returncode != 0 or "Unloaded " not in text:
@@ -728,7 +728,7 @@ def put_world_back(lane: Lane) -> None:
     migrated = lane.data / "world" / "dimensions" / "minecraft" / lane.name
     if migrated.exists():
         shutil.rmtree(migrated)
-    copy_lane(TEMPLATE / "world", lane.data / lane.name)
+    copy_lane(template / "world", lane.data / lane.name)
     # Two lanes reloading at once can get an empty answer back; the load itself is safe to repeat.
     text = ""
     for _ in range(3):
@@ -777,34 +777,81 @@ def restore(data: Path, carried: dict[str, bytes]) -> None:
         path.write_bytes(content)
 
 
-def ensure_template(jar: Path) -> None:
-    """Boot a fresh seed once and keep that world."""
-    ready = TEMPLATE / ".ready"
-    if ready.exists() and ready.read_text() == TEMPLATE_READY and (TEMPLATE / "world" / "level.dat").exists():
-        say("Reusing the saved world")
-        return
+def template_for(seed: str) -> Path:
+    return TEMPLATE if seed == "minegoon" else LAB / f"template-{seed}"
 
-    say("Making a fresh world from seed minegoon")
-    if TEMPLATE.exists():
-        shutil.rmtree(TEMPLATE)
-    copy_data(ROOT / "infra" / "data", TEMPLATE)
-    wipe_world(TEMPLATE)
-    wipe_plugin_state(TEMPLATE)
-    install_jar(TEMPLATE, jar)
-    config = TEMPLATE / "plugins" / "Minegoon" / "config.yml"
+
+def ensure_template(jar: Path | None, seed: str = "minegoon") -> Path:
+    """Boot a fresh seed once and keep that world. Returns its folder."""
+    template = template_for(seed)
+    ready = template / ".ready"
+    stamp = TEMPLATE_READY.replace("minegoon", seed, 1)
+    if ready.exists() and ready.read_text() == stamp and (template / "world" / "level.dat").exists():
+        say(f"Reusing the saved world for seed {seed}")
+        return template
+    say(f"Making a fresh world from seed {seed}")
+    if BARE:
+        bare_template(template, seed)
+        ready.write_text(stamp)
+        say(f"Fresh world for seed {seed} saved")
+        return template
+
+    if template.exists():
+        shutil.rmtree(template)
+    copy_data(ROOT / "infra" / "data", template)
+    wipe_world(template)
+    wipe_plugin_state(template)
+    install_jar(template, jar)
+    config = template / "plugins" / "Minegoon" / "config.yml"
     if not config.exists() or "lab: true" not in config.read_text():
         raise SystemExit("The practice config is missing lab: true, so reset would not work.")
 
     name = "minegoon-lab-template"
-    STARTED.append((name, TEMPLATE, None))
-    start_server(name, TEMPLATE)
+    extra = {"LAB_SEED": seed}
+    STARTED.append((name, template, extra))
+    start_server(name, template, extra, recreate=True)
     wait_ready(name, 300, "minegoon", "status")
     prepare_template(name)
     rcon(name, "save-all", "flush")
     time.sleep(2)
-    stop_server(name, TEMPLATE)
-    ready.write_text(TEMPLATE_READY)
-    say("Fresh world saved")
+    stop_server(name, template, extra)
+    ready.write_text(stamp)
+    say(f"Fresh world for seed {seed} saved")
+    return template
+
+
+def bare_template(template: Path, seed: str) -> None:
+    """Without Docker: boots a plugin-free copy of the bare lab server (LAB_DATA) on the seed, on a spare port,
+    and keeps the world it makes. LAB_JAVA names the java to run, `java` by default."""
+    source = Path(os.environ["LAB_DATA"])
+    scratch = LAB / f"making-{seed}"
+    if scratch.exists():
+        shutil.rmtree(scratch)
+    scratch.mkdir(parents=True)
+    for name in ("paper.jar", "eula.txt", "bukkit.yml", "spigot.yml", "config", "libraries", "versions", "cache"):
+        if (source / name).is_dir():
+            (scratch / name).symlink_to((source / name).resolve())
+        elif (source / name).exists():
+            shutil.copy(source / name, scratch / name)
+    settings = (source / "server.properties").read_text()
+    for key, value in (("level-seed", seed), ("server-port", "25599"), ("enable-rcon", "false"),
+                       ("enable-query", "false"), ("allow-nether", "false"), ("level-name", "world")):
+        settings = re.sub(rf"(?m)^{key}=.*$", f"{key}={value}", settings)
+    (scratch / "server.properties").write_text(settings)
+    java = os.environ.get("LAB_JAVA", "java")
+    server = subprocess.Popen([java, "-Xmx2G", "-jar", "paper.jar", "--nogui"], cwd=scratch, text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    for line in server.stdout:
+        if "Done (" in line:
+            break
+    else:
+        raise SystemExit(f"Paper stopped before the world for seed {seed} was ready; see {scratch}/logs")
+    server.communicate("save-all flush\nstop\n", timeout=180)
+    if template.exists():
+        shutil.rmtree(template)
+    template.mkdir(parents=True)
+    shutil.copytree(scratch / "world", template / "world")
+    shutil.rmtree(scratch)
 
 
 def jdk_home() -> Path:
@@ -1210,22 +1257,7 @@ def main() -> None:
         subprocess.run(["docker", "stop", name], capture_output=True)
     ensure_template(jar)
     out = output_dir(suite, iteration)
-    data = LAB / CONTAINER
-    say(f"Preparing {CONTAINER}")
-    carried = carry_over(data) if data.exists() else {}
-    copy_data(TEMPLATE, data)
-    wipe_world(data)
-    for lane_name in LANES:
-        copy_lane(TEMPLATE / "world", data / lane_name)
-    wipe_plugin_state(data)
-    restore(data, carried)
-    install_jar(data, jar)
-    write_lanes(data / "plugins" / "Minegoon" / "config.yml")
-    disable_end(data / "bukkit.yml")
-    (data / ".ready").unlink(missing_ok=True)
-    STARTED.append((CONTAINER, data, SUITE_ENV))
-    start_server(CONTAINER, data, SUITE_ENV, recreate=True)
-    wait_lanes(300)
+    data = start_suite(jar)
     lanes = [Lane(name, helper_name(name), data, []) for name in LANES]
     assign(lanes, tasks, spread=suite in ("skills", "moves", "agent"))
     records: list[dict] = []
@@ -1242,6 +1274,27 @@ def main() -> None:
         thread.join()
     summarize(out, records, tasks)
     say(f"Timelines are in {out}")
+
+
+def start_suite(jar: Path) -> Path:
+    """Starts the suite server with its lanes on fresh copies of the seed world. Returns its data folder."""
+    data = LAB / CONTAINER
+    say(f"Preparing {CONTAINER}")
+    carried = carry_over(data) if data.exists() else {}
+    copy_data(TEMPLATE, data)
+    wipe_world(data)
+    for lane_name in LANES:
+        copy_lane(TEMPLATE / "world", data / lane_name)
+    wipe_plugin_state(data)
+    restore(data, carried)
+    install_jar(data, jar)
+    write_lanes(data / "plugins" / "Minegoon" / "config.yml")
+    disable_end(data / "bukkit.yml")
+    (data / ".ready").unlink(missing_ok=True)
+    STARTED.append((CONTAINER, data, SUITE_ENV))
+    start_server(CONTAINER, data, SUITE_ENV, recreate=True)
+    wait_lanes(300)
+    return data
 
 
 if __name__ == "__main__":

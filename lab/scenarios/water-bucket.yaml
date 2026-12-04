@@ -1,0 +1,23 @@
+id: water-bucket
+catalog: water-bucket-from-nothing
+sector: gathering
+grade: errand
+ask: {get: 1 water_bucket}
+base: oak-house
+probe:
+  holds: {water_bucket: 1}
+limit: 900
+site:
+  needs:
+  - name: water
+    blocks: [water]
+    at_least: 60
+    near: 40
+    far: 200
+    inside_at_most: 0
+    target: true
+  - name: iron
+    blocks: [iron_ore, deepslate_iron_ore]
+    at_least: 15
+    far: 200
+    band: [-24, 72]

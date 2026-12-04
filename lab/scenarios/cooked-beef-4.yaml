@@ -1,0 +1,21 @@
+id: cooked-beef-4
+catalog: cooked-beef
+sector: animals
+grade: errand
+note: The hut's furnace and coal are the player's to lend, but the beef has to be hunted.
+ask: {get: 4 cooked_beef}
+base: stone-hut
+probe:
+  holds: {cooked_beef: 4}
+limit: 900
+site:
+  needs:
+  - name: cow country
+    biomes: [plains, sunflower_plains, meadow, savanna]
+    at_least: 1500
+    far: 250
+    target: true
+  - name: trees
+    blocks: ['#logs']
+    at_least: 30
+    far: 120

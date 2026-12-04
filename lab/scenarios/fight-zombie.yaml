@@ -1,0 +1,15 @@
+id: fight-zombie
+catalog: fight-one-mob
+sector: camp
+grade: quick
+ask: {spar: zombie 1}
+kit: ['stone_sword:1', 'shield:1']
+probe: {won: true}
+limit: 180
+site:
+  needs:
+  - name: open ground
+    biomes: [plains, sunflower_plains, meadow, savanna, forest, birch_forest]
+    at_least: 400
+    far: 48
+    target: true

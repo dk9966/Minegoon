@@ -1,0 +1,22 @@
+id: stone-hut
+note: >
+  A cobblestone hut with a furnace, a crafting table and the player's chest of
+  stone, coal and iron. The walls, the furnace and the chest are the player's;
+  stone and ore have to come from the land around it.
+box: [-3, -1, -3, 3, 4, 3]
+start: [0, 0, -5]
+ops:
+  - fill: [-6, 0, -6, 6, 8, 6, air]
+  - fill: [-6, -3, -6, 6, -2, 6, dirt]
+  - fill: [-6, -1, -6, 6, -1, 6, grass_block]
+  - fill: [-3, -1, -3, 3, -1, 3, stone_bricks]
+  - fill: [-3, 0, -3, 3, 3, 3, cobblestone, hollow]
+  - fill: [-3, 4, -3, 3, 4, 3, cobblestone_slab]
+  - setblock: [0, 0, -3, "spruce_door[half=lower,facing=north]"]
+  - setblock: [0, 1, -3, "spruce_door[half=upper,facing=north]"]
+  - setblock: [2, 0, -2, crafting_table]
+  - setblock: [2, 0, 2, "furnace[facing=west]"]
+  - setblock: [0, 3, 0, lantern]
+chests:
+  - at: [-2, 0, 2]
+    items: {cobblestone: 64, coal: 16, iron_ingot: 4}

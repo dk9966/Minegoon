@@ -1,0 +1,19 @@
+id: birch-logs-24
+catalog: other-biome-wood
+sector: gathering
+grade: errand
+note: Birch grows away from the base; the oak around it does not count.
+ask: {get: 24 birch_log}
+base: oak-house
+probe:
+  holds: {birch_log: 24}
+limit: 720
+site:
+  needs:
+  - name: birch
+    blocks: [birch_log]
+    at_least: 120
+    near: 60
+    far: 300
+    inside_at_most: 0
+    target: true

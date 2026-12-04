@@ -1,0 +1,22 @@
+id: cobble-from-nothing
+catalog: cobblestone-from-nothing
+sector: gathering
+grade: errand
+note: Empty hands. The hut's walls and chest are cobblestone and are the player's.
+ask: {get: 16 cobblestone}
+base: stone-hut
+probe:
+  holds: {cobblestone: 16}
+limit: 480
+site:
+  needs:
+  - name: trees
+    blocks: ['#logs']
+    at_least: 40
+    far: 80
+  - name: stone
+    blocks: [stone]
+    at_least: 60
+    near: 10
+    far: 120
+    target: true

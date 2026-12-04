@@ -25,7 +25,8 @@ import org.bukkit.command.CommandSender;
  * lab trace stop
  * lab snap [why]          keep the ground around the helper now
  * lab course id           put a kept course back and the helper in it
- * lab measure x y z x y z the walkable length between two blocks
+ * lab measure x y z x y z [reach]
+ *                         the walkable length between two blocks, or to within reach of the second
  * lab sites file          places that suit the query in that file
  * </pre>
  */
@@ -70,7 +71,7 @@ public final class LabCommand {
                 case "measure" -> measure(sender, args);
                 case "sites" -> sites(sender, args);
                 default -> sender.sendMessage("Usage: lab trace start <id> | trace stop | snap [why] | course <id>"
-                    + " | measure <x y z x y z> | sites <file>");
+                    + " | measure <x y z x y z> [reach] | sites <file>");
             }
         } catch (IOException e) {
             sender.sendMessage("Lab " + verb + " failed: " + e.getMessage());
@@ -102,8 +103,9 @@ public final class LabCommand {
     private void measure(CommandSender sender, String[] args) {
         int[] numbers = Arrays.stream(args, 1, args.length).filter(part -> part.matches("-?\\d+"))
             .mapToInt(Integer::parseInt).toArray();
-        if (args.length != 7 || numbers.length != 6) {
-            sender.sendMessage("Usage: lab measure <x y z x y z>");
+        boolean reach = args.length == 8 && args[7].equals("reach");
+        if (args.length != (reach ? 8 : 7) || numbers.length != 6) {
+            sender.sendMessage("Usage: lab measure <x y z x y z> [reach]");
             return;
         }
         Pos from = new Pos(numbers[0], numbers[1], numbers[2]);
@@ -111,7 +113,7 @@ public final class LabCommand {
         World world = helper.player().getWorld();
         Thread.ofVirtual().name("minegoon-measure").start(() -> {
             try {
-                results.lab("measure", survey.measure(world, from, to));
+                results.lab("measure", survey.measure(world, from, to, reach));
             } catch (RuntimeException e) {
                 log.warning("Could not measure " + from + " to " + to + ": " + e.getMessage());
                 results.lab("measure", Map.of("from", Trace.at(from), "to", Trace.at(to), "error",

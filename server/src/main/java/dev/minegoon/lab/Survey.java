@@ -38,8 +38,9 @@ public final class Survey {
         this.mover = mover;
     }
 
-    public Measure measure(World world, Pos from, Pos to) {
-        Goal goal = Goal.near(to, 1.5);
+    /** With {@code reach}, to where the helper could hit the block, the way a gather ends; else to stand on it. */
+    public Measure measure(World world, Pos from, Pos to, boolean reach) {
+        Goal goal = reach ? Goal.reach(to) : Goal.near(to, 1.5);
         Pos at = from;
         double ticks = 0;
         double blocks = 0;

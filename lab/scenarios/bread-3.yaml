@@ -1,0 +1,21 @@
+id: bread-3
+catalog: bread
+sector: crops
+grade: errand
+note: The player keeps 6 bread in the chest. The ask is for new bread.
+ask: {get: 3 bread}
+base: oak-house
+probe:
+  holds: {bread: 3}
+limit: 1080
+site:
+  needs:
+  - name: grass
+    blocks: [short_grass, tall_grass]
+    at_least: 200
+    far: 120
+    target: true
+  - name: water
+    blocks: [water]
+    at_least: 10
+    far: 120

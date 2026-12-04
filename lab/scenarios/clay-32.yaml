@@ -1,0 +1,18 @@
+id: clay-32
+catalog: clay
+sector: gathering
+grade: errand
+ask: {get: 32 clay_ball}
+base: oak-house
+kit: ['stone_shovel:1']
+probe:
+  holds: {clay_ball: 32}
+limit: 720
+site:
+  needs:
+  - name: clay
+    blocks: [clay]
+    at_least: 40
+    far: 250
+    band: [40, 80]
+    target: true

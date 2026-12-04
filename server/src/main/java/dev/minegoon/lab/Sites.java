@@ -49,14 +49,18 @@ public final class Sites {
     public record Query(String id, int[] center, int radius, int step, Base base, List<Need> needs, int pick) {
     }
 
-    public record Found(int[] at, int distance, Map<String, Integer> counts) {
+    /** {@code nearest} is, for each need, a matching block in the ring's closest chunk that has one. */
+    public record Found(int[] at, int distance, Map<String, Integer> counts, Map<String, int[]> nearest) {
     }
 
     public record Answer(String id, List<Found> found, int chunks, long seconds) {
     }
 
-    /** One chunk read down to what the search needs. Surface heights only near the centre. */
-    private record Read(int[] counts, int[] heights, boolean[] dry, String[] biomes) {
+    /**
+     * One chunk read down to what the search needs: per need a count and one
+     * matching block, highest first. Surface heights only near the centre.
+     */
+    private record Read(int[] counts, int[][] samples, int[] heights, boolean[] dry, String[] biomes) {
     }
 
     private final MainThread main;
@@ -102,10 +106,11 @@ public final class Sites {
             if (y == null) {
                 continue;
             }
-            Map<String, Integer> counts = counts(reads, needs, spot[0], spot[1]);
-            if (counts != null) {
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            Map<String, int[]> nearest = new LinkedHashMap<>();
+            if (counts(reads, needs, spot[0], spot[1], counts, nearest)) {
                 found.add(new Found(new int[] {spot[0], y, spot[1]},
-                    (int) Math.round(Math.hypot(spot[0] - cx, spot[1] - cz)), counts));
+                    (int) Math.round(Math.hypot(spot[0] - cx, spot[1] - cz)), counts, nearest));
             }
         }
         return new Answer(query.id(), found, reads.size(), (System.currentTimeMillis() - began) / 1000);
@@ -155,13 +160,15 @@ public final class Sites {
         return reads.get(WorldView.key(x >> 4, z >> 4)).heights()[column(x, z)] + 1;
     }
 
-    /** Each need's count in its ring around the spot, or null when one falls short. */
-    private static Map<String, Integer> counts(Map<Long, Read> reads, List<Matcher> needs, int x, int z) {
-        Map<String, Integer> counts = new LinkedHashMap<>();
+    /** Fills each need's count in its ring around the spot and its nearest block. False when one falls short. */
+    private static boolean counts(Map<Long, Read> reads, List<Matcher> needs, int x, int z,
+                                  Map<String, Integer> counts, Map<String, int[]> nearest) {
         for (int i = 0; i < needs.size(); i++) {
             Need need = needs.get(i).need;
             int ring = 0;
             int inside = 0;
+            double closest = Double.MAX_VALUE;
+            int[] sample = null;
             for (Map.Entry<Long, Read> entry : reads.entrySet()) {
                 double distance = Math.hypot(centre(WorldView.chunkX(entry.getKey())) - x,
                     centre(WorldView.chunkZ(entry.getKey())) - z);
@@ -170,18 +177,26 @@ public final class Sites {
                     inside += count;
                 } else if (distance <= need.to()) {
                     ring += count;
+                    if (count > 0 && distance < closest) {
+                        closest = distance;
+                        sample = entry.getValue().samples()[i];
+                    }
                 }
             }
             if (ring < need.atLeast() || need.insideAtMost() != null && inside > need.insideAtMost()) {
-                return null;
+                return false;
             }
             counts.put(need.name(), ring);
+            if (sample != null) {
+                nearest.put(need.name(), sample);
+            }
         }
-        return counts;
+        return true;
     }
 
     private static Read read(World world, ChunkSnapshot copy, List<Matcher> needs, boolean surface) {
         int[] counts = new int[needs.size()];
+        int[][] samples = new int[needs.size()][];
         int[] heights = surface ? new int[256] : null;
         boolean[] dry = surface ? new boolean[256] : null;
         String[] biomes = surface ? new String[256] : null;
@@ -197,11 +212,15 @@ public final class Sites {
                     biomes[column] = biome;
                 }
                 for (int i = 0; i < needs.size(); i++) {
-                    counts[i] += needs.get(i).count(world, copy, x, z, top, biome);
+                    int[] found = needs.get(i).find(world, copy, x, z, top, biome);
+                    counts[i] += found[0];
+                    if (found[0] > 0 && (samples[i] == null || found[1] > samples[i][1])) {
+                        samples[i] = new int[] {copy.getX() * 16 + x, found[1], copy.getZ() * 16 + z};
+                    }
                 }
             }
         }
-        return new Read(counts, heights, dry, biomes);
+        return new Read(counts, samples, heights, dry, biomes);
     }
 
     private static String biome(ChunkSnapshot copy, int x, int y, int z) {
@@ -244,19 +263,22 @@ public final class Sites {
             }
         }
 
-        int count(World world, ChunkSnapshot copy, int x, int z, int top, String biome) {
-            if (!blocks.isEmpty()) {
-                int low = need.band() == null ? top - SURFACE_BELOW : need.band()[0];
-                int high = need.band() == null ? top + SURFACE_ABOVE : need.band()[1];
-                int found = 0;
-                for (int y = Math.max(world.getMinHeight(), low); y <= Math.min(world.getMaxHeight() - 1, high); y++) {
-                    if (blocks.contains(copy.getBlockType(x, y, z))) {
-                        found++;
-                    }
-                }
-                return found;
+        /** In one column: how many match, and the height of the highest that does. */
+        int[] find(World world, ChunkSnapshot copy, int x, int z, int top, String biome) {
+            if (blocks.isEmpty()) {
+                return biomes.contains(biome) ? new int[] {1, top} : new int[] {0, 0};
             }
-            return biomes.contains(biome) ? 1 : 0;
+            int low = need.band() == null ? top - SURFACE_BELOW : need.band()[0];
+            int high = need.band() == null ? top + SURFACE_ABOVE : need.band()[1];
+            int found = 0;
+            int highest = 0;
+            for (int y = Math.max(world.getMinHeight(), low); y <= Math.min(world.getMaxHeight() - 1, high); y++) {
+                if (blocks.contains(copy.getBlockType(x, y, z))) {
+                    found++;
+                    highest = y;
+                }
+            }
+            return new int[] {found, highest};
         }
     }
 }

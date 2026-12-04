@@ -1,0 +1,18 @@
+id: sand-64
+catalog: dirt-sand-gravel
+sector: gathering
+grade: errand
+ask: {get: 64 sand}
+base: oak-house
+kit: ['wooden_shovel:1']
+probe:
+  holds: {sand: 64}
+limit: 600
+site:
+  needs:
+  - name: sand
+    blocks: [sand]
+    at_least: 300
+    near: 30
+    far: 220
+    target: true

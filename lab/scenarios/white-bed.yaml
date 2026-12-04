@@ -1,0 +1,20 @@
+id: white-bed
+catalog: bed
+sector: making
+grade: errand
+ask: {get: 1 white_bed}
+base: oak-house
+probe:
+  holds: {white_bed: 1}
+limit: 900
+site:
+  needs:
+  - name: sheep country
+    biomes: [plains, sunflower_plains, meadow, savanna]
+    at_least: 1500
+    far: 200
+    target: true
+  - name: trees
+    blocks: ['#logs']
+    at_least: 40
+    far: 120

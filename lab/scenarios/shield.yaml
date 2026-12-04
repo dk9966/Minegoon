@@ -1,0 +1,22 @@
+id: shield
+catalog: shield
+sector: making
+grade: errand
+ask: {get: 1 shield}
+base: oak-house
+probe:
+  holds: {shield: 1}
+limit: 900
+site:
+  needs:
+  - name: trees
+    blocks: ['#logs']
+    at_least: 60
+    near: 12
+    far: 100
+  - name: iron
+    blocks: [iron_ore, deepslate_iron_ore]
+    at_least: 20
+    far: 160
+    band: [-24, 72]
+    target: true

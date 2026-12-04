@@ -1,0 +1,23 @@
+id: oak-house
+note: >
+  A small cabin of oak logs, with the player's chest of logs and bread.
+  Everything here is the player's, so the logs in the walls and the chest are
+  off limits. A log errand has to go out to real trees.
+box: [-3, -1, -3, 3, 4, 3]
+start: [0, 0, -5]
+ops:
+  - fill: [-6, 0, -6, 6, 8, 6, air]
+  - fill: [-6, -3, -6, 6, -2, 6, dirt]
+  - fill: [-6, -1, -6, 6, -1, 6, grass_block]
+  - fill: [-3, -1, -3, 3, -1, 3, oak_planks]
+  - fill: [-3, 0, -3, 3, 3, 3, oak_log, hollow]
+  - fill: [-3, 4, -3, 3, 4, 3, oak_planks]
+  - setblock: [0, 0, -3, "oak_door[half=lower,facing=north]"]
+  - setblock: [0, 1, -3, "oak_door[half=upper,facing=north]"]
+  - setblock: [3, 1, 0, glass_pane]
+  - setblock: [-3, 1, 0, glass_pane]
+  - setblock: [2, 0, -2, crafting_table]
+  - setblock: [0, 3, 0, lantern]
+chests:
+  - at: [-2, 0, 2]
+    items: {oak_log: 32, bread: 6}
