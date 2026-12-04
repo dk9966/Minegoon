@@ -332,8 +332,8 @@ public final class MissionRunner {
                     });
                 }
                 missions.setPlan(mission.id(), new Mission.Plan(steps, checks));
-                say.accept("My plan for " + mission.describe() + ":");
-                steps.forEach(say);
+                List<String> outline = stages.isEmpty() ? steps : stages.stream().map(s -> s.text("aim")).toList();
+                say.accept("My plan for " + mission.describe() + ": " + String.join("; ", outline));
                 return Receipt.confirmed(WRITE_PLAN, "Plan saved: " + stages.size() + " stages, "
                     + (steps.size() - stages.size()) + " if-thens, " + checks.size() + " checks.");
             });
