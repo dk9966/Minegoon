@@ -23,8 +23,9 @@ final class ScriptedModel implements ModelClient {
     final List<String> models = new ArrayList<>();
     final List<String> briefings = new ArrayList<>();
     final List<JsonArray> offered = new ArrayList<>();
-    /** What each line was written after. */
+    /** What each line was written after, and what the line's model was told to do. */
     final List<String> heard = new ArrayList<>();
+    final List<String> systems = new ArrayList<>();
     private boolean enabled = true;
 
     /** A model with no key, as when none is set up. */
@@ -57,6 +58,7 @@ final class ScriptedModel implements ModelClient {
     @Override
     public Line line(String model, String system, String user) throws IOException {
         heard.add(user);
+        systems.add(system);
         if (lines.isEmpty()) {
             throw new IOException("no line in the script");
         }

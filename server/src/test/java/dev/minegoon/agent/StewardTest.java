@@ -105,12 +105,14 @@ class StewardTest {
             inbox.hear(STEVE, "sure, it's in the chest by the door");
         });
         ScriptedModel model = new ScriptedModel()
+            .saying("Ooh, thanks!")
             .then("ask_player", "{\"text\": \"Can I borrow a sword?\"}")
             .then("choose", "{\"option\": \"keep\"}");
         steward(model).decide(night());
-        assertEquals(List.of("Can I borrow a sword?"), said);
-        assertTrue(model.briefings.get(1).contains("They said: sure, it's in the chest by the door"),
-            model.briefings.get(1));
+        assertEquals(List.of("Can I borrow a sword?", "Ooh, thanks!"), said);
+        assertEquals("You: Can I borrow a sword?\nSteve: sure, it's in the chest by the door", model.heard.getFirst());
+        assertTrue(model.briefings.get(1).contains("They said: sure, it's in the chest by the door\nYou said back: "
+            + "Ooh, thanks!"), model.briefings.get(1));
     }
 
     @Test
@@ -156,6 +158,8 @@ class StewardTest {
         List<Tool<Steward.Decision>> looks = List.of(
             Tool.of("inventory", "says what is held", (args, decision) -> Receipt.confirmed("inventory", "Holding 3 bread.")));
         return new Steward(model, "desk", new MissionBoard(db, mission -> { }), new JobBoard(db), inbox,
+            new Reactions(model, "quick", () -> List.of("Builder"), ModelFires.NONE, said::add,
+                Logger.getAnonymousLogger()),
             name -> name.equals("Steve") ? Optional.of(STEVE) : Optional.empty(), looks, gear, () -> "at 0 64 0",
             ModelFires.NONE, Logger.getAnonymousLogger(), () -> "Builder");
     }
