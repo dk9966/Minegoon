@@ -9,6 +9,9 @@ services:
       TYPE: PAPER
       VERSION: "26.3"
       PAPER_CHANNEL: experimental
+      # Set to a jar already in the data folder, such as /data/paper.jar, when
+      # the image cannot reach Paper's download on its own.
+      PAPER_CUSTOM_JAR: ${PAPER_CUSTOM_JAR:-}
       MEMORY: 4G
       SEED: "minegoon"
       MODE: survival
