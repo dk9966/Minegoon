@@ -193,9 +193,9 @@ public final class Helper implements Listener {
         onSay.accept(text);
     }
 
-    /** Hears everything the helper says in chat, for the lab's trace. */
+    /** Adds a listener for every line the helper says to everyone; each listener hears every line. */
     public void onSay(Consumer<String> handler) {
-        onSay = handler;
+        onSay = onSay.andThen(handler);
     }
 
     /** Says a line to one player only, if they are online. */
