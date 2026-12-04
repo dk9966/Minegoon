@@ -173,7 +173,7 @@ public final class Gatherer {
                 body.main().sleep(BITE_TICKS);
                 continue;
             }
-            List<UUID> prey = vision.creatures(MEALS, entity -> true, 1);
+            List<UUID> prey = vision.creatures(MEALS, body.policy()::mayHunt, 1);
             if (prey.isEmpty()) {
                 glance.run();
                 if (body.main().call(() -> Food.any(body.player()))) {
@@ -286,11 +286,11 @@ public final class Gatherer {
         }
     }
 
-    /** A sheep drops wool of its own colour only, and none once sheared. */
-    private static Predicate<Entity> dropping(ItemSet items) {
+    /** Someone's own animals are left alone. A sheep drops wool of its own colour only, and none once sheared. */
+    private Predicate<Entity> dropping(ItemSet items) {
         boolean wool = items.members().stream().anyMatch(Tag.WOOL::isTagged);
-        return entity -> !wool || !(entity instanceof Sheep sheep)
-            || !sheep.isSheared() && items.contains(Material.matchMaterial(sheep.getColor().name() + "_WOOL"));
+        return entity -> body.policy().mayHunt(entity) && (!wool || !(entity instanceof Sheep sheep)
+            || !sheep.isSheared() && items.contains(Material.matchMaterial(sheep.getColor().name() + "_WOOL")));
     }
 
     /** How many matching blocks are in sight from here, capped at the search limit. */
@@ -390,7 +390,7 @@ public final class Gatherer {
             return null;
         }
         return vision.creatures(MEALS, animal -> !chased.contains(animal.getUniqueId())
-                && animal.getLocation().distanceSquared(body.player().getLocation()) <= SIDE_REACH * SIDE_REACH, 1)
+                && body.policy().mayHunt(animal) && animal.getLocation().distanceSquared(body.player().getLocation()) <= SIDE_REACH * SIDE_REACH, 1)
             .stream().findFirst().orElse(null);
     }
 

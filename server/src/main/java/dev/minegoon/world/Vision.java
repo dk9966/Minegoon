@@ -277,11 +277,12 @@ public final class Vision {
             Location at = self.getLocation();
             return self.getWorld().getNearbyEntities(at, radius, radius, radius).stream()
                 .filter(entity -> kinds.contains(entity.getType()) && entity instanceof LivingEntity && !entity.isDead())
-                .filter(wanted)
                 .filter(entity -> !(entity instanceof Ageable ageable) || ageable.isAdult())
                 .filter(entity -> entity.getLocation().distanceSquared(at) <= HEARD * HEARD
                     || self.hasLineOfSight(entity))
                 .sorted(Comparator.comparingDouble(entity -> entity.getLocation().distanceSquared(at)))
+                // After the sort, so a costly test such as a pen check stops at the nearest that passes.
+                .filter(wanted)
                 .limit(limit)
                 .map(Entity::getUniqueId)
                 .toList();
