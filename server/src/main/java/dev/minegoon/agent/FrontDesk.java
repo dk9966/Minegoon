@@ -1,6 +1,7 @@
 package dev.minegoon.agent;
 
 import dev.minegoon.actions.Receipt;
+import dev.minegoon.agent.Conversation.Line;
 import dev.minegoon.chat.Commands.Speaker;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
@@ -9,8 +10,6 @@ import dev.minegoon.models.ModelClient;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelFires;
 import java.io.IOException;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -27,7 +26,10 @@ import java.util.stream.Stream;
  * Reads every chat line with one cheap model turn, briefed with the chat just
  * before it: ignores a line meant for someone else, asks when it cannot tell,
  * and otherwise answers it, acts on it at once, or starts or changes a
- * mission. When what is wanted is unclear it asks, as questions the player
+ * mission. Before the turn thinks, the line gets a quick {@link Reactions
+ * reaction}: always when it names the helper, answers its question, or
+ * follows up on what the helper just said to that player, and otherwise when
+ * the fast model judges it was said to the helper. When what is wanted is unclear it asks, as questions the player
  * clicks or types an answer to, at most twice per request, and the answer
  * brings another turn briefed with the request it answers. A line during a
  * mission is briefed with the mission's plan and its latest lines. A ! line
@@ -53,7 +55,6 @@ public final class FrontDesk {
     static final String ASK = "ask";
     static final int MOST_ROUNDS = 2;
     private static final int RECENT_LINES = 3;
-    private static final int RECENT_CHAT = 8;
     private static final List<String> NICKNAMES = List.of("goon", "minegoon", "bot", "helper");
 
     private static final String SYSTEM = """
@@ -80,7 +81,10 @@ public final class FrontDesk {
         where to bring it: get at once, with a question saying what you assumed. A small get: just get.
         A briefing with their answer: act on the request with it. If it changes a get already under way:
         start_mission, with the request restated in full. If it changes nothing: answer briefly.
+        A briefing with what you have just said: carry on from it without saying it again. When it was reply
+        enough, such as to thanks: ignore.
         """;
+
 
     private final ModelClient model;
     private final String deskModel;
@@ -91,12 +95,13 @@ public final class FrontDesk {
     private final Supplier<List<String>> status;
     private final Supplier<String> state;
     private final Questions questions;
+    private final Conversation conversation;
+    private final Reactions reactions;
     private final Results results;
     private final ModelFires fires;
     private final Consumer<String> say;
     private final Logger log;
     private final Supplier<List<String>> names;
-    private final Deque<String> chat = new ArrayDeque<>();
 
     /**
      * {@code tools} are built around this desk's {@link Asker}. {@code status} is what the helper is working on;
@@ -105,7 +110,7 @@ public final class FrontDesk {
      */
     public FrontDesk(ModelClient model, String deskModel, Function<Asker, List<Tool<Heard>>> tools,
                      MissionBoard missions, Supplier<List<String>> status, Supplier<String> state, Questions questions,
-                     Results results, ModelFires fires, Consumer<String> say, Logger log,
+                     Conversation conversation, Reactions reactions, Results results, ModelFires fires, Consumer<String> say, Logger log,
                      Supplier<List<String>> names) {
         this.model = model;
         this.deskModel = deskModel;
@@ -116,6 +121,8 @@ public final class FrontDesk {
         this.status = status;
         this.state = state;
         this.questions = questions;
+        this.conversation = conversation;
+        this.reactions = reactions;
         this.results = results;
         this.fires = fires;
         this.say = say;
@@ -129,24 +136,30 @@ public final class FrontDesk {
 
     /** Not on the server thread: the model call blocks. */
     public void hear(Speaker speaker, String text) {
-        turn(new Heard(speaker, text, 0), remember(speaker.name() + ": " + text), "");
+        turn(new Heard(speaker, text, 0), conversation.heard(speaker.name(), text), text, "");
     }
 
-    private void turn(Heard heard, List<String> before, String answers) {
+    /** {@code said} is what the speaker said just now: the request, or the answer to a question. */
+    private void turn(Heard heard, List<Line> before, String said, String answers) {
         Optional<Mission> mission = missions.current();
         List<String> called = names.get();
+        boolean sure = heard.rounds() > 0 || mentions(called, said) || followsUp(before, heard.speaker().name());
+        String reacted = reactions.react(Stream.concat(before.stream(),
+            Stream.of(new Line(heard.speaker().name(), said, false))).toList(), sure);
+        String briefing = briefing(heard, before, mission) + answers
+            + (reacted.isEmpty() ? "" : "You have just said: " + reacted + '\n');
         ToolCall call;
         try {
             call = model.pick(deskModel, SYSTEM.formatted(called.getFirst(), nicknames(called), MOST_ROUNDS),
-                briefing(heard, before, mission) + answers, heard.mayAsk() ? toolbox.specs() : toolbox.specs(decide));
+                briefing, heard.mayAsk() ? toolbox.specs() : toolbox.specs(decide));
         } catch (IOException e) {
             log.warning("Could not read chat with the model: " + e.getMessage());
             // Every line comes here, so only a line that names the helper is owed an apology.
-            String said = mentions(called, heard.text()) ? "Sorry, I didn't catch that. Try get 5 diamond." : "";
-            if (!said.isEmpty()) {
-                reply(said);
+            String sorry = mentions(called, heard.text()) ? "Sorry, I didn't catch that. Try get 5 diamond." : "";
+            if (!sorry.isEmpty()) {
+                say.accept(sorry);
             }
-            results.desk(new Results.Desk(null, "{}", false, said, 0));
+            results.desk(new Results.Desk(null, "{}", false, sorry, 0));
             return;
         }
         Receipt receipt = toolbox.run(call, heard);
@@ -154,11 +167,11 @@ public final class FrontDesk {
         missions.event(mission.map(Mission::id).orElse(null), "small desk: " + call.name() + " " + call.arguments()
             + " -> " + (receipt.confirmed() ? "ok" : "failed") + ", %d+%d tokens, cost %.5f".formatted(
                 call.usage().promptTokens(), call.usage().completionTokens(), call.usage().cost()));
-        String said = receipt.confirmed() ? receipt.observed() : "Sorry, I can't: " + receipt.observed();
-        if (!said.isBlank()) {
-            reply(said);
+        String reply = receipt.confirmed() ? receipt.observed() : "Sorry, I can't: " + receipt.observed();
+        if (!reply.isBlank()) {
+            say.accept(reply);
         }
-        results.desk(new Results.Desk(call.name(), call.arguments().toString(), receipt.confirmed(), said,
+        results.desk(new Results.Desk(call.name(), call.arguments().toString(), receipt.confirmed(), reply,
             call.usage().cost()));
     }
 
@@ -174,34 +187,31 @@ public final class FrontDesk {
             .orTimeout(Questions.WAIT.toMillis(), TimeUnit.MILLISECONDS)
             .whenComplete((answer, failure) -> {
                 if (answer != null) {
-                    List<String> before = remember(speaker.name() + ": " + answer);
+                    List<Line> before = conversation.heard(speaker.name(), answer);
                     // A click completes the answer on the server thread, and a turn blocks on the model.
                     Thread.ofVirtual().start(() -> turn(new Heard(speaker, heard.text(), heard.rounds() + 1), before,
-                        Questions.describe(asked, answer) + '\n'));
+                        answer, Questions.describe(asked, answer) + '\n'));
                 } else if (failure instanceof TimeoutException && !started) {
-                    reply("Never mind, " + speaker.name() + ". Tell me again when you're ready.");
+                    say.accept("Never mind, " + speaker.name() + ". Tell me again when you're ready.");
                 }
             });
     }
 
-    private void reply(String said) {
-        say.accept(said);
-        remember(names.get().getFirst() + ": " + said);
-    }
-
-    /** Adds a line to the recent chat and returns the lines that came before it. Lines arrive on many threads. */
-    private synchronized List<String> remember(String line) {
-        List<String> before = List.copyOf(chat);
-        chat.addLast(line);
-        if (chat.size() > RECENT_CHAT) {
-            chat.removeFirst();
-        }
-        return before;
-    }
-
     /** The helper's other names and the words players use for any helper, without repeats. */
-    private static String nicknames(List<String> called) {
+    static String nicknames(List<String> called) {
         return Stream.concat(called.stream().skip(1), NICKNAMES.stream()).distinct().collect(Collectors.joining(", "));
+    }
+
+    /** The helper spoke last, and the player before it, if any, was {@code speaker}. */
+    private static boolean followsUp(List<Line> before, String speaker) {
+        int last = before.size() - 1;
+        if (last < 0 || !before.get(last).helper()) {
+            return false;
+        }
+        while (last >= 0 && before.get(last).helper()) {
+            last--;
+        }
+        return last < 0 || before.get(last).speaker().equals(speaker);
     }
 
     private static boolean mentions(List<String> called, String text) {
@@ -210,10 +220,11 @@ public final class FrontDesk {
         return Pattern.compile("\\b(" + any + ")\\b", Pattern.CASE_INSENSITIVE).matcher(text).find();
     }
 
-    private String briefing(Heard heard, List<String> before, Optional<Mission> mission) {
+    private String briefing(Heard heard, List<Line> before, Optional<Mission> mission) {
         StringBuilder briefing = new StringBuilder();
         if (!before.isEmpty()) {
-            briefing.append("Chat before:\n").append(String.join("\n", before)).append('\n');
+            briefing.append("Chat before:\n").append(before.stream().map(Line::toString)
+                .collect(Collectors.joining("\n"))).append('\n');
         }
         briefing.append(heard.speaker().name()).append(heard.rounds() == 0 ? " said: " : " asked for: ")
             .append(heard.text()).append('\n');

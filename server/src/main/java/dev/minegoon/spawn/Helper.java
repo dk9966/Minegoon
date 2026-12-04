@@ -42,6 +42,7 @@ public final class Helper implements Listener {
     private FakePlayer.Controls controls;
     private boolean overridden;
     private Consumer<Location> onDeath = location -> { };
+    private Consumer<String> onSay = text -> { };
 
     public Helper(Plugin plugin, Nickname nickname, List<String> nicknames, String worldName) {
         this.plugin = plugin;
@@ -181,6 +182,12 @@ public final class Helper implements Listener {
 
     public void say(String text) {
         Bukkit.broadcast(Component.text("<" + name + "> " + text));
+        onSay.accept(text);
+    }
+
+    /** Called with every line the helper says to everyone. */
+    public void onSay(Consumer<String> handler) {
+        onSay = handler;
     }
 
     /** Says a line to one player only, if they are online. */

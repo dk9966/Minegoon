@@ -46,8 +46,9 @@ public final class DeskTools {
 
     private Tool<Heard> ignore() {
         return Tool.of("ignore", """
-            Says nothing, because the line was not meant for the helper, such as players talking to each other. \
-            When it may have been, ask with answer instead.""",
+            Says nothing, because the line was not meant for the helper, such as players talking to each other, \
+            or what the helper has just said was reply enough. When it may have been meant for the helper, ask \
+            with answer instead.""",
             (args, heard) -> Receipt.confirmed("ignore", ""));
     }
 

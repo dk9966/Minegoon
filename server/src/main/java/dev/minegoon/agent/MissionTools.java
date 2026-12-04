@@ -72,10 +72,12 @@ public final class MissionTools {
     private final Senses senses;
     private final Helper helper;
     private final Questions questions;
+    private final Reactions reactions;
     private final Predicate<String> knownBiome;
 
     public MissionTools(Foreman foreman, Foreman.Crew crew, MissionBoard missions, Inspector inspector, Vision vision,
-                        Senses senses, Helper helper, Questions questions, Predicate<String> knownBiome) {
+                        Senses senses, Helper helper, Questions questions, Reactions reactions,
+                        Predicate<String> knownBiome) {
         this.foreman = foreman;
         this.crew = crew;
         this.missions = missions;
@@ -84,12 +86,14 @@ public final class MissionTools {
         this.senses = senses;
         this.helper = helper;
         this.questions = questions;
+        this.reactions = reactions;
         this.knownBiome = knownBiome;
     }
 
     public List<Tool<Mission>> all() {
         return List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(), fight(), buildMobFarm(),
-            planPreview(), senses.lookAroundTool(), senses.inventoryTool(), say(), askPlayer(questions, Questions.WAIT));
+            planPreview(), senses.lookAroundTool(), senses.inventoryTool(), say(), askPlayer(questions, reactions,
+            Questions.WAIT));
     }
 
     private Tool<Mission> getItems() {
@@ -287,7 +291,7 @@ public final class MissionTools {
     }
 
     /** Waits on the worker thread, so the helper stands still until the answer, the wait running out, or a stop. */
-    static Tool<Mission> askPlayer(Questions questions, Duration wait) {
+    static Tool<Mission> askPlayer(Questions questions, Reactions reactions, Duration wait) {
         return Tool.of(ASK_PLAYER, """
             Asks the player who gave the request a few questions with options each, and waits for the answer, \
             standing still. Only for a choice that changes the plan, that the request does not settle, and that \
@@ -298,8 +302,10 @@ public final class MissionTools {
                 }
                 CompletableFuture<String> answer = questions.ask(mission.owner(), asked);
                 try {
-                    return Receipt.confirmed(ASK_PLAYER, mission.ownerName() + " answered: "
-                        + answer.get(wait.toMillis(), TimeUnit.MILLISECONDS));
+                    String said = answer.get(wait.toMillis(), TimeUnit.MILLISECONDS);
+                    String reacted = reactions.answered(Questions.list(asked), mission.ownerName(), said);
+                    return Receipt.confirmed(ASK_PLAYER, mission.ownerName() + " answered: " + said
+                        + (reacted.isEmpty() ? "" : "\nYou said back: " + reacted));
                 } catch (TimeoutException silent) {
                     return Receipt.confirmed(ASK_PLAYER, "No answer in time; go with your best judgment.");
                 } catch (InterruptedException stopped) {

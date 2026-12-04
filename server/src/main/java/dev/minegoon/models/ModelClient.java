@@ -15,6 +15,10 @@ public interface ModelClient {
     record Answer(JsonObject body, Usage usage) {
     }
 
+    /** A line of plain chat, and what the call cost. */
+    record Line(String text, Usage usage) {
+    }
+
     /** The model that answered, the tokens it read and wrote, and the cost in credits. */
     record Usage(String model, int promptTokens, int completionTokens, double cost) {
     }
@@ -22,6 +26,9 @@ public interface ModelClient {
     boolean enabled();
 
     Answer ask(String model, String system, String user, String schemaName, String schema) throws IOException;
+
+    /** One short line of plain chat, written at once: no reasoning, no fallback, and an error rather than a wait. */
+    Line line(String model, String system, String user) throws IOException;
 
     /** Exactly one call to one of {@code tools}, given as OpenRouter function definitions. */
     ToolCall pick(String model, String system, String briefing, JsonArray tools) throws IOException;
