@@ -62,7 +62,7 @@ def summary_of(record: dict) -> dict:
 
 def left_out(record: dict) -> dict:
     return summary_of(record) | {"id": record["id"], "passed": False, "setup_ok": False, "gates": {},
-                                 "metrics": {}, "over": {}, "moments": []}
+                                 "metrics": {}, "over": {}, "failing": {}, "moments": []}
 
 
 def wilson(passed: int, total: int, z: float = Z) -> tuple[float, float]:
@@ -94,7 +94,7 @@ def sectors(verdicts: list[dict]) -> dict[str, dict]:
             "failed_stage": round(statistics.mean(trip.get("stage") or 0 for trip in failed) / 4, 2) if failed else None,
             "seconds": median(trip.get("seconds") for trip in passed),
             "cost": median(trip.get("model_cost") for trip in passed),
-            "over_limits": sum(1 for trip in counted if trip["over"]),
+            "over_limits": sum(1 for trip in counted if trip["failing"]),
         }
     return out
 
@@ -119,7 +119,7 @@ def report(name: str, verdicts: list[dict], judge: Judge | None) -> str:
         state = "pass" if verdict["passed"] else "left out" if not verdict["setup_ok"] else "fail"
         lines.append(f"- **{verdict['id']}**: {state}, {verdict.get('status')}"
                      + (f", gates failed: {', '.join(failed)}" if failed else "")
-                     + (f", over: {'; '.join(f'{k} {v}' for k, v in verdict['over'].items())}" if verdict["over"] else "")
+                     + (f", over: {'; '.join(f'{k} {v}' + ('' if k in verdict['failing'] else ' (hand-set, flags only)') for k, v in verdict['over'].items())}" if verdict["over"] else "")
                      + (f", reason: {verdict['reason']}" if verdict.get("reason") else ""))
         for number, moment in enumerate(verdict["moments"], 1):
             judged = moment.get("judge")

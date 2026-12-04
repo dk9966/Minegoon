@@ -3,7 +3,8 @@
 Gates are pass or fail and come from the harness's own reading of the world:
 the probe, the time limit, no death, the player's base and chests untouched.
 A lagging server fails the setup, not the helper. Metrics say how the trip
-went; each has a limit in lab/limits.yaml, set from good runs. A flagged moment
+went; each has a limit in lab/limits.yaml, set from good runs. A limit fails a
+trip only once it has been set from good runs; a hand-set one only flags. A flagged moment
 is a stretch of the trace worth a closer look: stuck, looping, bumping, a
 fall, a long idle, a death, a trouble, a failure repeated.
 """
@@ -55,11 +56,12 @@ class Verdict:
     passed: bool
     metrics: dict[str, float | None]
     over: dict[str, str]
+    failing: dict[str, str]
     moments: list[Moment] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return {"id": self.id, "gates": self.gates, "setup_ok": self.setup_ok, "passed": self.passed,
-                "metrics": self.metrics, "over": self.over,
+                "metrics": self.metrics, "over": self.over, "failing": self.failing,
                 "moments": [moment.__dict__ | {"center": moment.center} for moment in self.moments]}
 
 
@@ -70,8 +72,9 @@ def judge_trip(record: dict, trip: Trip | None, limits: dict | None = None) -> V
     setup_ok = record.get("status") not in ("harness", "skipped", "crash") and (not tps or min(tps) >= SETUP_TPS)
     measured = metrics(trip, record) if trip else {}
     over = over_limits(measured, limits)
+    failing = {name: note for name, note in over.items() if "from" in limits[name]}
     moments = flag(trip, over) if trip else []
-    return Verdict(record["id"], gates, setup_ok, setup_ok and all(gates.values()), measured, over, moments)
+    return Verdict(record["id"], gates, setup_ok, setup_ok and all(gates.values()), measured, over, failing, moments)
 
 
 # Gates
@@ -113,9 +116,10 @@ def metrics(trip: Trip, record: dict) -> dict[str, float | None]:
     ticks = trip.ticks()
     if not ticks:
         return {}
-    minutes = max(len(ticks) / TICKS / 60, 1 / 60)
+    # Rates count at least a minute, so a few events in a short trip stay a few.
+    minutes = max(len(ticks) / TICKS / 60, 1)
     moving = [pose for pose in ticks if trying(pose)]
-    moving_minutes = max(len(moving) / TICKS / 60, 1 / 60)
+    moving_minutes = max(len(moving) / TICKS / 60, 1)
     walked = walked_blocks(ticks)
     flat_walked = sum(math.hypot(b.x - a.x, b.z - a.z) for a, b in zip(ticks, ticks[1:]))
     return {
@@ -125,7 +129,7 @@ def metrics(trip: Trip, record: dict) -> dict[str, float | None]:
         "stuck_seconds": round(len(stuck_ticks(ticks)) / TICKS, 1),
         "loops_per_minute": round(back_and_forth(ticks) / moving_minutes, 2),
         "bumps_per_minute": round(rising(ticks, bumping) / moving_minutes, 2),
-        "jumps_per_block": round(rising(ticks, lambda pose: "j" in pose.keys) / max(flat_walked, 1), 3),
+        "jumps_per_block": round(rising(ticks, jumping) / max(flat_walked, 1), 3),
         "turn_spikes_per_minute": round(turn_spikes(ticks) / moving_minutes, 2),
         "replans_per_minute": round(len(trip.of("route")) / minutes, 2),
         "setbacks": len(trip.of("setback")),
@@ -173,6 +177,11 @@ def stuck_ticks(ticks: list[Pose]) -> set[int]:
             if math.dist((pose.x, pose.y, pose.z), (before.x, before.y, before.z)) < STUCK_BLOCKS:
                 stuck.update(earlier.t for earlier in ticks[index - STUCK_TICKS:index + 1])
     return stuck
+
+
+def jumping(pose: Pose) -> bool:
+    """Jump held on land or in the air. In water, jump is how the body swims up, so it is not counted."""
+    return "j" in pose.keys and not pose.wet
 
 
 def bumping(pose: Pose) -> bool:
@@ -323,7 +332,7 @@ def worst(moments: list[Moment], most: int = MOST) -> list[Moment]:
 def rate_marks(name: str, trip: Trip, ticks: list[Pose]) -> list[int]:
     """The ticks a per-minute or per-block metric counts, so its worst stretch can be found."""
     if name == "jumps_per_block":
-        return [b.t for a, b in zip(ticks, ticks[1:]) if "j" in b.keys and "j" not in a.keys]
+        return [b.t for a, b in zip(ticks, ticks[1:]) if jumping(b) and not jumping(a)]
     if name == "turn_spikes_per_minute":
         return [b.t for a, b in zip(ticks, ticks[1:]) if trying(b) and turn(a.yaw, b.yaw) > TURN_SPIKE]
     if name == "replans_per_minute":

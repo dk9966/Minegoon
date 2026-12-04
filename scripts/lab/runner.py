@@ -28,6 +28,7 @@ from lab.scenes import TIMES, Scenario
 
 SITES = lt.LAB / "sites"
 RESULTS = lt.ROOT / "scripts" / "results" / "test-loop"
+TPS_FIRST = 10
 TPS_EVERY = 30
 POLL = 3
 
@@ -156,7 +157,10 @@ def find_sites(lane: Lane, scenario: Scenario, seed: str) -> list[dict]:
 
 
 def solvable(lane: Lane, scenario: Scenario, site: dict) -> dict:
-    """Whether the helper's own route search reaches the target from the base's door, on the untouched world."""
+    """Whether the helper's own route search reaches the target from the base's door, on the untouched world.
+    An impossible control has nothing to reach, so any site that passed its search will do."""
+    if scenario.probe.impossible:
+        return {"solvable": True, "best_ticks": None}
     target = scenario.site.target
     if target is None or target.name not in site["nearest"]:
         return {"solvable": target is None, "best_ticks": None}
@@ -268,7 +272,7 @@ def stage(lane: Lane, scenario: Scenario, site: dict) -> None:
 
 
 def wait_end(lane: Lane, scenario: Scenario, before: int, started: float, tps: list[float]) -> tuple[str, list[dict]]:
-    next_tps = started
+    next_tps = started + TPS_FIRST
     while True:
         lines = lt.new_results(lane.data, lane.name, before)
         if ended(scenario, lines):
@@ -316,10 +320,12 @@ def reason(lines: list[dict]) -> str | None:
 
 
 def ticks_per_second() -> float | None:
-    """The last minute's rate from "TPS from last 1m, 5m, 15m: 20.0, 20.0, 20.0", colour codes and all."""
-    text = re.sub("§.", "", lt.clean(lt.rcon(lt.CONTAINER, "tps").stdout))
-    numbers = lt.parse_numbers(text.partition(":")[2])
-    return numbers[0] if numbers else None
+    """Ticks per second over the last 5 seconds, from Paper's `mspt`: "... from last 5s, 10s, 1m:" then
+    avg/min/max milliseconds a tick for each. A tick under 50 ms is a full 20 a second. A short window, so a
+    world put back a minute ago does not read as lag now."""
+    text = re.sub("§.", "", lt.clean(lt.rcon(lt.CONTAINER, "mspt").stdout))
+    numbers = [number for number in lt.parse_numbers(text.partition(":")[2]) if number > 0]
+    return round(min(20.0, 1000 / numbers[0]), 1) if numbers else None
 
 
 ITEM = re.compile(r'id: "minecraft:([a-z0-9_]+)"[^}]*?count: (\d+)|count: (\d+)[^}]*?id: "minecraft:([a-z0-9_]+)"')
