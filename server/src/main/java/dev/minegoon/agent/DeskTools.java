@@ -62,9 +62,8 @@ public final class DeskTools {
     static Tool<Heard> ask(Asker asker) {
         return Tool.of(FrontDesk.ASK, """
             Asks the speaker what the request leaves out and starts nothing until they answer: questions with a \
-            few options each, which they click or answer by typing. Only when no guess is safe, such as where to \
-            get a stack of wood when the nearest trees may be in their base. Their answer comes back to you with \
-            the request.""", Questions.SCHEMA, (args, heard) -> {
+            few options each, which they click or answer by typing. Only when no guess is safe, such as a place \
+            the helper does not know. Their answer comes back to you with the request.""", Questions.SCHEMA, (args, heard) -> {
                 asker.ask(heard, Questions.read(args), false);
                 return Receipt.confirmed(FrontDesk.ASK, "");
             });
@@ -88,7 +87,7 @@ public final class DeskTools {
             farm: pick the ripe crops within radius of the speaker and plant them again, breaking nothing else. \
             feed: feed the grown animals within radius of the speaker in pairs so they breed. \
             stop: drop all work. pause and resume. protect: never dig or hunt within radius blocks of the speaker. \
-            allow: may dig player-made blocks and hunt kept animals within radius for the current task. watch: let the speaker see \
+            allow: may dig and hunt in a base, player-made blocks too, within radius for the current task. watch: let the speaker see \
             through the helper's eyes. chase: carry the speaker's camera behind and above the helper, in third \
             person. free: stop following but stay in spectator where the camera is. back: end watching and \
             return the speaker to where they started.""", """
@@ -157,17 +156,9 @@ public final class DeskTools {
             Starts work on anything that needs the helper to act and is more than a plain get: several items, \
             a way or place to search, or something to do after, such as coming back. Restate the request in \
             full, with every detail the speaker gave.""", """
-            {"type": "object", "properties": {
-              "request": {"type": "string"},
-              "keep_clear": {"type": "integer", "minimum": 1, "maximum": 128,
-                             "description": "When the speaker wants the area around them, such as their base, left alone: blocks around them the helper never digs or hunts in again, as protect does. 32 covers a base."}
-            }, "required": ["request"]}""",
+            {"type": "object", "properties": {"request": {"type": "string"}}, "required": ["request"]}""",
             (args, heard) -> {
                 Speaker speaker = heard.speaker();
-                int clear = args.number("keep_clear", 1, 128, 0);
-                if (clear > 0) {
-                    commands.handle(speaker, "!protect " + clear);
-                }
                 foreman.undertake(speaker.id(), speaker.name(), speaker.location(), args.text("request"));
                 return Receipt.confirmed("start_mission", "On it.");
             });
