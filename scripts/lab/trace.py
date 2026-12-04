@@ -11,7 +11,7 @@ import gzip
 import json
 import math
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 
@@ -118,7 +118,7 @@ class Trip:
         return self.poses[index] if index >= 0 else None
 
     def ticks(self, start: int | None = None, end: int | None = None) -> list[Pose]:
-        """One pose for every tick in the range, carrying each forward until the next."""
+        """One pose for every tick in the range, carrying each forward until the next, stamped with its own tick."""
         if not self.poses:
             return []
         start = self.poses[0].t if start is None else max(start, self.poses[0].t)
@@ -128,12 +128,14 @@ class Trip:
         for tick in range(start, end + 1):
             while index + 1 < len(self.poses) and self.poses[index + 1].t <= tick:
                 index += 1
-            out.append(self.poses[index])
+            held = self.poses[index]
+            out.append(held if held.t == tick else replace(held, t=tick))
         return out
 
-    def area_near(self, tick: int) -> Area | None:
-        """The block snapshot closest in time to a tick."""
-        return min(self.areas, key=lambda area: abs(area.t - tick), default=None)
+    def area_near(self, tick: int, spot: tuple[int, int, int] | None = None) -> Area | None:
+        """The block snapshot closest in time to a tick, among those that hold `spot` when any do."""
+        holding = [area for area in self.areas if spot and area.block(*spot) is not None]
+        return min(holding or self.areas, key=lambda area: abs(area.t - tick), default=None)
 
     def window(self, start: int, end: int) -> Trip:
         return Trip(

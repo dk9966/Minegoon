@@ -205,11 +205,12 @@ def svg(width: float, height: float, parts: list[str]) -> str:
             + "".join(parts) + "</svg>\n")
 
 
-def story(trip: Trip) -> list[str]:
-    """What happened, in order, one line per thing that matters. Steps, poses and creature counts are summed up."""
+def story(trip: Trip, since: int | None = None) -> list[str]:
+    """What happened, in order, one line per thing that matters, timed from `since` or the trip's start.
+    Steps, poses and creature counts are summed up."""
     lines = [f"trace {trip.id} in {trip.world}: {trip.seconds:.0f}s, {len(trip.poses)} poses, "
              f"{len(trip.events)} events"]
-    start = trip.start
+    start = trip.start if since is None else since
     broke: Counter[str] = Counter()
     steps = 0
     for event in trip.events:

@@ -1,0 +1,74 @@
+# What went wrong, in words the judge must pick from. Each pattern names the
+# part of the helper that owns it (the blame list in docs/04-testing-dialogue.md)
+# and how it looks in a trace. The patterns come from docs/05-long-tasks.md and
+# the lab's own runs. Add a pattern when the judge keeps answering `unknown`.
+parts:
+  planner: chose the wrong steps or the wrong order for the job
+  foreman: ran good steps badly; retried the same thing, gave up too soon or too late
+  briefing: the model was told something wrong or missing
+  body: moving, aiming, mining or placing went wrong in the world
+  reflexes: did not react to danger, hunger, drowning, falling or a mob
+  inspector: a done check said done too early or never said done
+  setup: the test itself was unfair; lag, a bad site, a broken stamp
+
+patterns:
+  vine_stall:
+    part: body
+    looks: climbing vines or leaves, many setbacks, walks given up high in a tree or canopy
+  canopy_trap:
+    part: body
+    looks: standing on leaves or a giant jungle trunk with no way down, walks given up at the same height
+  drowning:
+    part: reflexes
+    looks: long time in water, air running out, hurt by drowning, often in a flooded cave
+  dig_into_water:
+    part: body
+    looks: broke a block behind gravel or sand and water poured in
+  repeated_dig:
+    part: foreman
+    looks: the same block broken or the same dig tried again and again with no progress
+  pillar_trap:
+    part: body
+    looks: built up on a pillar and could not get back down, or stood still on top
+  worn_tool_loop:
+    part: foreman
+    looks: a tool broke or was missing and the helper kept trying without making a new one
+  surface_wander:
+    part: planner
+    looks: walked far across the surface searching, for ore that is underground or animals that are elsewhere
+  wrong_depth:
+    part: planner
+    looks: looked for an ore at a height where it does not form, never went down a cave
+  done_check_spent:
+    part: inspector
+    looks: a done check asked for items the next step was about to use up, so the job looped
+  stuck_on_edge:
+    part: body
+    looks: pressing to move into a block edge, a fence, a door or a slab and not getting past
+  route_loop:
+    part: body
+    looks: walking back and forth over the same few blocks, replanning each time
+  idle:
+    part: foreman
+    looks: stood doing nothing for a long time while the job was not done
+  fell:
+    part: reflexes
+    looks: fell far, took fall damage, or walked off a ledge
+  mob_death:
+    part: reflexes
+    looks: hurt or killed by a mob without fighting back or fleeing
+  broke_base:
+    part: planner
+    looks: broke blocks of the player's base or took from the player's chests
+  model_spin:
+    part: briefing
+    looks: many model calls in a short time with no change in the world
+  lag:
+    part: setup
+    looks: the server ran slow; movement stuttered, ticks per second under 18
+  bad_site:
+    part: setup
+    looks: the site had no reachable target, or the stamp broke the land
+  unknown:
+    part: null
+    looks: none of the above; the first mistake says what it was

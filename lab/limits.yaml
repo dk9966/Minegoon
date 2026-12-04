@@ -1,0 +1,21 @@
+# Process limits. A trip over any of them is flagged, even when its result passed.
+# `python3 -m lab calibrate <run dirs>` rewrites these from good runs: the 90th
+# percentile times 1.25 for a maximum, the 10th divided by 1.25 for a minimum.
+# `from` says how many good runs a limit came from. `floor` keeps a maximum
+# from going below a sane value when good runs are very clean.
+# These first values are hand-set and loose, until there are good runs.
+limits:
+  path_efficiency: {min: 0.25}
+  stuck_seconds: {max: 20, floor: 5}
+  loops_per_minute: {max: 12, floor: 4}
+  bumps_per_minute: {max: 20, floor: 6}
+  jumps_per_block: {max: 0.5, floor: 0.15}
+  turn_spikes_per_minute: {max: 15, floor: 5}
+  replans_per_minute: {max: 12, floor: 4}
+  setbacks: {max: 8, floor: 2}
+  repeated_failures: {max: 2, floor: 1}
+  idle_seconds: {max: 60, floor: 20}
+  water_seconds: {max: 60, floor: 15}
+  falls: {max: 2, floor: 1}
+  damage: {max: 10, floor: 4}
+  model_calls_per_minute: {max: 6, floor: 2}
