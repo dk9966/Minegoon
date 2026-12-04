@@ -1,0 +1,11 @@
+id: crafting-table
+catalog: planks-and-a-table
+sector: making
+grade: quick
+note: Two logs in hand make planks and then a table. The cabin's own table is the player's.
+ask: {get: 1 crafting_table}
+base: oak-house
+kit: ['oak_log:2']
+probe:
+  holds: {crafting_table: 1}
+limit: 120

@@ -1,0 +1,11 @@
+id: cook-beef-held
+catalog: cook-what-is-held
+sector: making
+grade: quick
+note: Raw beef and coal in the pack, and the hut's furnace to use. The chest's coal is the player's.
+ask: {get: 4 cooked_beef}
+base: stone-hut
+kit: ['beef:4', 'coal:2']
+probe:
+  holds: {cooked_beef: 4}
+limit: 240

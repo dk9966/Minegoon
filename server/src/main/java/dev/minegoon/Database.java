@@ -12,9 +12,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 /** The plugin's SQLite file: tasks, jobs, missions, zones, placed blocks, nicknames, and an event log. */
 public final class Database implements AutoCloseable {
+
+    private BiConsumer<String, String> logged = (kind, detail) -> { };
 
     private static final String SCHEMA = """
         CREATE TABLE IF NOT EXISTS tasks (
@@ -203,6 +206,19 @@ public final class Database implements AutoCloseable {
     public void log(Long taskId, String kind, String detail) {
         insert("INSERT INTO events (task_id, kind, detail, at) VALUES (?, ?, ?, ?)",
             taskId, kind, detail, System.currentTimeMillis());
+        logged.accept(kind, detail);
+    }
+
+    /** An event about a mission rather than a task. */
+    public void logMission(Long missionId, String kind, String detail) {
+        insert("INSERT INTO events (mission_id, kind, detail, at) VALUES (?, ?, ?, ?)",
+            missionId, kind, detail, System.currentTimeMillis());
+        logged.accept(kind, detail);
+    }
+
+    /** Hears every event as it is logged, kind then detail, for the lab's trace. */
+    public void onLog(BiConsumer<String, String> listener) {
+        logged = listener;
     }
 
     private void rollback() {

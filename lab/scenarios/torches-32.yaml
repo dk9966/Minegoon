@@ -1,0 +1,22 @@
+id: torches-32
+catalog: torches
+sector: making
+grade: errand
+note: The player's coal is in the chest. The helper needs its own.
+ask: {get: 32 torch}
+base: stone-hut
+probe:
+  holds: {torch: 32}
+limit: 720
+site:
+  needs:
+  - name: coal
+    blocks: [coal_ore]
+    at_least: 15
+    near: 8
+    far: 120
+    target: true
+  - name: trees
+    blocks: ['#logs']
+    at_least: 30
+    far: 100

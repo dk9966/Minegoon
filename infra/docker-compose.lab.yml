@@ -20,7 +20,7 @@ services:
       # the image cannot reach Paper's download on its own.
       PAPER_CUSTOM_JAR: ${PAPER_CUSTOM_JAR:-}
       MEMORY: ${LAB_MEMORY:-2G}
-      SEED: "minegoon"
+      SEED: ${LAB_SEED:-minegoon}
       MODE: survival
       DIFFICULTY: normal
       SPAWN_PROTECTION: 0

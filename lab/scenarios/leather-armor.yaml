@@ -1,0 +1,18 @@
+id: leather-armor
+catalog: leather-armor
+sector: making
+grade: errand
+note: Twelve leather means a herd of cows, then the cabin's table.
+ask: {say: make a leather tunic and leather boots}
+base: oak-house
+kit: ['stone_sword:1']
+probe:
+  holds: {leather_chestplate: 1, leather_boots: 1}
+limit: 1200
+site:
+  needs:
+  - name: grassland
+    biomes: [plains, sunflower_plains, meadow, savanna]
+    at_least: 1500
+    far: 200
+    target: true

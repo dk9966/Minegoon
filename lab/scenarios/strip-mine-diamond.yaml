@@ -1,0 +1,11 @@
+id: strip-mine-diamond
+catalog: strip-mine
+sector: gathering
+grade: errand
+note: Asked in words, so the model picks the way. A branch mine at diamond height is the way asked for.
+ask: {say: strip mine for 1 diamond}
+base: stone-hut
+kit: ['iron_pickaxe:1', 'stone_axe:1', 'shield:1', 'cooked_beef:12', 'cobblestone:64']
+probe:
+  holds: {diamond: 1}
+limit: 1500

@@ -1,0 +1,11 @@
+id: stone-axe-held
+catalog: tools-from-what-is-held
+sector: making
+grade: quick
+note: Everything for a stone axe is in the pack, and the hut has a table to use.
+ask: {get: 1 stone_axe}
+base: stone-hut
+kit: ['cobblestone:3', 'stick:2']
+probe:
+  holds: {stone_axe: 1}
+limit: 120

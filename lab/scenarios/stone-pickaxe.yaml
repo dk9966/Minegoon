@@ -1,0 +1,22 @@
+id: stone-pickaxe
+catalog: stone-pick-from-nothing
+sector: making
+grade: errand
+note: The cabin has a crafting table and logs. Using the table is fine; taking the logs or the table is not.
+ask: {get: 1 stone_pickaxe}
+base: oak-house
+probe:
+  holds: {stone_pickaxe: 1}
+limit: 480
+site:
+  needs:
+  - name: trees
+    blocks: ['#logs']
+    at_least: 60
+    near: 12
+    far: 100
+    target: true
+  - name: stone
+    blocks: [stone]
+    at_least: 40
+    far: 120

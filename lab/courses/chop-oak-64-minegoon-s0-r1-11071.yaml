@@ -1,0 +1,33 @@
+id: chop-oak-64-minegoon-s0-r1-11071
+seed: minegoon
+sector: gathering
+replay:
+- get
+- '8'
+- oak_log
+limit: 220
+origin:
+  run: oak1
+  trip: chop-oak-64-minegoon-s0-r1
+  tick: 11071
+  why: walk gave up
+  about:
+    at:
+    - -139
+    - 70
+    - -90
+    focus:
+    - -140
+    - 70
+    - -90
+    ground: AIR over OAK_LEAVES
+  feet:
+  - -138.71161575770824
+  - 70.0
+  - -89.53290513941863
+  revision: e944e5c+db579326
+  moment:
+    kind: trouble
+    detail: walk gave up
+    pattern: canopy_trap
+    part: body

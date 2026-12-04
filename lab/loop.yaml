@@ -1,0 +1,45 @@
+# The automatic fix loop (python3 -m lab loop). It works on its own branch in
+# its own worktree and never deploys; promoting its branch is the user's step.
+branch: lab/auto
+worktree: infra/lab/auto
+
+# The coding agent, as an argument list. {cwd} is the worktree and {prompt}
+# the prompt text. LAB_FIXER replaces it with a shell-style command line.
+fixer: [grok, --no-auto-update, --always-approve, --output-format, json, --cwd, "{cwd}", -p, "{prompt}"]
+fixer_minutes: 40
+
+# Caps per UTC day. The loop stops for the day at the first one reached.
+budget:
+  changes: 12
+  trips: 400
+  dollars: 25
+
+# Check 3: the quick suite, one repeat on these seeds. Check 4, after every
+# `held_out_every` kept changes: every scenario on seeds the loop never sees
+# otherwise. A drop there sends the branch back to the last good point.
+quick:
+  scenarios: []        # empty means every scenario
+  seeds: [minegoon]
+  repeats: 1
+held_out:
+  seeds: [held-1, held-2]
+  repeats: 1
+held_out_every: 5
+
+# Every `control_every` changes, the unchanged build runs the quick suite again,
+# so the loop knows how much a sector moves by chance. A sector counts as worse
+# only when it drops by more than that.
+control_every: 3
+
+# Failure groups the loop does not chase: the setup's, and moments that were fine.
+skip_patterns: [fine, lag, bad_site]
+
+# The fixer may not change how it is graded. A change touching any of these is
+# reverted unread, except the journal, where it writes its hypothesis.
+journal: lab/journal.md
+protected:
+  - scripts/lab/
+  - scripts/long_tasks.py
+  - lab/
+  - infra/
+  - docs/07-test-loop.md

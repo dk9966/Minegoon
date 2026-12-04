@@ -1,0 +1,19 @@
+id: gold-8
+catalog: named-ore
+sector: gathering
+grade: errand
+note: Gold forms deep, so this is a dig, not a walk. The hut's chest has iron but no gold.
+ask: {get: 8 raw_gold}
+base: stone-hut
+kit: ['iron_pickaxe:1', 'cobblestone:64', 'cooked_beef:8']
+probe:
+  holds: {raw_gold: 8}
+limit: 1200
+site:
+  needs:
+  - name: gold
+    blocks: [gold_ore, deepslate_gold_ore]
+    at_least: 12
+    far: 120
+    band: [-64, 32]
+    target: true

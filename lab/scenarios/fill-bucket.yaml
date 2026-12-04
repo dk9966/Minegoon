@@ -1,0 +1,17 @@
+id: fill-bucket
+catalog: fill-a-bucket
+sector: gathering
+grade: quick
+ask: {get: 1 water_bucket}
+kit: ['bucket:1']
+probe:
+  holds: {water_bucket: 1}
+limit: 180
+site:
+  needs:
+  - name: water
+    blocks: [water]
+    at_least: 20
+    near: 6
+    far: 40
+    target: true

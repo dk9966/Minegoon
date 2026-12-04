@@ -1,0 +1,156 @@
+# Every task the helper could be asked to do, from the task catalog canvas.
+# grade: quick (one action in place), errand (a trip), project (has to keep
+# working, or many ways to fail). hands: tools (a current tool fits the ask),
+# pieces (the parts exist, not the job), later (no hands for the main verb).
+# A scenario in lab/scenarios names its task here with `catalog`.
+tasks:
+  - {id: chop-logs, sector: gathering, grade: quick, hands: tools, task: Chop logs, ask: Get me 64 oak logs.}
+  - {id: one-marked-tree, sector: gathering, grade: quick, hands: pieces, task: One marked tree, ask: "Chop that tree, and pick up the saplings."}
+  - {id: other-biome-wood, sector: gathering, grade: errand, hands: tools, task: A wood from another biome, ask: "Get me cherry logs, or mangrove, or bamboo."}
+  - {id: stone-in-sight, sector: gathering, grade: quick, hands: tools, task: Stone in sight, ask: Mine 32 cobblestone from that cliff.}
+  - {id: cobblestone-from-nothing, sector: gathering, grade: errand, hands: tools, task: Cobblestone from nothing, ask: Get cobblestone. You are empty-handed.}
+  - {id: dirt-sand-gravel, sector: gathering, grade: errand, hands: tools, task: "Dirt, sand, or gravel", ask: Get a stack of sand.}
+  - {id: flint, sector: gathering, grade: errand, hands: tools, task: Flint, ask: Get 16 flint.}
+  - {id: ore-in-the-wall, sector: gathering, grade: quick, hands: tools, task: Ore in the wall, ask: Mine that coal.}
+  - {id: iron-ingots, sector: gathering, grade: errand, hands: tools, task: Iron ingots, ask: Get 8 iron ingots.}
+  - {id: fill-a-bucket, sector: gathering, grade: quick, hands: tools, task: Fill a bucket, ask: Fill this bucket from that water.}
+  - {id: water-bucket-from-nothing, sector: gathering, grade: errand, hands: tools, task: A water bucket from nothing, ask: Bring me a water bucket.}
+  - {id: lava-bucket, sector: gathering, grade: errand, hands: pieces, task: A lava bucket, ask: Bring a lava bucket.}
+  - {id: clay, sector: gathering, grade: errand, hands: tools, task: Clay, ask: Get a stack of clay.}
+  - {id: string, sector: gathering, grade: errand, hands: tools, task: String, ask: Get 8 string.}
+  - {id: plants-on-the-ground, sector: gathering, grade: quick, hands: pieces, task: Plants on the ground, ask: "Pick the berries, cane, and flowers around here."}
+  - {id: named-ore, sector: gathering, grade: errand, hands: tools, task: A named ore, ask: "Mine 8 gold, or lapis, or redstone."}
+  - {id: strip-mine, sector: gathering, grade: errand, hands: tools, task: Strip mine, ask: Branch-mine until you find diamonds.}
+  - {id: tunnel-to-a-spot, sector: gathering, grade: errand, hands: pieces, task: A tunnel to a spot, ask: Dig a tunnel toward the cave mouth.}
+  - {id: obsidian, sector: gathering, grade: errand, hands: pieces, task: Obsidian, ask: Mine 10 obsidian.}
+  - {id: amethyst, sector: gathering, grade: errand, hands: pieces, task: Amethyst, ask: Get amethyst shards from a geode.}
+  - {id: stock-of-ore, sector: gathering, grade: project, hands: pieces, task: A stock of ore, ask: Bring back 64 iron and 16 diamonds.}
+  - {id: clear-a-patch, sector: gathering, grade: project, hands: pieces, task: Clear a patch, ask: Quarry this hill down to grass level.}
+
+  - {id: planks-and-a-table, sector: making, grade: quick, hands: tools, task: Planks and a table, ask: Turn these logs into a crafting table.}
+  - {id: tools-from-what-is-held, sector: making, grade: quick, hands: tools, task: Tools from what is held, ask: Craft a stone axe from what you are holding.}
+  - {id: cook-what-is-held, sector: making, grade: quick, hands: tools, task: Cook what is held, ask: Cook this raw beef.}
+  - {id: stone-pick-from-nothing, sector: making, grade: errand, hands: tools, task: A stone pick from nothing, ask: Make a stone pickaxe.}
+  - {id: iron-tools, sector: making, grade: errand, hands: tools, task: Iron tools, ask: Make an iron pick and a bucket.}
+  - {id: shield, sector: making, grade: errand, hands: tools, task: A shield, ask: Make a shield.}
+  - {id: bed, sector: making, grade: errand, hands: tools, task: A bed, ask: Make a white bed.}
+  - {id: torches, sector: making, grade: errand, hands: tools, task: Torches, ask: Make 32 torches.}
+  - {id: building-blocks, sector: making, grade: errand, hands: pieces, task: Building blocks, ask: "Make stairs, slabs, and glass for a house."}
+  - {id: bow-and-arrows, sector: making, grade: errand, hands: tools, task: A bow and arrows, ask: Make a bow and 32 arrows.}
+  - {id: leather-armor, sector: making, grade: errand, hands: tools, task: Leather armor, ask: Make a leather tunic and boots.}
+  - {id: fishing-rod, sector: making, grade: errand, hands: tools, task: A fishing rod, ask: Make a fishing rod.}
+  - {id: clock-and-compass, sector: making, grade: errand, hands: tools, task: A clock and a compass, ask: Make a clock and a compass.}
+  - {id: dye-and-concrete, sector: making, grade: errand, hands: pieces, task: Dye and concrete, ask: Make a stack of white concrete.}
+  - {id: full-armor-set, sector: making, grade: project, hands: pieces, task: A full armor set, ask: "A full set of iron armor, from nothing."}
+  - {id: diamond-armor, sector: making, grade: project, hands: pieces, task: Diamond armor, ask: A full set of diamond armor.}
+  - {id: enchant-a-tool, sector: making, grade: project, hands: later, task: Enchant a tool, ask: Put Efficiency and Unbreaking on this pick.}
+  - {id: brew-potions, sector: making, grade: project, hands: later, task: Brew potions, ask: Brew strength and fire resistance.}
+  - {id: anvil-work, sector: making, grade: project, hands: later, task: Anvil work, ask: Repair this pick and add Mending.}
+  - {id: packed-kit, sector: making, grade: project, hands: later, task: A packed kit, ask: "Leave a chest with tools, food, a bed, and torches."}
+
+  - {id: harvest-and-replant, sector: crops, grade: quick, hands: pieces, task: Harvest and replant, ask: Harvest the wheat and replant it.}
+  - {id: bone-meal, sector: crops, grade: quick, hands: pieces, task: Bone meal, ask: Bone-meal these carrots.}
+  - {id: bread, sector: crops, grade: errand, hands: tools, task: Bread, ask: Grow wheat and bring me 3 bread.}
+  - {id: carrots-or-potatoes, sector: crops, grade: errand, hands: pieces, task: Carrots or potatoes, ask: Plant a carrot patch and bring a stack.}
+  - {id: sugar-cane, sector: crops, grade: errand, hands: pieces, task: Sugar cane, ask: Plant cane along this river.}
+  - {id: pumpkins-and-melons, sector: crops, grade: errand, hands: pieces, task: Pumpkins and melons, ask: Plant pumpkins and melons.}
+  - {id: cactus-bamboo-berries, sector: crops, grade: errand, hands: pieces, task: "Cactus, bamboo, or berries", ask: Start a bamboo patch.}
+  - {id: tree-farm, sector: crops, grade: errand, hands: pieces, task: A tree farm, ask: Plant oak saplings and grow them.}
+  - {id: crop-field, sector: crops, grade: project, hands: later, task: A crop field, ask: "A 9 by 9 wheat field, lit, with a chest."}
+  - {id: automatic-crop-farm, sector: crops, grade: project, hands: later, task: An automatic crop farm, ask: An automatic carrot farm.}
+  - {id: kelp-or-bamboo-machine, sector: crops, grade: project, hands: later, task: Kelp or bamboo by machine, ask: An automatic bamboo farm.}
+  - {id: villager-crop-farm, sector: crops, grade: project, hands: later, task: A villager crop farm, ask: A farmer villager filling a chest with wheat.}
+
+  - {id: feed-the-pen, sector: animals, grade: quick, hands: later, task: Feed the pen, ask: "Feed the cows, sheep, pigs, and chickens."}
+  - {id: shear-the-pen, sector: animals, grade: quick, hands: later, task: Shear the pen, ask: Shear the sheep in the pen.}
+  - {id: milk-a-cow, sector: animals, grade: quick, hands: later, task: Milk a cow, ask: Milk a cow.}
+  - {id: pick-up-eggs, sector: animals, grade: quick, hands: pieces, task: Pick up eggs, ask: Pick up the eggs in the coop.}
+  - {id: cooked-beef, sector: animals, grade: errand, hands: tools, task: Cooked beef, ask: Get 8 cooked beef.}
+  - {id: wool, sector: animals, grade: errand, hands: tools, task: Wool, ask: Get enough white wool for two beds.}
+  - {id: breed-one-pair, sector: animals, grade: errand, hands: later, task: Breed one pair, ask: Breed these two cows and wait for the baby.}
+  - {id: pen-the-strays, sector: animals, grade: errand, hands: later, task: Pen the strays, ask: Fence the animals wandering by spawn.}
+  - {id: walk-a-few-animals, sector: animals, grade: errand, hands: later, task: Walk a few animals, ask: Walk these pigs to the new pen.}
+  - {id: wolf-or-cat, sector: animals, grade: errand, hands: later, task: A wolf or a cat, ask: Tame a wolf and bring it to me.}
+  - {id: saddled-horse, sector: animals, grade: errand, hands: later, task: A saddled horse, ask: Tame a horse and put this saddle on it.}
+  - {id: fish, sector: animals, grade: errand, hands: later, task: Fish, ask: Catch and cook 8 fish.}
+  - {id: honey, sector: animals, grade: errand, hands: later, task: Honey, ask: Bottle honey from that hive.}
+  - {id: barn, sector: animals, grade: project, hands: later, task: A barn, ask: A pen with four grown cows and a chest of wheat.}
+  - {id: herd-across-water, sector: animals, grade: project, hands: later, task: A herd across water, ask: Move the sheep across the river.}
+  - {id: bees, sector: animals, grade: project, hands: later, task: Bees, ask: A bee farm with flowers and two hives.}
+  - {id: chicken-cooker, sector: animals, grade: project, hands: later, task: A chicken cooker, ask: An automatic cooked-chicken farm.}
+  - {id: small-stable, sector: animals, grade: project, hands: later, task: A small stable, ask: "Three saddled horses, with chests, in a stable."}
+
+  - {id: read-the-trades, sector: villagers, grade: quick, hands: later, task: "Read the trades, ask: What is this villager selling?"}
+  - {id: one-purchase, sector: villagers, grade: quick, hands: later, task: One purchase, ask: Buy a bookshelf from this librarian.}
+  - {id: find-a-village, sector: villagers, grade: errand, hands: pieces, task: Find a village, ask: Find the nearest village and tell me where.}
+  - {id: move-one-villager, sector: villagers, grade: errand, hands: later, task: Move one villager, ask: Boat this villager over to the hole.}
+  - {id: give-them-a-job, sector: villagers, grade: errand, hands: later, task: Give them a job, ask: Give this villager a lectern and a bed.}
+  - {id: breed-two-villagers, sector: villagers, grade: errand, hands: later, task: Breed two villagers, ask: Breed these two.}
+  - {id: level-a-trader, sector: villagers, grade: errand, hands: later, task: Level a trader, ask: Trade this fletcher up one level.}
+  - {id: secure-a-village, sector: villagers, grade: errand, hands: later, task: Secure a village, ask: Light the village and close it up.}
+  - {id: cure-one, sector: villagers, grade: project, hands: later, task: Cure one, ask: Cure this zombie villager.}
+  - {id: mending-librarian, sector: villagers, grade: project, hands: later, task: A mending librarian, ask: Get a cured librarian selling Mending.}
+  - {id: trading-hall, sector: villagers, grade: project, hands: later, task: A trading hall, ask: "A hall of ten villagers, one job each."}
+  - {id: iron-farm, sector: villagers, grade: project, hands: later, task: An iron farm, ask: Build an iron farm.}
+  - {id: move-a-group, sector: villagers, grade: project, hands: later, task: Move a group, ask: Bring four villagers from the village to the base.}
+  - {id: win-a-raid, sector: villagers, grade: project, hands: later, task: Win a raid, ask: Start a raid and win it.}
+
+  - {id: set-a-table-down, sector: building, grade: quick, hands: pieces, task: Set a table down, ask: Place a crafting table here.}
+  - {id: patch-a-hole, sector: building, grade: quick, hands: pieces, task: Patch a hole, ask: Fill this hole.}
+  - {id: light-a-tunnel, sector: building, grade: quick, hands: later, task: Light a tunnel, ask: Put torches along this corridor.}
+  - {id: short-bridge, sector: building, grade: quick, hands: pieces, task: A short bridge, ask: Bridge these four blocks.}
+  - {id: hut, sector: building, grade: errand, hands: later, task: A hut, ask: "A cobble hut with a door, a bed, and a light."}
+  - {id: path, sector: building, grade: errand, hands: later, task: A path, ask: A path from here to the river.}
+  - {id: fence-pen, sector: building, grade: errand, hands: later, task: A fence pen, ask: "An oak fence pen, 8 by 8, with a gate."}
+  - {id: stairs-down, sector: building, grade: errand, hands: pieces, task: Stairs down, ask: Dig stairs to y=14.}
+  - {id: flat-pad, sector: building, grade: errand, hands: later, task: A flat pad, ask: Flatten a 16 by 16 pad here.}
+  - {id: river-bridge, sector: building, grade: errand, hands: pieces, task: A river bridge, ask: "Bridge the river, and leave the bridge."}
+  - {id: nether-portal-frame, sector: building, grade: errand, hands: later, task: A nether portal frame, ask: "Build the obsidian frame, and light it."}
+  - {id: small-house, sector: building, grade: project, hands: later, task: A small house, ask: "A small house by the lake: door, windows, bed, chest."}
+  - {id: starter-base, sector: building, grade: project, hands: later, task: A starter base, ask: "A house, a farm, a pen, and storage."}
+  - {id: span-a-ravine, sector: building, grade: project, hands: later, task: Span a ravine, ask: Bridge this ravine.}
+  - {id: after-a-creeper, sector: building, grade: project, hands: later, task: After a creeper, ask: Rebuild the wall the creeper took out.}
+  - {id: safe-perimeter, sector: building, grade: project, hands: later, task: A safe perimeter, ask: Light this area so nothing spawns.}
+  - {id: fill-or-clear-ground, sector: building, grade: project, hands: later, task: Fill or clear ground, ask: "Fill this pond, or dig out this hill for the house."}
+
+  - {id: come-here, sector: camp, grade: quick, hands: tools, task: Come here, ask: Come to me.}
+  - {id: follow, sector: camp, grade: quick, hands: tools, task: Follow, ask: Follow me.}
+  - {id: heal, sector: camp, grade: quick, hands: tools, task: Heal, ask: Eat and heal up.}
+  - {id: sleep, sector: camp, grade: quick, hands: tools, task: Sleep, ask: Sleep through the night.}
+  - {id: hand-something-over, sector: camp, grade: quick, hands: tools, task: Hand something over, ask: Give me the iron.}
+  - {id: report, sector: camp, grade: quick, hands: tools, task: Report, ask: "What do you have, and what is nearby?"}
+  - {id: fight-one-mob, sector: camp, grade: quick, hands: tools, task: Fight one mob, ask: Kill that zombie.}
+  - {id: pick-up-a-drop, sector: camp, grade: quick, hands: pieces, task: Pick up a drop, ask: Pick up what I just dropped.}
+  - {id: set-the-spawn, sector: camp, grade: errand, hands: pieces, task: Set the spawn, ask: Make a bed and sleep in it.}
+  - {id: last-the-night, sector: camp, grade: errand, hands: pieces, task: Last the night, ask: Get indoors or get a shield before dark.}
+  - {id: death-pile, sector: camp, grade: errand, hands: pieces, task: A death pile, ask: Pick up what you dropped when you died.}
+  - {id: clear-a-cave, sector: camp, grade: errand, hands: tools, task: Clear a cave, ask: Kill the mobs in this cave.}
+  - {id: cross-the-water, sector: camp, grade: errand, hands: later, task: Cross the water, ask: Boat across the lake.}
+  - {id: go-to-a-spot, sector: camp, grade: errand, hands: pieces, task: Go to a spot, ask: Go to the cave mouth we marked.}
+  - {id: escort, sector: camp, grade: errand, hands: pieces, task: Escort, ask: Walk with me to the village.}
+  - {id: food-for-a-trip, sector: camp, grade: errand, hands: tools, task: Food for a trip, ask: Cook a stack of food.}
+  - {id: loot-a-structure, sector: camp, grade: errand, hands: pieces, task: Loot a structure, ask: "Loot the mineshaft, or the desert temple, or the shipwreck."}
+  - {id: map-the-area, sector: camp, grade: errand, hands: later, task: Map the area, ask: Map the area around spawn.}
+  - {id: staged-camp, sector: camp, grade: project, hands: later, task: A staged camp, ask: "From nothing: tools, food, a bed, and a chest, left at camp."}
+  - {id: rail-line, sector: camp, grade: project, hands: later, task: A rail line, ask: A minecart line from the base to the mine.}
+  - {id: night-watch, sector: camp, grade: project, hands: pieces, task: Night watch, ask: Keep me alive tonight while I build.}
+  - {id: safe-road, sector: camp, grade: project, hands: later, task: A safe road, ask: Light and fence a road between the base and the village.}
+
+  - {id: put-items-in-a-chest, sector: far, grade: quick, hands: pieces, task: Put items in a chest, ask: Put the cobble in this chest.}
+  - {id: take-an-item-out, sector: far, grade: quick, hands: pieces, task: Take an item out, ask: Take a water bucket out of that chest.}
+  - {id: built-in-mob-farm, sector: far, grade: errand, hands: tools, task: The built-in mob farm, ask: Build the mob farm.}
+  - {id: smelt-a-stockpile, sector: far, grade: errand, hands: pieces, task: Smelt a stockpile, ask: Smelt all the raw iron in the chest.}
+  - {id: sort-a-few-stacks, sector: far, grade: errand, hands: pieces, task: Sort a few stacks, ask: "Ores in the ore chest, food in the food chest."}
+  - {id: storage-room, sector: far, grade: project, hands: later, task: A storage room, ask: A storage room with a chest per kind of item.}
+  - {id: item-sorter, sector: far, grade: project, hands: later, task: An item sorter, ask: An item sorter for the storage room.}
+  - {id: big-mob-farm, sector: far, grade: project, hands: later, task: A big mob farm, ask: "A gold farm, or a guardian, witch, or enderman farm."}
+  - {id: open-the-nether, sector: far, grade: project, hands: later, task: Open the nether, ask: Open a nether portal and come back with a landmark.}
+  - {id: blaze-rods, sector: far, grade: project, hands: later, task: Blaze rods, ask: Bring 6 blaze rods.}
+  - {id: bastion, sector: far, grade: project, hands: later, task: A bastion, ask: Loot a bastion and get out.}
+  - {id: barter, sector: far, grade: project, hands: later, task: Barter, ask: Barter gold for fire resistance potions.}
+  - {id: the-dragon, sector: far, grade: project, hands: later, task: The dragon, ask: Kill the ender dragon.}
+  - {id: elytra, sector: far, grade: project, hands: later, task: An elytra, ask: Bring an elytra.}
+  - {id: beacon, sector: far, grade: project, hands: later, task: A beacon, ask: Kill the wither and place a beacon.}
+  - {id: ancient-city, sector: far, grade: project, hands: later, task: An ancient city, ask: "Get silence armor trim from an ancient city, and get out."}
+  - {id: raid-farm, sector: far, grade: project, hands: later, task: A raid farm, ask: A raid farm.}
+  - {id: wither-skeleton-farm, sector: far, grade: project, hands: later, task: A wither-skeleton farm, ask: A fortress farm for wither skeleton skulls.}

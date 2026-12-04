@@ -1,14 +1,15 @@
 package dev.minegoon.actions;
 
 import dev.minegoon.MainThread;
+import dev.minegoon.lab.Trace;
 import dev.minegoon.safety.BreakPolicy;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.world.BlockReader;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
-/** What every action needs: the helper, the server thread, and the break rules. */
-public record Body(MainThread main, Helper helper, BreakPolicy policy) {
+/** What every action needs: the helper, the server thread, the break rules, and the lab's trace. */
+public record Body(MainThread main, Helper helper, BreakPolicy policy, Trace trace) {
 
     /** Main thread. */
     public Player player() {

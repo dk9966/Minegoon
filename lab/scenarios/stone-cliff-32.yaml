@@ -1,0 +1,19 @@
+id: stone-cliff-32
+catalog: stone-in-sight
+sector: gathering
+grade: quick
+ask: {get: 32 cobblestone}
+base: stone-hut
+kit: ['stone_pickaxe:1']
+probe:
+  holds: {cobblestone: 32}
+limit: 300
+site:
+  flat: 3
+  needs:
+  - name: stone
+    blocks: [stone, andesite, diorite, granite]
+    at_least: 300
+    near: 8
+    far: 60
+    target: true

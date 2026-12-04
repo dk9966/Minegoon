@@ -1,0 +1,18 @@
+id: string-4-night
+catalog: string
+sector: gathering
+grade: errand
+note: At night, so spiders are about. They fight back.
+ask: {get: 4 string}
+kit: ['stone_sword:1', 'shield:1', 'cooked_beef:8']
+time: night
+probe:
+  holds: {string: 4}
+limit: 900
+site:
+  needs:
+  - name: open ground
+    biomes: [plains, sunflower_plains, meadow, savanna]
+    at_least: 1500
+    far: 160
+    target: true

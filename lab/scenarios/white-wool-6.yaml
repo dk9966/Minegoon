@@ -1,0 +1,20 @@
+id: white-wool-6
+catalog: wool
+sector: animals
+grade: errand
+ask: {get: 6 white_wool}
+base: oak-house
+probe:
+  holds: {white_wool: 6}
+limit: 600
+site:
+  needs:
+  - name: sheep country
+    biomes: [plains, sunflower_plains, meadow, savanna]
+    at_least: 1500
+    far: 200
+    target: true
+variants:
+  night:
+    note: The same sheep at night, with mobs about.
+    time: night

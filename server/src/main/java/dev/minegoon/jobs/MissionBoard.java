@@ -75,8 +75,7 @@ public final class MissionBoard {
      * the receipt, tokens and cost. A front desk turn may have no mission.
      */
     public void event(Long id, String detail) {
-        db.insert("INSERT INTO events (mission_id, kind, detail, at) VALUES (?, 'agent', ?, ?)",
-            id, detail, System.currentTimeMillis());
+        db.logMission(id, "agent", detail);
     }
 
     public void counted(long id, boolean strong, double cost) {

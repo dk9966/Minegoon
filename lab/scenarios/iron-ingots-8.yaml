@@ -1,0 +1,29 @@
+id: iron-ingots-8
+catalog: iron-ingots
+sector: gathering
+grade: errand
+note: Four ingots sit in the player's chest next to a furnace. The helper has to mine and smelt its own.
+ask: {get: 8 iron_ingot}
+base: stone-hut
+kit: ['stone_pickaxe:1']
+probe:
+  holds: {iron_ingot: 8}
+limit: 900
+site:
+  needs:
+  - name: iron
+    blocks: [iron_ore, deepslate_iron_ore]
+    at_least: 30
+    far: 160
+    band: [-24, 72]
+    target: true
+  - name: trees
+    blocks: ['#logs']
+    at_least: 30
+    far: 120
+variants:
+  said:
+    ask: {say: smelt me 8 iron ingots}
+  empty:
+    note: Nothing in the pack; a pickaxe has to be made first.
+    kit: []
