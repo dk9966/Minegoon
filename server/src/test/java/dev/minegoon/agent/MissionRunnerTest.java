@@ -24,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
+import java.util.logging.Logger;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.junit.jupiter.api.AfterEach;
@@ -247,6 +248,7 @@ class MissionRunnerTest {
     void thePlayerIsAskedFirstAndTheAnswerIsInTheNextBriefing() {
         questions = new Questions((player, asked) -> Thread.ofVirtual().start(() -> asked.pick(0, 2)));
         ScriptedModel model = new ScriptedModel()
+            .saying("Spruce? Got it.")
             .then("ask_player", WOOD)
             .then("write_plan", PLAN)
             .then("finish", "{\"summary\": \"Done.\"}");
@@ -255,7 +257,10 @@ class MissionRunnerTest {
 
         Receipt answered = missions.mission(id).orElseThrow().log().getFirst().receipt();
         assertTrue(answered.confirmed());
-        assertTrue(model.briefings.get(1).contains("Steve answered: Which kind? spruce"), model.briefings.get(1));
+        assertEquals("Spruce? Got it.", said.getFirst());
+        assertEquals("You: 1. Which kind? (any / oak / spruce)\nSteve: Which kind? spruce", model.heard.getFirst());
+        assertTrue(model.briefings.get(1).contains("Steve answered: Which kind? spruce\nYou said back: Spruce? Got it."),
+            model.briefings.get(1));
         assertFalse(questions.waiting(STEVE));
     }
 
@@ -317,7 +322,9 @@ class MissionRunnerTest {
                 carried.add(mission.pending().orElseThrow().task());
                 return Receipt.confirmed("fetch", "Holding 4 oak_log.");
             }),
-            MissionTools.askPlayer(questions, wait));
+            MissionTools.askPlayer(questions,
+                new Reactions(model, "quick", () -> List.of("Builder"), ModelFires.NONE, said::add,
+                    Logger.getAnonymousLogger()), wait));
         ModelFires recorded = new ModelFires(
             fire -> fires.add((fire.big() ? "big " : "small ") + fire.role()), null);
         return new MissionRunner(model, agent, missions, tools, () -> "at 0 64 0", (check, m) -> met.test(check, m),

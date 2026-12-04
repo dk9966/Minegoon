@@ -81,6 +81,7 @@ public final class Steward implements Gate {
     private final MissionBoard missions;
     private final JobBoard board;
     private final Inbox inbox;
+    private final Reactions reactions;
     private final Function<String, Optional<UUID>> online;
     private final Toolbox<Decision> toolbox;
     private final Set<String> always = new HashSet<>(Set.of(CHOOSE, ASK));
@@ -94,13 +95,14 @@ public final class Steward implements Gate {
      * player in the helper's world by name.
      */
     public Steward(ModelClient model, String deskModel, MissionBoard missions, JobBoard board, Inbox inbox,
-                   Function<String, Optional<UUID>> online, List<Tool<Decision>> looks, List<Tool<Decision>> gear,
+                   Reactions reactions, Function<String, Optional<UUID>> online, List<Tool<Decision>> looks, List<Tool<Decision>> gear,
                    Supplier<String> state, ModelFires fires, Logger log, Supplier<String> helperName) {
         this.model = model;
         this.deskModel = deskModel;
         this.missions = missions;
         this.board = board;
         this.inbox = inbox;
+        this.reactions = reactions;
         this.online = online;
         List<Tool<Decision>> all = new ArrayList<>(List.of(choose(), ask()));
         all.addAll(looks);
@@ -189,8 +191,10 @@ public final class Steward implements Gate {
                     .orElseThrow(() -> new Args.Refused("the player is not in this world to ask"));
                 Optional<String> answer = inbox.ask(player, question, ASK_WAIT);
                 decision.answered |= answer.isPresent();
-                return Receipt.confirmed(ASK, answer.map(said -> "They said: " + said)
-                    .orElse("No answer in " + ASK_WAIT.toSeconds() + " seconds."));
+                return Receipt.confirmed(ASK, answer.map(said -> {
+                    String reacted = reactions.answered(question, decision.proposal.task().ownerName(), said);
+                    return "They said: " + said + (reacted.isEmpty() ? "" : "\nYou said back: " + reacted);
+                }).orElse("No answer in " + ASK_WAIT.toSeconds() + " seconds."));
             });
     }
 }

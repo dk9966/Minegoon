@@ -20,6 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -142,25 +143,50 @@ class FrontDeskTest {
     }
 
     @Test
-    void aLineThatDoesNotNameTheHelperGetsNoReaction() throws InterruptedException {
+    void aLineRightAfterTheHelperSpokeIsMetWithAReaction() throws InterruptedException {
         ScriptedModel model = new ScriptedModel()
-            .saying("Hey!")
-            .then("answer", "{\"text\": \"Here.\"}");
-        desk(model, new Questions((player, asked) -> { })).hear(STEVE, "where are you");
+            .saying("Wood? Sure.")
+            .saying("Torches too, got it.")
+            .then("answer", "{\"text\": \"On it.\"}")
+            .then("answer", "{\"text\": \"Adding torches.\"}");
+        FrontDesk desk = desk(model, new Questions((player, asked) -> { }));
+        desk.hear(STEVE, "Builder, get wood");
+        desk.hear(STEVE, "and some torches too");
 
-        assertEquals("Here.", said.poll(5, TimeUnit.SECONDS));
-        assertTrue(model.heard.isEmpty());
+        assertEquals(List.of("Wood? Sure.", "On it.", "Torches too, got it.", "Adding torches."),
+            List.of(said.take(), said.take(), said.take(), said.take()));
+        assertEquals("Steve: Builder, get wood\nYou: Wood? Sure.\nYou: On it.\nSteve: and some torches too",
+            model.heard.get(1));
+        assertFalse(model.systems.get(1).contains("write only"), model.systems.get(1));
+    }
+
+    @Test
+    void theFastModelJudgesALineThatMayBeForSomeoneElse() throws InterruptedException {
+        ScriptedModel model = new ScriptedModel()
+            .saying("-")
+            .then("ignore", "{}");
+        desk(model, new Questions((player, asked) -> { })).hear(STEVE, "wanna go mining?");
+
+        assertTrue(model.systems.getFirst().contains("write only: -"), model.systems.getFirst());
         assertFalse(model.briefings.getFirst().contains("You have just said"), model.briefings.getFirst());
+        assertTrue(said.isEmpty());
     }
 
     private FrontDesk desk(ScriptedModel model, Questions questions) {
         Tool<Heard> answer = Tool.of("answer", "says something", """
             {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}""",
             (args, heard) -> Receipt.confirmed("answer", args.text("text")));
-        return new FrontDesk(model, "cheap", "quick", asker -> List.of(answer, DeskTools.ask(asker)),
+        Tool<Heard> ignore = Tool.of("ignore", "says nothing", (args, heard) -> Receipt.confirmed("ignore", ""));
+        Conversation conversation = new Conversation();
+        Consumer<String> say = line -> {
+            conversation.said("Builder", line);
+            said.add(line);
+        };
+        Logger log = Logger.getAnonymousLogger();
+        return new FrontDesk(model, "cheap", asker -> List.of(answer, ignore, DeskTools.ask(asker)),
             new MissionBoard(db, mission -> { }), () -> List.of("Idle."), () -> "at 0 64 0 in plains", questions,
-            new Results(folder.resolve("results.jsonl")), ModelFires.NONE, said::add, Logger.getAnonymousLogger(),
-            () -> List.of("Builder"));
+            conversation, new Reactions(model, "quick", () -> List.of("Builder"), ModelFires.NONE, say, log),
+            new Results(folder.resolve("results.jsonl")), ModelFires.NONE, say, log, () -> List.of("Builder"));
     }
 
     private static List<String> names(JsonArray specs) {

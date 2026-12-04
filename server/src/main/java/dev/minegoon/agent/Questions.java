@@ -133,8 +133,13 @@ public final class Questions {
 
     /** The questions and the answer, as a line for a model to read. */
     static String describe(List<Question> questions, String answer) {
-        return "You asked: " + IntStream.range(0, questions.size())
+        return "You asked: " + list(questions) + "\nThey answered: " + answer;
+    }
+
+    /** The questions, numbered, each with its options. */
+    static String list(List<Question> questions) {
+        return IntStream.range(0, questions.size())
             .mapToObj(i -> (i + 1) + ". " + questions.get(i).text() + " (" + String.join(" / ",
-                questions.get(i).options()) + ")").collect(Collectors.joining(" ")) + "\nThey answered: " + answer;
+                questions.get(i).options()) + ")").collect(Collectors.joining(" "));
     }
 }
