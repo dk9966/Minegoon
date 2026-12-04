@@ -13,3 +13,4 @@ scripts/armor-model/
 .env
 node_modules/
 infra/apex/plugins/
+__pycache__/
