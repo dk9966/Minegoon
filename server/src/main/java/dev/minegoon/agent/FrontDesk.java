@@ -6,6 +6,7 @@ import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
 import dev.minegoon.models.ModelClient;
+import dev.minegoon.models.ModelClient.Line;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelFires;
 import java.io.IOException;
@@ -27,7 +28,9 @@ import java.util.stream.Stream;
  * Reads every chat line with one cheap model turn, briefed with the chat just
  * before it: ignores a line meant for someone else, asks when it cannot tell,
  * and otherwise answers it, acts on it at once, or starts or changes a
- * mission. When what is wanted is unclear it asks, as questions the player
+ * mission. A line that names the helper, or answers its question, first gets
+ * a quick reaction from a fast model, so the player hears back while the turn
+ * is still thinking. When what is wanted is unclear it asks, as questions the player
  * clicks or types an answer to, at most twice per request, and the answer
  * brings another turn briefed with the request it answers. A line during a
  * mission is briefed with the mission's plan and its latest lines. A ! line
@@ -80,10 +83,21 @@ public final class FrontDesk {
         where to bring it: get at once, with a question saying what you assumed. A small get: just get.
         A briefing with their answer: act on the request with it. If it changes a get already under way:
         start_mission, with the request restated in full. If it changes nothing: answer briefly.
+        A briefing with what you have just said: carry on from it without saying it again. When it was reply
+        enough, such as to thanks: ignore.
+        """;
+
+    private static final String REACT = """
+        You are %s, a helper player in a Minecraft survival game, chatting in game. Someone just spoke to you,
+        and you will work out a proper answer in a moment. For now, react at once the way a friend would on hearing
+        it: a few casual words that show you heard and what it is about, such as "Oak wood? Sure." or "Hey Steve!"
+        or "Hmm, let me look." Never answer it, never say what you have, will do, or how, and never ask anything:
+        that comes next. Under 8 words, no emojis.
         """;
 
     private final ModelClient model;
     private final String deskModel;
+    private final String reactModel;
     private final Toolbox<Heard> toolbox;
     /** Every tool but ask, for when asking is used up. */
     private final List<String> decide;
@@ -99,16 +113,18 @@ public final class FrontDesk {
     private final Deque<String> chat = new ArrayDeque<>();
 
     /**
-     * {@code tools} are built around this desk's {@link Asker}. {@code status} is what the helper is working on;
+     * {@code reactModel} says the quick reaction, or nothing when blank. {@code tools} are built around this desk's
+     * {@link Asker}. {@code status} is what the helper is working on;
      * {@code state} is where it is and how it is doing. {@code names} are every name it answers to, its current
      * one first.
      */
-    public FrontDesk(ModelClient model, String deskModel, Function<Asker, List<Tool<Heard>>> tools,
+    public FrontDesk(ModelClient model, String deskModel, String reactModel, Function<Asker, List<Tool<Heard>>> tools,
                      MissionBoard missions, Supplier<List<String>> status, Supplier<String> state, Questions questions,
                      Results results, ModelFires fires, Consumer<String> say, Logger log,
                      Supplier<List<String>> names) {
         this.model = model;
         this.deskModel = deskModel;
+        this.reactModel = reactModel;
         List<Tool<Heard>> all = tools.apply(this::ask);
         this.toolbox = new Toolbox<>(all, () -> "");
         this.decide = all.stream().map(Tool::name).filter(name -> !name.equals(ASK)).toList();
@@ -129,16 +145,22 @@ public final class FrontDesk {
 
     /** Not on the server thread: the model call blocks. */
     public void hear(Speaker speaker, String text) {
-        turn(new Heard(speaker, text, 0), remember(speaker.name() + ": " + text), "");
+        String line = speaker.name() + ": " + text;
+        turn(new Heard(speaker, text, 0), remember(line), line, "");
     }
 
-    private void turn(Heard heard, List<String> before, String answers) {
+    /** {@code line} is the newest chat line, the one this turn reads: the request, or the answer to a question. */
+    private void turn(Heard heard, List<String> before, String line, String answers) {
         Optional<Mission> mission = missions.current();
         List<String> called = names.get();
+        boolean toHelper = heard.rounds() > 0 || mentions(called, heard.text());
+        String reacted = toHelper ? react(called.getFirst(), before, line) : "";
+        String briefing = briefing(heard, before, mission) + answers
+            + (reacted.isEmpty() ? "" : "You have just said: " + reacted + '\n');
         ToolCall call;
         try {
             call = model.pick(deskModel, SYSTEM.formatted(called.getFirst(), nicknames(called), MOST_ROUNDS),
-                briefing(heard, before, mission) + answers, heard.mayAsk() ? toolbox.specs() : toolbox.specs(decide));
+                briefing, heard.mayAsk() ? toolbox.specs() : toolbox.specs(decide));
         } catch (IOException e) {
             log.warning("Could not read chat with the model: " + e.getMessage());
             // Every line comes here, so only a line that names the helper is owed an apology.
@@ -174,14 +196,35 @@ public final class FrontDesk {
             .orTimeout(Questions.WAIT.toMillis(), TimeUnit.MILLISECONDS)
             .whenComplete((answer, failure) -> {
                 if (answer != null) {
-                    List<String> before = remember(speaker.name() + ": " + answer);
+                    String line = speaker.name() + ": " + answer;
+                    List<String> before = remember(line);
                     // A click completes the answer on the server thread, and a turn blocks on the model.
                     Thread.ofVirtual().start(() -> turn(new Heard(speaker, heard.text(), heard.rounds() + 1), before,
-                        Questions.describe(asked, answer) + '\n'));
+                        line, Questions.describe(asked, answer) + '\n'));
                 } else if (failure instanceof TimeoutException && !started) {
                     reply("Never mind, " + speaker.name() + ". Tell me again when you're ready.");
                 }
             });
+    }
+
+    /** Says and returns a few words that show the line was heard, or nothing when the fast model cannot. */
+    private String react(String name, List<String> before, String line) {
+        if (reactModel.isBlank()) {
+            return "";
+        }
+        Line reaction;
+        try {
+            reaction = model.line(reactModel, REACT.formatted(name),
+                String.join("\n", Stream.concat(before.stream(), Stream.of(line)).toList()));
+        } catch (IOException e) {
+            log.warning("Could not react to chat: " + e.getMessage());
+            return "";
+        }
+        fires.fired(false, "react", reactModel, reaction.usage(), "line");
+        if (!reaction.text().isEmpty()) {
+            reply(reaction.text());
+        }
+        return reaction.text();
     }
 
     private void reply(String said) {

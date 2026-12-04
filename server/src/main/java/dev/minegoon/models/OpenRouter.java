@@ -22,6 +22,9 @@ import java.util.function.Function;
 public final class OpenRouter implements ModelClient {
 
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(90);
+    /** A line is only worth saying while the player is still waiting on it. */
+    private static final Duration LINE_TIMEOUT = Duration.ofSeconds(2);
+    private static final int LINE_TOKENS = 40;
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final Gson gson = new Gson();
@@ -60,8 +63,22 @@ public final class OpenRouter implements ModelClient {
 
         JsonObject body = body(model, system, user);
         body.add("response_format", responseFormat);
-        return send(body, answer -> new Answer(
+        return send(body, timeout, answer -> new Answer(
             JsonParser.parseString(reply(answer).get("content").getAsString()).getAsJsonObject(), usage(answer)));
+    }
+
+    @Override
+    public Line line(String model, String system, String user) throws IOException {
+        JsonObject reasoning = new JsonObject();
+        reasoning.addProperty("effort", "none");
+
+        JsonObject body = new JsonObject();
+        body.addProperty("model", model);
+        body.add("messages", messages(system, user));
+        body.add("reasoning", reasoning);
+        body.addProperty("max_tokens", LINE_TOKENS);
+        return send(body, LINE_TIMEOUT, answer -> new Line(reply(answer).get("content").getAsString().strip(),
+            usage(answer)));
     }
 
     @Override
@@ -70,7 +87,7 @@ public final class OpenRouter implements ModelClient {
         body.add("tools", tools);
         // Claude Opus on OpenRouter refuses "required", and Gemini Flash refuses parallel_tool_calls.
         body.addProperty("tool_choice", "auto");
-        return send(body, answer -> {
+        return send(body, timeout, answer -> {
             JsonObject function = reply(answer).getAsJsonArray("tool_calls").get(0).getAsJsonObject()
                 .getAsJsonObject("function");
             return new ToolCall(function.get("name").getAsString(), arguments(function.get("arguments")),
@@ -89,9 +106,9 @@ public final class OpenRouter implements ModelClient {
         return body;
     }
 
-    private <T> T send(JsonObject body, Function<JsonObject, T> read) throws IOException {
+    private <T> T send(JsonObject body, Duration within, Function<JsonObject, T> read) throws IOException {
         HttpRequest request = HttpRequest.newBuilder(endpoint)
-            .timeout(timeout)
+            .timeout(within)
             .header("Authorization", "Bearer " + apiKey)
             .header("Content-Type", "application/json")
             .header("X-Title", "Minegoon")

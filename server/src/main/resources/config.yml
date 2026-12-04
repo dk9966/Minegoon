@@ -22,6 +22,10 @@ openrouter:
   planner-model: anthropic/claude-opus-5.5
   desk-model: google/gemini-4-hydrogen
   advice-model: google/gemini-4-hydrogen
+  # Says a quick reaction, such as "Oak wood? Gotcha.", the moment someone
+  # names the helper or answers its question, while the desk model is still
+  # thinking. It must answer without reasoning. Leave empty to say nothing first.
+  react-model: openai/gpt-6-luna
   fallback-model: anthropic/claude-opus-5.5
 
 # How much one mission may use before it stops and says why.

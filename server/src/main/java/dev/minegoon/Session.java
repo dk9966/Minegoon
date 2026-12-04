@@ -480,7 +480,7 @@ public final class Session {
         peek = new Peek(plugin, helper);
         Effects effects = new Effects(main, helper);
         commands = new Commands(main, helper, foreman, zones, watch, peek, effects);
-        desk = new FrontDesk(shared.router(), settings.agent().deskModel(),
+        desk = new FrontDesk(shared.router(), settings.agent().deskModel(), settings.reactModel(),
             new DeskTools(commands, foreman, missions, senses, effects)::all, missions, foreman::status, senses::state,
             questions, results, fires, helper::say, log, helper::names);
         listen(helper);

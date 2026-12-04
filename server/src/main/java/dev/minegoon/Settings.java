@@ -10,7 +10,8 @@ import org.bukkit.configuration.file.FileConfiguration;
  * in config.yml, or else in the server's OPENROUTER_API_KEY environment variable.
  */
 public record Settings(String helperName, List<String> nicknames, String apiKey, URI apiUrl, Duration requestTimeout,
-                       Agent agent, String adviceModel, String fallbackModel, boolean lab, List<String> lanes) {
+                       Agent agent, String adviceModel, String reactModel, String fallbackModel, boolean lab,
+                       List<String> lanes) {
 
     /**
      * The two models a spoken request uses, and how much one mission may use.
@@ -34,6 +35,7 @@ public record Settings(String helperName, List<String> nicknames, String apiKey,
                 config.getInt("agent.max-strong-calls"),
                 config.getInt("agent.max-minutes")),
             config.getString("openrouter.advice-model"),
+            config.getString("openrouter.react-model", ""),
             config.getString("openrouter.fallback-model"),
             config.getBoolean("lab", false),
             List.copyOf(config.getStringList("lanes")));
