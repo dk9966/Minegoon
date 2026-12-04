@@ -1,0 +1,45 @@
+#cloud-config
+# A lab machine for `python3 -m lab fleet`: Docker for the lab server, the
+# repository checked out, nothing listening but SSH. Paste this into the "user
+# data" box when creating an Ubuntu 24.04 or 26.04 server with 4 or more cores
+# and 8 GB or more, add your SSH key in the provider's form, then add the host to
+# lab/fleet.yaml. It never holds secrets: the fleet runner passes
+# OPENROUTER_API_KEY on each run, over the SSH connection's input.
+
+swap:
+  filename: /swapfile
+  size: 4G
+  maxsize: 4G
+
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - git
+  - python3-yaml
+  - rsync
+  - ufw
+
+users:
+  - name: lab
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-lab.conf
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+  - path: /etc/docker/daemon.json
+    content: |
+      {
+        "log-driver": "local",
+        "log-opts": { "max-size": "20m", "max-file": "3" }
+      }
+
+runcmd:
+  - usermod -aG docker lab
+  - ufw allow OpenSSH
+  - ufw --force enable
+  - sudo -u lab git clone https://github.com/dk9966/minegoon.git /home/lab/minegoon

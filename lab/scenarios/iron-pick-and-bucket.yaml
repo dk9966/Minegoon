@@ -1,0 +1,11 @@
+id: iron-pick-and-bucket
+catalog: iron-tools
+sector: making
+grade: errand
+note: Two things in one ask, from ingots in the pack. The chest's four ingots are the player's.
+ask: {say: make an iron pickaxe and a bucket}
+base: stone-hut
+kit: ['iron_ingot:6', 'stick:2']
+probe:
+  holds: {iron_pickaxe: 1, bucket: 1}
+limit: 300

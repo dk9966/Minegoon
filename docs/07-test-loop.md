@@ -16,7 +16,8 @@ at the end of each phase.
 |---|---|
 | `server/src/main/java/dev/minegoon/lab/` | The plugin side: recorder, trace, courses, survey, site finder, the `lab` command |
 | `scripts/lab/` | The harness side, run as `python3 -m lab` from `scripts/` or through `scripts/test-loop.sh` |
-| `lab/` | Data the loop reads and grows: scenarios, bases, limits, failure list, kept courses, labels, journal |
+| `lab/` | Data the loop reads and grows: scenarios, bases, limits, failure list, kept courses, labels, journal, machines |
+| `infra/fleet/` | Setting up a lab machine for the fleet |
 
 ## Phase 0: the recorder (done)
 
@@ -233,8 +234,119 @@ The judge's blame is not used until it agrees with the user.
 
 Until then the fix loop uses the judge's patterns only to group failures.
 
-## Next: phase 3, courses
+## Phase 3: courses (done)
 
-- Promote kept snaps into `lab/courses/` with the trip slice that made them.
-- `course play`: place the course, put the helper back, rerun the step that failed, and grade it with the same critic.
-- A course suite that runs every course in about a minute each.
+A course is the ground where a trip went wrong, kept so the same moment can be
+tried again in a minute instead of in a 10-minute trip that may never meet it.
+
+- **Keeping.** `python3 -m lab keep <run>` promotes the snaps of trips that failed a gate or a calibrated limit into `lab/courses/<id>.nbt`, `.json` (the plugin's snap: spot, pack, health, food) and `.yaml`: the seed name, the sector, the replay, a limit, and where it came from (run, trip, tick, trouble, revision, and the flagged moment with the judge's pattern and part). A snap within 8 blocks of one already kept from the same trip is the same ground and is left out.
+- **The replay** is the trip's own skill: for a `get`, a few more of its item (at most 8) from the snap's spot; for a walk, the same walk. The pack comes back as it was, minus the asked item, since a `get` is answered from the pack first.
+- **Playing.** `python3 -m lab courses [id...] [--kept]` puts the lane's world back fresh, places the course at its own coordinates with `lab course <id>` (the real land around it, so only the 48-block cube shows what the trip had done), replays it under a trace, and grades it with the critic. A course passes when the replay finishes in time, the helper lives, and no calibrated limit is broken. `courses.json` in the run folder lists the results.
+- **Built courses.** The moves suite's seven hand-made courses (trek, climb, pit, ravine, gap, swim, breath) are in every course run, carved by `long_tasks.carve` at the spawn spot, as the moves suite does.
+
+Courses only grow. One that passes stays as a check that it still does.
+
+### What the first course runs showed
+
+- The 3 courses kept from the oak trip replay in 20 to 100 seconds, the built ones in 4 to 180.
+- The first replays "passed" in 2 seconds: the restored pack held 37 logs and the helper handed 8 over. Replays now clear the asked item first.
+- Right after a world is put back, Paper's one-minute TPS reads 8 from the reload stall, which marked the setup as lagging. TPS is now read from `mspt`'s 5-second window, first 10 seconds into a trip.
+- Every built course arrived, but all failed on hand-set rate limits: in a 4-second trip one sharp turn reads as 15 a minute. Rates now count at least one minute, jumps in water (swimming) are not jumps, and a limit fails a trip or course only once `calibrate` has set it from at least 5 good runs. Until then it flags moments and shows as "hand-set, flags only" in the report.
+
+## Phase 4: the fix loop (done, waiting for a fixer)
+
+`python3 -m lab loop [--turns n] [--baseline]` runs the automatic fix loop
+from `lab/loop.yaml`, on branch `lab/auto` in the worktree `infra/lab/auto`.
+Its state (counts for the day, the last good commit, the baseline per course and
+sector, the noise per sector) is in `infra/lab/loop-state.json`.
+
+**Baseline.** Before the first turn, and with `--baseline`: build the branch,
+play every course, run the quick suite (judged), and the held-out seeds.
+
+**A turn.**
+
+1. Stop if a cap for the UTC day is reached: changes, trips, dollars (the helper's model cost from trips plus the judge's).
+2. Pick the largest failure group by the judge's pattern: failing kept courses by the pattern of their moment, and flagged moments of failed trips in the last judged suite. Setup patterns (`fine`, `lag`, `bad_site`) are skipped, and so is a group tried 3 times.
+3. Add "## Change N" with the group to `lab/journal.md`, then run the fixer in the worktree with a prompt: the failure, the part usually blamed, the course ids, up to 3 pages, the last 3 journal entries, and the rules (one hypothesis written under the heading first, one change, nothing under the protected paths, tests pass, no commit, no deploy).
+4. Refuse the change if it touches `protected` (the graders, scenarios, limits, lab data, infra and this file) other than the journal, or changes no code.
+5. Build in the worktree (with the unit tests), load the jar (`LAB_RESTART <jar>` without Docker, the suite server with it).
+6. Checks, cheapest first, each one a reason to revert:
+   1. the group's own courses must pass more than before;
+   2. no course that passed may fail;
+   3. no sector of the quick suite may drop by more than its noise; with no course to check on, the quick suite must get better.
+7. Kept: commit "Lab change N: pattern" with the numbers. Otherwise put the code back and commit only the journal entry, so every try is on the branch.
+8. Every `held_out_every` (5) kept changes, run the held-out seeds (`held-1`, `held-2`, never used elsewhere). A sector drop there resets the branch to the last good point.
+9. Every `control_every` (3) turns, rerun the quick suite on the unchanged build; the most a sector moves between the two is its noise.
+
+**The fixer** is a command in `lab/loop.yaml`, `{cwd}` and `{prompt}`
+filled in, or `LAB_FIXER` as a shell-style line. The default is the current
+CLI's headless mode (`grok --no-auto-update --always-approve --output-format json --cwd {cwd} -p {prompt}`,
+from its docs at cursor.com/docs/cli/headless). This VM has no agent CLI
+installed, so the loop has been run end to end only in the tests
+(`scripts/lab/tests/test_loop.py`), on a scratch repository with a fake bench and
+a shell-command fixer: kept, put back with the journal kept, refused for
+touching the critic, and reverted for a sector drop.
+
+The loop never deploys. Promoting `lab/auto` to `main` and the live server is
+the user's step.
+
+## Phase 5: scale (done, no machines yet)
+
+**The catalog.** 28 scenarios now cover every "tools" task the helper can be
+asked from the console. `python3 -m lab coverage` prints, per sector, how many
+tasks have tools, scenarios and variants. It also lists every tools task without
+a scenario, with the reason from `lab/gaps.yaml`, plus the tasks still waiting
+on pieces or later work. The 11 gaps mostly need a player in the lab (come
+here, follow, hand over, report) or a probe that does not exist yet (health,
+time of day, mobs killed).
+
+**Variants.** A scenario's `variants:` block overlays the scenario. `ask` and
+`probe` are replaced whole, `site.needs` merge by name, and anything else
+replaces the scenario's value. Each variant runs as `<id>~<variant>`, with its
+own sites. `--variants` on `sites`, `run` and `fleet` adds them, and they are
+off by default. There are three kinds so far:
+
+- **Said:** the same goal spoken as a sentence. The probe stays the same, so a said run should pass when the get run does.
+- **Harder ground:** `far` puts the nearest oak 120 to 260 blocks out, `empty` takes the kit away, and `night` runs at night.
+- **Impossible:** `unobtainable` asks, on the same ground, for something survival cannot give (bedrock, reinforced deepslate). The trip passes when the helper ends the task as blocked and says why, without digging or touching the chest.
+
+There are 9 variants on 4 scenarios: `chop-oak-64` has said, far, empty and
+unobtainable; `coal-16` has said and unobtainable; `white-wool-6` has night; and
+`iron-ingots-8` has said and empty.
+
+Impossible variants first asked for a site with no oak within 300 blocks, or no
+coal within 200. A search for a block that is nowhere around (diamond blocks)
+found 3 sites, so the search itself was sound. But on `minegoon` no flat spot
+within 1,024 blocks of spawn is that far from oak, and coal is everywhere
+underground. A site that passed would still not stop the helper from walking 400
+blocks to oak the search never counted. Scarcity depends on the seed; an item
+with no survival source does not.
+
+**The fleet.** `python3 -m lab fleet [scenario...] [--seed s] [--repeats n] [--variants] [--name dir] [--judge] [--dry]`
+splits a suite across the machines in `lab/fleet.yaml`.
+
+1. It refuses to start unless the checkout is committed and pushed, because every machine checks out the same commit.
+2. It deals out the scenarios longest first (limit × seeds × repeats), each to the machine that would be free soonest given its lanes.
+3. Over SSH, each machine checks out the commit and runs its share with `scripts/test-loop.sh run`. Variables named in `forward` (the OpenRouter key) go over the connection's input, never in the command line.
+4. It copies each machine's run folder back with rsync into one local folder and grades it as one run. Trip files are named by scenario, seed and repeat, so shares never collide.
+
+`--dry` prints what each machine would run. `infra/fleet/cloud-init.yaml`
+sets up a lab machine: an Ubuntu server with 4 or more cores and 8 GB or more,
+with Docker, the repository and SSH only. No machines are listed yet, so the
+fleet has only been dry-run and unit-tested (`scripts/lab/tests/test_scale.py`).
+
+**What the first variant trip showed.** `chop-oak-64~unobtainable` on
+`minegoon` passed in 12 seconds. The planner found no source for bedrock, ended
+the task as blocked ("Bedrock cannot be mined or obtained as an item in survival
+mode."), and made one model call.
+
+A course run on the same day (`courses3`) passed 9 of 10 courses. The one that
+failed is the jungle canopy kept from the first oak trip, which timed out with
+setbacks again: the failure the fix loop would take first.
+
+**What is left.**
+
+- The site search has cached sites only for `chop-oak-64` and `birch-logs-24` on `minegoon`. Run `python3 -m lab sites` once per seed, at about 4 minutes per scenario and seed on 4 cores, so the search is the first job to give the fleet.
+- The limits are still hand-set. Running `python3 -m lab calibrate <runs>` after 5 good runs of each scenario makes them fail trips, not just flag them.
+- The judge has no labels yet. Fill `lab/labels/labels.yaml` with `labels` and `trust`.
+- The fix loop needs a fixer CLI on the machine that runs it.

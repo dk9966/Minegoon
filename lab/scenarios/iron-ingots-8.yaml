@@ -21,3 +21,9 @@ site:
     blocks: ['#logs']
     at_least: 30
     far: 120
+variants:
+  said:
+    ask: {say: smelt me 8 iron ingots}
+  empty:
+    note: Nothing in the pack; a pickaxe has to be made first.
+    kit: []

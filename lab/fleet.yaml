@@ -1,0 +1,9 @@
+# Lab machines for `python3 -m lab fleet run`. Each answers SSH, has this
+# repository checked out at `repo`, and runs the lab with Docker, as
+# infra/fleet/cloud-init.yaml sets one up. `lanes` is how many trips it runs at
+# once, so a machine with more lanes gets more scenarios. `forward` names local
+# environment variables passed to every run over the SSH connection's input.
+forward: [OPENROUTER_API_KEY]
+hosts: []
+# - {name: lab1, ssh: lab@203.0.113.10, repo: /home/lab/minegoon, lanes: 3}
+# - {name: lab2, ssh: lab@203.0.113.11, repo: /home/lab/minegoon, lanes: 3}

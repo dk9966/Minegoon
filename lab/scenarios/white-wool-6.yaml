@@ -14,3 +14,7 @@ site:
     at_least: 1500
     far: 200
     target: true
+variants:
+  night:
+    note: The same sheep at night, with mobs about.
+    time: night

@@ -162,6 +162,7 @@ class Scenario:
     repeats: int = 3
     seeds: tuple[str, ...] = SEEDS
     note: str = ""
+    variant: str | None = None
 
     @property
     def stamp(self) -> str:
@@ -169,9 +170,15 @@ class Scenario:
         return json.dumps(self.site.query(self.id), sort_keys=True)
 
 
-def load_all(folder: Path = DATA / "scenarios", bases: Path = DATA / "bases") -> list[Scenario]:
+def load_all(folder: Path = DATA / "scenarios", bases: Path = DATA / "bases",
+             variants: bool = False) -> list[Scenario]:
+    """Every scenario, and with `variants` each one's variants after it."""
     known = {path.stem: load_base(path) for path in sorted(bases.glob("*.yaml"))}
-    scenarios = [load(path, known) for path in sorted(folder.glob("*.yaml"))]
+    scenarios = []
+    for path in sorted(folder.glob("*.yaml")):
+        scenarios.append(load(path, known))
+        if variants:
+            scenarios += expand(path, known)
     ids = [scenario.id for scenario in scenarios]
     duplicates = {id for id in ids if ids.count(id) > 1}
     if duplicates:
@@ -179,15 +186,17 @@ def load_all(folder: Path = DATA / "scenarios", bases: Path = DATA / "bases") ->
     return scenarios
 
 
-def load(path: Path, bases: dict[str, Base]) -> Scenario:
-    raw = read(path)
-    where = f"{path.name}"
+def load(path: Path, bases: dict[str, Base], raw: dict | None = None, variant: str | None = None) -> Scenario:
+    raw = read(path) if raw is None else raw
+    where = f"{path.name}" + (f" variant {variant}" if variant else "")
     allowed = {"id", "catalog", "sector", "grade", "ask", "probe", "site", "limit", "base", "kit", "time",
-               "weather", "repeats", "seeds", "note"}
+               "weather", "repeats", "seeds", "note", "variants"}
     unknown(raw, allowed, where)
     scenario_id = text(raw, "id", where)
     if scenario_id != path.stem:
         raise SceneError(f"{where}: id {scenario_id} does not match the file name")
+    if variant:
+        scenario_id = f"{scenario_id}~{variant}"
     sector = choice(raw, "sector", SECTORS, where)
     grade = choice(raw, "grade", GRADES, where)
     base_name = raw.get("base")
@@ -219,7 +228,39 @@ def load(path: Path, bases: dict[str, Base]) -> Scenario:
         repeats=int(raw.get("repeats", 3)),
         seeds=tuple(raw.get("seeds") or SEEDS),
         note=raw.get("note", ""),
+        variant=variant,
     )
+
+
+def expand(path: Path, bases: dict[str, Base]) -> list[Scenario]:
+    """A scenario's variants: each is an overlay on its fields, checked like a scenario of its own.
+    `ask` and `probe` are replaced whole, `site.needs` are merged by name, anything else is merged in."""
+    raw = read(path)
+    out = []
+    for name, overlay in (raw.get("variants") or {}).items():
+        if not isinstance(overlay, dict):
+            raise SceneError(f"{path.name}: variant {name} is a mapping of fields to change")
+        out.append(load(path, bases, overlaid(raw, overlay), str(name)))
+    return out
+
+
+def overlaid(raw: dict, overlay: dict) -> dict:
+    merged = {key: value for key, value in raw.items() if key != "variants"}
+    for key, value in overlay.items():
+        if key == "site" and isinstance(value, dict):
+            site_raw = dict(merged.get("site") or {})
+            for site_key, site_value in value.items():
+                if site_key == "needs":
+                    by_name = {need["name"]: dict(need) for need in site_raw.get("needs") or ()}
+                    for need in site_value:
+                        by_name[need["name"]] = by_name.get(need["name"], {}) | need
+                    site_raw["needs"] = list(by_name.values())
+                else:
+                    site_raw[site_key] = site_value
+            merged["site"] = site_raw
+        else:
+            merged[key] = value
+    return merged
 
 
 def load_base(path: Path) -> Base:

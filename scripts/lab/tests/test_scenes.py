@@ -19,7 +19,7 @@ class ScenesTest(unittest.TestCase):
         for scenario in found:
             self.assertIn(scenario.catalog, catalog, scenario.id)
             self.assertEqual(catalog[scenario.catalog]["hands"], "tools", scenario.id)
-            self.assertIsNotNone(scenario.site.target, scenario.id)
+            self.assertEqual(scenario.site.target is None, not scenario.site.needs, scenario.id)
 
     def test_a_base_builds_from_its_spot_and_fills_its_chest(self):
         house = next(scenario.base for scenario in scenes.load_all() if scenario.base and scenario.base.id == "oak-house")

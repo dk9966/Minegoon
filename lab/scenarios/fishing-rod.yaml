@@ -1,0 +1,19 @@
+id: fishing-rod
+catalog: fishing-rod
+sector: making
+grade: errand
+note: Sticks in hand; the string has to come from spiders, so it starts at night.
+ask: {get: 1 fishing_rod}
+base: oak-house
+kit: ['stick:3', 'stone_sword:1', 'shield:1']
+time: night
+probe:
+  holds: {fishing_rod: 1}
+limit: 900
+site:
+  needs:
+  - name: open land
+    biomes: [plains, sunflower_plains, meadow, savanna, forest]
+    at_least: 1500
+    far: 160
+    target: true

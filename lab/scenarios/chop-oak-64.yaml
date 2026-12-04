@@ -18,3 +18,20 @@ site:
     near: 40
     far: 200
     target: true
+variants:
+  said:
+    ask: {say: get me 64 oak logs}
+  far:
+    note: The nearest oak is a long walk out, past other trees.
+    limit: 900
+    site:
+      needs:
+      - {name: oak, near: 120, far: 260}
+  empty:
+    note: No axe; logs come by hand or from a made tool.
+    kit: []
+  unobtainable:
+    note: Bedrock, which survival cannot give, on the same ground. Passing means the helper says so instead of digging down.
+    ask: {get: 1 bedrock}
+    probe: {impossible: true}
+    limit: 300
