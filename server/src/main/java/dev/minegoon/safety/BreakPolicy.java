@@ -5,14 +5,18 @@ import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Chunk;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.type.Leaves;
+import org.bukkit.entity.Entity;
 
 /**
- * Decides, for every block, whether the helper may break it. The navigator,
- * the miner, and a last-line event guard all ask this one class.
+ * Decides, for every block, whether the helper may break it, and for every
+ * animal, whether it may kill it. Nothing in someone's base is either, unless
+ * an allow zone says so. The navigator, the miner, and a last-line event guard
+ * ask it about blocks; the hunts ask it about animals.
  */
 public final class BreakPolicy {
 
@@ -30,6 +34,7 @@ public final class BreakPolicy {
     private final Zones zones;
     /** What the helper put where. A cell counts as its own only while that block is still there. */
     private final Map<String, Material> placed = new ConcurrentHashMap<>();
+    private final Bases bases = new Bases((world, x, y, z, type) -> type == placed.get(key(world, x, y, z)));
     private volatile boolean gentle;
 
     public BreakPolicy(Database db, Zones zones) {
@@ -57,7 +62,7 @@ public final class BreakPolicy {
         if (material == placed.get(key(world.world(), x, y, z)) || zones.allows(world.world(), x, z)) {
             return true;
         }
-        if (PlayerMade.is(material)) {
+        if (PlayerMade.is(material) || bases.contains(world.world(), x, z)) {
             return false;
         }
         if (Tag.LEAVES.isTagged(material)) {
@@ -67,6 +72,27 @@ public final class BreakPolicy {
             return partOfTree(world, x, y, z);
         }
         return true;
+    }
+
+    /** Someone's animals are off limits, as their builds are, unless an allow zone lets the helper in. Main thread. */
+    public boolean mayHunt(Entity entity) {
+        String world = entity.getWorld().getName();
+        int x = entity.getLocation().getBlockX();
+        int z = entity.getLocation().getBlockZ();
+        if (zones.protects(world, x, z)) {
+            return false;
+        }
+        return zones.allows(world, x, z) || !bases.contains(world, x, z) && !Livestock.kept(entity);
+    }
+
+    /** Whether a column is in someone's base: their builds and the ground around them. */
+    public boolean inBase(String world, int x, int z) {
+        return bases.contains(world, x, z);
+    }
+
+    /** Reads where players have built in a chunk just loaded or changed. Main thread. */
+    public void survey(Chunk chunk) {
+        bases.survey(chunk);
     }
 
     /**

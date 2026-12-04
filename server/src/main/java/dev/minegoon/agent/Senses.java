@@ -3,6 +3,7 @@ package dev.minegoon.agent;
 import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread;
 import dev.minegoon.actions.Receipt;
+import dev.minegoon.safety.BreakPolicy;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
 import dev.minegoon.trips.Prospector;
@@ -42,13 +43,16 @@ public final class Senses {
     private final Vision vision;
     private final Structures structures;
     private final Sleeper sleeper;
+    private final BreakPolicy policy;
 
-    public Senses(MainThread main, Helper helper, Vision vision, Structures structures, Sleeper sleeper) {
+    public Senses(MainThread main, Helper helper, Vision vision, Structures structures, Sleeper sleeper,
+                  BreakPolicy policy) {
         this.main = main;
         this.helper = helper;
         this.vision = vision;
         this.structures = structures;
         this.sleeper = sleeper;
+        this.policy = policy;
     }
 
     /** Where the helper is and how it is doing, ending with what its body needs. */
@@ -63,8 +67,10 @@ public final class Senses {
             Location at = player.getLocation();
             Vitals vitals = Vitals.of(player);
             List<String> needs = vitals.needs();
-            return "at %d %d %d in %s, %s, %s, %s. Body: %s".formatted(at.getBlockX(), at.getBlockY(),
-                at.getBlockZ(), biome, vitals.describe(), night ? "night" : "day", Bestiary.nearby(player, NEARBY),
+            String base = policy.inBase(at.getWorld().getName(), at.getBlockX(), at.getBlockZ())
+                ? " in a player's base" : "";
+            return "at %d %d %d in %s%s, %s, %s, %s. Body: %s".formatted(at.getBlockX(), at.getBlockY(),
+                at.getBlockZ(), biome, base, vitals.describe(), night ? "night" : "day", Bestiary.nearby(player, NEARBY),
                 needs.isEmpty() ? "fine" : String.join("; ", needs));
         });
     }

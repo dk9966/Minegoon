@@ -153,7 +153,7 @@ public final class Commands {
         int radius = radius(given);
         Location at = speaker.location();
         zones.add(Zones.Kind.PROTECT, at.getWorld().getName(), at.getBlockX(), at.getBlockZ(), radius, null);
-        helper.say("Got it. I won't break anything within " + radius + " blocks of " + coordinates(at) + ".");
+        helper.say("Got it. I won't break or hunt anything within " + radius + " blocks of " + coordinates(at) + ".");
     }
 
     private void allow(Speaker speaker, int given) {
@@ -161,8 +161,8 @@ public final class Commands {
             int radius = radius(given);
             Location at = speaker.location();
             zones.add(Zones.Kind.ALLOW, at.getWorld().getName(), at.getBlockX(), at.getBlockZ(), radius, task.id());
-            helper.say("Okay, for this task I may dig player-made blocks within " + radius + " blocks of "
-                + coordinates(at) + ". Protected areas still stay untouched.");
+            helper.say("Okay, for this task I may dig and hunt in the base within " + radius + " blocks of "
+                + coordinates(at) + ", player-made blocks too. Protected areas still stay untouched.");
         }, () -> helper.say("Give me a task first, then allow applies to it."));
     }
 

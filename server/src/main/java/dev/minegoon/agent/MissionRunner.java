@@ -70,6 +70,8 @@ public final class MissionRunner {
         furnace; iron (best near y=14, in caves and cliffs) smelted for an iron pickaxe, which diamond needs;
         diamonds near y=-59, reached through big caves and deep ravines, which mountains have most of; coal or
         wood for fuel; cooked meat for food; the helper does not dig tunnels or stairs unless the player asked;
+        it never breaks or hunts anything in a player's base, their builds and about 12 blocks around them, so
+        plan to gather beyond it;
         the helper runs from monsters and fights only one that keeps up, so plan around them, not to kill them.
         Last, done_when: checks the game can test once the whole request is done (the helper has N of an item,
         or is within R blocks of a player). Choose checks that all hold at the end, after anything is handed
@@ -87,7 +89,7 @@ public final class MissionRunner {
         is hurt, picks off animals it passes while short of a full stock, and hunts once its food is gone, but
         you choose what comes next: when Body names a need, call recover before anything that sends the helper
         out into the world.
-        When the request leaves a choice open that changes the plan, such as which kind or where, and a wrong
+        When the request leaves a choice open that changes the plan, such as where to take it from, and a wrong
         guess would waste a long trip, ask_player, best before write_plan; otherwise decide yourself. Never ask
         what look_around, inventory or plan_preview can tell, or what the player already answered.
         When a step fails, read why, then try another way or write a new plan.

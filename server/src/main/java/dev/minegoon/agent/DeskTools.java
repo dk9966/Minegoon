@@ -62,9 +62,8 @@ public final class DeskTools {
     static Tool<Heard> ask(Asker asker) {
         return Tool.of(FrontDesk.ASK, """
             Asks the speaker what the request leaves out and starts nothing until they answer: questions with a \
-            few options each, which they click or answer by typing. Only when what they want is unclear and no \
-            guess is safe, such as which item "oak wood" means: logs, bark blocks, or planks. Their answer comes \
-            back to you with the request.""", Questions.SCHEMA, (args, heard) -> {
+            few options each, which they click or answer by typing. Only when no guess is safe, such as a place \
+            the helper does not know. Their answer comes back to you with the request.""", Questions.SCHEMA, (args, heard) -> {
                 asker.ask(heard, Questions.read(args), false);
                 return Receipt.confirmed(FrontDesk.ASK, "");
             });
@@ -87,8 +86,8 @@ public final class DeskTools {
             Does one of the instant commands. come: walk to the speaker. \
             farm: pick the ripe crops within radius of the speaker and plant them again, breaking nothing else. \
             feed: feed the grown animals within radius of the speaker in pairs so they breed. \
-            stop: drop all work. pause and resume. protect: never dig within radius blocks of the speaker. \
-            allow: may dig player-made blocks within radius for the current task. watch: let the speaker see \
+            stop: drop all work. pause and resume. protect: never dig or hunt within radius blocks of the speaker. \
+            allow: may dig and hunt in a base, player-made blocks too, within radius for the current task. watch: let the speaker see \
             through the helper's eyes. chase: carry the speaker's camera behind and above the helper, in third \
             person. free: stop following but stay in spectator where the camera is. back: end watching and \
             return the speaker to where they started.""", """
