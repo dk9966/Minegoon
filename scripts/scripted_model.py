@@ -13,7 +13,8 @@ would choose. Point the lab's config at it:
 
 A front desk turn is picked from words in the sentence. A mission writes the
 plan scripted for its request, then makes that plan's calls in order, then
-finishes. A failed call makes it give up with that call's receipt, so a
+finishes. A plain chat line, the helper's quick reaction, is always "Sure.".
+A failed call makes it give up with that call's receipt, so a
 failure shows in the result instead of being worked around. Requests for a
 JSON answer (the advice calls) get a 503, as if the model were down, so the
 helper searches with what it knows. Every request and reply is appended to
@@ -85,6 +86,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if "response_format" not in body and "tools" not in body:
+            self.reply(200, {
+                "id": "stand-in",
+                "model": body.get("model", "stand-in"),
+                "choices": [{"message": {"role": "assistant", "content": "Sure."}}],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 2, "cost": 0.0},
+            }, body)
+            return
         if "tools" not in body:
             self.reply(503, {"error": {"message": "the stand-in only makes tool calls"}}, body)
             return

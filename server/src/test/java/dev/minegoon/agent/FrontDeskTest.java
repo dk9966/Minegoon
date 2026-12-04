@@ -108,11 +108,56 @@ class FrontDeskTest {
             model.briefings.getFirst());
     }
 
+    @Test
+    void aLineNamingTheHelperIsMetWithAReactionFirst() throws InterruptedException {
+        ScriptedModel model = new ScriptedModel()
+            .saying("Hey Steve!")
+            .then("answer", "{\"text\": \"Gathering oak for you.\"}");
+        desk(model, new Questions((player, asked) -> { })).hear(STEVE, "hey builder, what's up");
+
+        assertEquals("Hey Steve!", said.poll(5, TimeUnit.SECONDS));
+        assertEquals("Gathering oak for you.", said.poll(5, TimeUnit.SECONDS));
+        assertEquals("Steve: hey builder, what's up", model.heard.getFirst());
+        assertTrue(model.briefings.getFirst().endsWith("You have just said: Hey Steve!\n"), model.briefings.getFirst());
+    }
+
+    @Test
+    void anAnswerIsMetWithAReactionToo() throws InterruptedException {
+        Questions questions = new Questions((player, asked) -> Thread.ofVirtual().start(() -> {
+            asked.pick(0, 1);
+            asked.pick(1, 2);
+        }));
+        ScriptedModel model = new ScriptedModel()
+            .saying("Oak wood? Sure.")
+            .saying("Spruce, gotcha.")
+            .then("ask", WOOD)
+            .then("answer", "{\"text\": \"Heading out for spruce.\"}");
+        desk(model, questions).hear(STEVE, "Builder, get wood");
+
+        assertEquals("Oak wood? Sure.", said.poll(5, TimeUnit.SECONDS));
+        assertEquals("Spruce, gotcha.", said.poll(5, TimeUnit.SECONDS));
+        assertEquals("Heading out for spruce.", said.poll(5, TimeUnit.SECONDS));
+        assertTrue(model.heard.get(1).endsWith("\nSteve: Where? away from the base; Which kind? spruce"),
+            model.heard.get(1));
+    }
+
+    @Test
+    void aLineThatDoesNotNameTheHelperGetsNoReaction() throws InterruptedException {
+        ScriptedModel model = new ScriptedModel()
+            .saying("Hey!")
+            .then("answer", "{\"text\": \"Here.\"}");
+        desk(model, new Questions((player, asked) -> { })).hear(STEVE, "where are you");
+
+        assertEquals("Here.", said.poll(5, TimeUnit.SECONDS));
+        assertTrue(model.heard.isEmpty());
+        assertFalse(model.briefings.getFirst().contains("You have just said"), model.briefings.getFirst());
+    }
+
     private FrontDesk desk(ScriptedModel model, Questions questions) {
         Tool<Heard> answer = Tool.of("answer", "says something", """
             {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}""",
             (args, heard) -> Receipt.confirmed("answer", args.text("text")));
-        return new FrontDesk(model, "cheap", asker -> List.of(answer, DeskTools.ask(asker)),
+        return new FrontDesk(model, "cheap", "quick", asker -> List.of(answer, DeskTools.ask(asker)),
             new MissionBoard(db, mission -> { }), () -> List.of("Idle."), () -> "at 0 64 0 in plains", questions,
             new Results(folder.resolve("results.jsonl")), ModelFires.NONE, said::add, Logger.getAnonymousLogger(),
             () -> List.of("Builder"));

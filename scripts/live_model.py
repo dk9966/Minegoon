@@ -7,10 +7,14 @@ The lab points openrouter.url at this process. Each call is written to
 scripts/live-model/pending/<id>.json. The process waits until
 scripts/live-model/answers/<id>.json appears, then answers the game.
 
-An answer is either a tool call or a JSON object:
+An answer is a tool call, a JSON object, or, for a line of plain chat, text:
 
     {"tool": "write_plan", "arguments": {"steps": ["..."], "done_when": []}}
     {"content": {"possible": false, "reason": "...", "ways": [], "biomes": [], "visit": [], "blocks": []}}
+    {"content": "Oak wood? Sure."}
+
+The game stops waiting for a line after two seconds, so a line answered by
+hand is never said.
 
 This is how a model that is not behind OpenRouter can still drive a lab pass.
 The pending files are the briefings. Nothing here chooses a tool on its own.
@@ -37,7 +41,9 @@ def brief(body: dict) -> str:
     if "tools" in body:
         names = ", ".join(tool["function"]["name"] for tool in body["tools"])
         return f"tools [{names}]\n{message}"
-    schema = body.get("response_format", {}).get("json_schema", {}).get("name", "json")
+    if "response_format" not in body:
+        return f"line\n{message}"
+    schema = body["response_format"]["json_schema"]["name"]
     return f"json {schema}\n{message}"
 
 
@@ -51,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
         (PENDING / f"{call_id}.json").write_text(json.dumps({
             "id": call_id,
             "model": (body.get("models") or [body.get("model", "")])[0],
-            "kind": "tool" if "tools" in body else "json",
+            "kind": brief(body).split(maxsplit=1)[0],
             "tools": [tool["function"]["name"] for tool in body.get("tools", [])],
             "system": body["messages"][0]["content"],
             "user": body["messages"][-1]["content"],
@@ -73,7 +79,8 @@ class Handler(BaseHTTPRequestHandler):
                 "function": {"name": answer["tool"], "arguments": json.dumps(answer.get("arguments") or {})},
             }]}
         else:
-            message = {"role": "assistant", "content": json.dumps(answer["content"])}
+            content = answer["content"]
+            message = {"role": "assistant", "content": content if isinstance(content, str) else json.dumps(content)}
         self.reply(200, {
             "id": call_id,
             "model": model,
