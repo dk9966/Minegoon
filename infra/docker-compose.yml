@@ -7,7 +7,7 @@ services:
     environment:
       EULA: "TRUE"
       TYPE: PAPER
-      VERSION: "26.3"
+      VERSION: "26.4"
       PAPER_CHANNEL: experimental
       # Set to a jar already in the data folder, such as /data/paper.jar, when
       # the image cannot reach Paper's download on its own.

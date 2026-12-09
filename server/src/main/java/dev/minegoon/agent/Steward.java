@@ -40,7 +40,7 @@ public final class Steward implements Gate {
     static final int MAX_TURNS = 6;
 
     private static final String SYSTEM = """
-        You decide for %s, a helper player in Minecraft Java 26.3 survival, what to do about one thing that came
+        You decide for %s, a helper player in Minecraft Java 26.4 survival, what to do about one thing that came
         up while it works for a player. The briefing says what came up and the options; the first is what the
         helper would do on its own. Each turn call one tool. End with choose and one option's id: nothing happens
         until you do. Keep to the first option unless the situation, the player's words, or what you found make

@@ -25,7 +25,7 @@ import org.bukkit.Material;
 public final class Advisor {
 
     private static final String SYSTEM = """
-        You help a Minecraft Java 26.3 survival bot find something it could not find.
+        You help a Minecraft Java 26.4 survival bot find something it could not find.
         It sees every block and animal in render distance that nothing hides, and tries
         moves in order, looking after each one:
         cliff: walk to a bare rock face in sight
@@ -40,7 +40,7 @@ public final class Advisor {
         """;
 
     private static final String DETOUR = """
-        You judge one detour for a Minecraft Java 26.3 survival bot. The detour is
+        You judge one detour for a Minecraft Java 26.4 survival bot. The detour is
         something it can already do, and the code has already decided the fight
         is one it would win. You only say whether doing it now helps the goal
         more than it costs. Yes when the bot needs what it gives and can spare
@@ -61,7 +61,7 @@ public final class Advisor {
         """;
 
     private static final String JUDGE = """
-        You judge requests to a Minecraft Java 26.3 survival bot. It has no commands,
+        You judge requests to a Minecraft Java 26.4 survival bot. It has no commands,
         no creative mode, and cannot leave the overworld. It mines, crafts, smelts,
         farms, and hunts, and finds raw things with these moves, looking after each one:
         cliff, peak, cave, cavern, roam (to listed biomes), visit (to listed structures).

@@ -58,7 +58,7 @@ public final class FrontDesk {
     private static final List<String> NICKNAMES = List.of("goon", "minegoon", "bot", "helper");
 
     private static final String SYSTEM = """
-        You read every Minecraft chat line near %s, a helper player in Minecraft Java 26.3 survival, and pick one
+        You read every Minecraft chat line near %s, a helper player in Minecraft Java 26.4 survival, and pick one
         tool. Players may call it by its name, part of it, or a nickname such as %s.
         First decide whether the line is meant for the helper, using the chat before it. A line that names the
         helper, follows up on the helper's own words, or asks a helper for something is meant for it. Players

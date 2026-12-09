@@ -48,7 +48,7 @@ public final class MissionRunner {
     private static final int MAX_NEAR = 64;
 
     private static final String SYSTEM = """
-        You control %s, a helper player in Minecraft Java 26.3 survival, to carry out one player's request.
+        You control %s, a helper player in Minecraft Java 26.4 survival, to carry out one player's request.
         Each turn you call exactly one tool. The helper does it, and you read a receipt: what the game shows
         happened. Receipts are the truth, not what was hoped.
         First write the plan with write_plan. A plan is not the goal said again: it gets the helper from where

@@ -12,7 +12,7 @@ services:
     environment:
       EULA: "TRUE"
       TYPE: PAPER
-      VERSION: "26.3"
+      VERSION: "26.4"
       PAPER_CHANNEL: experimental
       # The image otherwise fetches Paper's sample configs from GitHub on every boot.
       SKIP_DOWNLOAD_DEFAULTS: "true"
