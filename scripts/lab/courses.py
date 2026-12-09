@@ -140,7 +140,9 @@ def moment_at(verdict: dict, tick: int) -> dict | None:
             judged = moment.get("judge") or {}
             return {"kind": moment["kind"], "detail": moment["detail"][:200],
                     "pattern": (judged.get("pattern") or {}).get("pattern"),
-                    "part": (judged.get("part") or {}).get("part")}
+                    "part": (judged.get("part") or {}).get("part"),
+                    "remedy": (judged.get("mistake") or {}).get("remedy"),
+                    "instead": (judged.get("mistake") or {}).get("instead")}
     return None
 
 

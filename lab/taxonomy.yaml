@@ -11,6 +11,24 @@ parts:
   inspector: a done check said done too early or never said done
   setup: the test itself was unfair; lag, a bad site, a broken stamp
 
+# What the helper should have done instead, in moves it can make. The judge
+# picks one for each mistake, so a group of failures says how to get out of it,
+# not only what went wrong.
+remedies:
+  drop_down: step off and take the fall, when the ground is near enough to land with health to spare
+  break_out: break the leaves, logs or dirt that hem it in and walk out through the gap
+  climb_down: climb down vines, a ladder or a trunk
+  dig_down: dig down a step at a time to lower ground
+  back_off: go back the way it came and take another way
+  bridge: place blocks to cross the gap or get up the step
+  swim_out: swim up for air or to the nearest shore
+  get_tool: make or fetch the tool or blocks it is missing, then go on
+  other_target: leave this target and go for another one in reach
+  wait: wait for the danger, the night or the mob to pass
+  fight_or_flee: fight the mob or run from it
+  stop_and_say: stop and tell the player why it cannot be done
+  none: nothing; it was doing the right thing
+
 patterns:
   vine_stall:
     part: body

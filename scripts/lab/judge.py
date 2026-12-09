@@ -1,7 +1,8 @@
 """The model judge: reads a page and answers three questions about it, one call each.
 
-Which failure on the list is this, or unknown? What was the first mistake?
-Which part of the helper is to blame? Answers follow a strict JSON schema
+Which failure on the list is this, or unknown? What was the first mistake, and
+which remedy on the list should the helper have used instead? Which part of
+the helper is to blame? Answers follow a strict JSON schema
 through OpenRouter's structured outputs, and are cached by a hash of the model,
 question and page, so grading the same run again costs nothing.
 
@@ -35,17 +36,25 @@ AT_ONCE = 6
 class Taxonomy:
     parts: dict[str, str]
     patterns: dict[str, dict]
+    remedies: dict[str, str]
 
     @staticmethod
     def load(path: Path = TAXONOMY) -> Taxonomy:
         data = yaml.safe_load(path.read_text())
-        return Taxonomy(data["parts"], data["patterns"])
+        return Taxonomy(data["parts"], data["patterns"], data["remedies"])
+
+    def looks(self, pattern: str) -> str:
+        return (self.patterns.get(pattern) or {}).get("looks", "not on the failure list")
+
+    def remedy(self, name: str | None) -> str:
+        return f"{name}: {self.remedies[name]}" if name in self.remedies else "none named"
 
     def listing(self) -> str:
         parts = "\n".join(f"- {name}: {what}" for name, what in self.parts.items())
         patterns = "\n".join(f"- {name} (usually {spec['part'] or 'any part'}): {spec['looks']}"
                              for name, spec in self.patterns.items())
-        return f"Parts of the helper:\n{parts}\n\nKnown failures:\n{patterns}"
+        remedies = "\n".join(f"- {name}: {what}" for name, what in self.remedies.items())
+        return f"Parts of the helper:\n{parts}\n\nKnown failures:\n{patterns}\n\nRemedies:\n{remedies}"
 
 
 def questions(taxonomy: Taxonomy) -> dict[str, tuple[str, dict]]:
@@ -59,10 +68,14 @@ def questions(taxonomy: Taxonomy) -> dict[str, tuple[str, dict]]:
             schema({"pattern": {"type": "string", "enum": patterns},
                     "why": {"type": "string", "description": "one sentence, pointing at the lines that show it"}})),
         "mistake": (
-            "What was the helper's first mistake in this moment? Give the time in seconds into the trip from the "
-            "page and say what it did and what it should have done instead. If there was none, say so and give null.",
+            "What was the helper's first mistake in this moment, and what should it have done instead? Give the time "
+            "in seconds into the trip from the page, say what it did, pick the remedy on the list it should have used, "
+            "and say how in one sentence, naming the blocks and places on the page. If there was no mistake, give "
+            "null, say so, and pick `none`.",
             schema({"at_seconds": {"type": ["number", "null"]},
-                    "mistake": {"type": "string", "description": "one or two sentences"}})),
+                    "mistake": {"type": "string", "description": "one or two sentences"},
+                    "remedy": {"type": "string", "enum": list(taxonomy.remedies)},
+                    "instead": {"type": "string", "description": "one sentence"}})),
         "part": (
             "Which part of the helper is to blame for what went wrong in this moment? `none` if nothing did.",
             schema({"part": {"type": "string", "enum": parts},
@@ -112,7 +125,7 @@ class Judge:
         asked = questions(self.taxonomy)
         answers = {"pattern": self.ask(system, *asked["pattern"], page)}
         if answers["pattern"]["pattern"] == "fine":
-            return answers | {"mistake": {"at_seconds": None, "mistake": "none"},
+            return answers | {"mistake": {"at_seconds": None, "mistake": "none", "remedy": "none", "instead": ""},
                               "part": {"part": "none", "why": "the moment was fine"}}
         return answers | {name: self.ask(system, question, answer, page)
                           for name, (question, answer) in asked.items() if name != "pattern"}

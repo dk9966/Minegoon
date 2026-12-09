@@ -14,18 +14,29 @@ SETTINGS = loop.Settings.load()
 
 
 def verdict(trip: str, passed: bool, pattern: str | None = None, sector: str = "gathering") -> dict:
-    moments = [{"kind": "trouble", "judge": {"pattern": {"pattern": pattern}, "part": {"part": "body"}}}] if pattern else []
+    judged = {"pattern": {"pattern": pattern}, "part": {"part": "body"},
+              "mistake": {"remedy": "drop_down", "instead": "step off the leaves onto the grass"}}
+    moments = [{"kind": "trouble", "judge": judged}] if pattern else []
     return {"id": trip, "passed": passed, "over": {}, "moments": moments, "sector": sector, "setup_ok": True}
 
 
 class RulesTest(unittest.TestCase):
     def test_the_largest_group_wins_and_setup_groups_are_skipped(self):
-        courses = [{"id": "c1", "origin": {"moment": {"pattern": "canopy_trap", "part": "body"}}}]
+        courses = [{"id": "c1", "origin": {"moment": {"pattern": "canopy_trap", "part": "body", "remedy": "break_out",
+                                                      "instead": "break the leaves underfoot"}}}]
         verdicts = [(Path("run"), verdict("t1", False, "canopy_trap")), (Path("run"), verdict("t2", False, "lag")),
-                    (Path("run"), verdict("t3", False, "lag")), (Path("run"), verdict("t4", False, "lag"))]
+                    (Path("run"), verdict("t3", False, "lag")), (Path("run"), verdict("t4", False, "lag")),
+                    (Path("run"), verdict("t5", False, "canopy_trap"))]
         group = loop.pick_group(courses, verdicts, ("lag",))
-        self.assertEqual((group.pattern, group.part, group.size), ("canopy_trap", "body", 2))
+        self.assertEqual((group.pattern, group.part, group.remedy, group.size), ("canopy_trap", "body", "drop_down", 3))
+        self.assertEqual(group.advice, ("break the leaves underfoot", "step off the leaves onto the grass"))
         self.assertIsNone(loop.pick_group(courses, verdicts, ("lag",), {"canopy_trap"}))
+
+    def test_the_prompt_says_what_the_judge_says_the_helper_should_have_done(self):
+        group = loop.Group("canopy_trap", "body", "drop_down", ("step off the leaves onto the grass",), ("c1",), ())
+        text = loop.prompt(group, 1, "", SETTINGS, loop.Taxonomy.load())
+        self.assertIn("by the judge: drop_down: step off and take the fall", text)
+        self.assertIn("    - step off the leaves onto the grass", text)
 
     def test_graders_and_lab_data_are_refused_but_the_journal_is_not(self):
         changed = ["lab/journal.md", "server/src/Main.java", "scripts/lab/critic.py", "lab/limits.yaml"]
@@ -58,8 +69,7 @@ class FakeBench:
     def latest_verdicts(self):
         return []
 
-    def taxonomy_line(self, pattern):
-        return "stuck in a canopy"
+    taxonomy = loop.Taxonomy.load()
 
     def build(self, worktree):
         return worktree / "plugin.jar"

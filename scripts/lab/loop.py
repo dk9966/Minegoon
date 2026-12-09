@@ -31,6 +31,7 @@ from pathlib import Path
 
 import yaml
 
+from lab.judge import Taxonomy
 from lab.scenes import DATA
 
 ROOT = DATA.parent
@@ -38,6 +39,7 @@ SETTINGS = DATA / "loop.yaml"
 STATE = ROOT / "infra" / "lab" / "loop-state.json"
 PAGES_PER_PROMPT = 3
 PAGE_CHARACTERS = 6000
+ADVICE = 3
 
 
 # Settings and state
@@ -108,6 +110,8 @@ class State:
 class Group:
     pattern: str
     part: str | None
+    remedy: str | None
+    advice: tuple[str, ...]
     courses: tuple[str, ...]
     pages: tuple[Path, ...]
 
@@ -120,15 +124,26 @@ def pick_group(failing_courses: list[dict], verdicts: list[tuple[Path, dict]], s
                given_up: set[str] = frozenset()) -> Group | None:
     """The largest group of failures by the judge's pattern: failing kept courses by the pattern of the
     moment they were kept from, and flagged moments of failed trips. Patterns the loop has given up on,
-    and the setup's, are left out."""
+    and the setup's, are left out. The group carries the part and the remedy the judge named most, and
+    its distinct one-line advice."""
     courses: dict[str, list[str]] = defaultdict(list)
     pages: dict[str, list[Path]] = defaultdict(list)
     parts: dict[str, Counter] = defaultdict(Counter)
+    remedies: dict[str, Counter] = defaultdict(Counter)
+    advice: dict[str, dict[str, None]] = defaultdict(dict)
+
+    def heard(pattern: str, part: str | None, remedy: str | None, instead: str | None) -> None:
+        parts[pattern][part] += 1
+        if remedy and remedy != "none":
+            remedies[pattern][remedy] += 1
+        if instead:
+            advice[pattern][instead] = None
+
     for course in failing_courses:
         moment = (course.get("origin") or {}).get("moment") or {}
         if moment.get("pattern"):
             courses[moment["pattern"]].append(course["id"])
-            parts[moment["pattern"]][moment.get("part")] += 1
+            heard(moment["pattern"], moment.get("part"), moment.get("remedy"), moment.get("instead"))
     for run, verdict in verdicts:
         if verdict["passed"] and not verdict.get("failing"):
             continue
@@ -137,14 +152,16 @@ def pick_group(failing_courses: list[dict], verdicts: list[tuple[Path, dict]], s
             if judged:
                 pattern = judged["pattern"]["pattern"]
                 pages[pattern].append(run / "pages" / f"{verdict['id']}-m{number}.txt")
-                parts[pattern][judged["part"]["part"]] += 1
+                heard(pattern, judged["part"]["part"], judged["mistake"].get("remedy"), judged["mistake"].get("instead"))
     sizes = {pattern: len(courses[pattern]) + len(pages[pattern]) for pattern in set(courses) | set(pages)
              if pattern not in skip and pattern not in given_up}
     if not sizes:
         return None
     pattern = max(sorted(sizes), key=lambda name: sizes[name])
     part = parts[pattern].most_common(1)[0][0] if parts[pattern] else None
-    return Group(pattern, part, tuple(courses[pattern]), tuple(pages[pattern]))
+    remedy = remedies[pattern].most_common(1)[0][0] if remedies[pattern] else None
+    return Group(pattern, part, remedy, tuple(advice[pattern])[:ADVICE], tuple(courses[pattern]),
+                 tuple(pages[pattern]))
 
 
 def refused(changed: list[str], protected: tuple[str, ...], journal: str) -> list[str]:
@@ -186,19 +203,21 @@ def broken_courses(before: dict[str, bool], after: dict[str, bool]) -> list[str]
 # The prompt
 
 
-def prompt(group: Group, turn: int, journal: str, settings: Settings, looks: str) -> str:
+def prompt(group: Group, turn: int, journal: str, settings: Settings, taxonomy: Taxonomy) -> str:
     pages = []
     for path in group.pages[:PAGES_PER_PROMPT]:
         if path.exists():
             pages.append(f"--- {path.name} ---\n{path.read_text()[:PAGE_CHARACTERS]}")
     recent = "\n## ".join(journal.split("\n## ")[-3:]) if "\n## " in journal else ""
+    advice = "".join(f"\n    - {line}" for line in group.advice)
     return f"""You are improving Minegoon, a helper that plays Minecraft as a bot player, a Paper plugin in Java in
 this repository. Read AGENTS.md and docs/06-agent-design.md before changing anything.
 
 The test lab found this group of failures, the largest one not yet fixed:
 
-  failure: {group.pattern}: {looks}
+  failure: {group.pattern}: {taxonomy.looks(group.pattern)}
   usually the fault of: {group.part or 'unknown'}
+  what the helper should have done, by the judge: {taxonomy.remedy(group.remedy)}{advice}
   seen in {len(group.courses)} kept courses ({', '.join(group.courses) or 'none'}) and {len(group.pages)} flagged
   moments of failed trips. Each moment's page follows: the task, the helper's body every half second, what
   happened, and the blocks around it as lettered slices.
@@ -290,8 +309,7 @@ class Loop:
         with journal.open("a") as entry:
             entry.write(f"\n## Change {turn}\n\nGroup: {group.pattern}, {group.size} failures, "
                         f"blamed on {group.part or 'unknown'}. Started {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}.\n\n")
-        looks = self.bench.taxonomy_line(group.pattern)
-        verdict, detail = self.attempt(group, turn, journal.read_text(), looks)
+        verdict, detail = self.attempt(group, turn, journal.read_text())
         with journal.open("a") as entry:
             entry.write(f"\nResult: {verdict}. {detail}\n")
         if verdict == "kept":
@@ -312,8 +330,8 @@ class Loop:
         self.state.save()
         return True
 
-    def attempt(self, group: Group, turn: int, journal: str, looks: str) -> tuple[str, str]:
-        text = prompt(group, turn, journal, self.settings, looks)
+    def attempt(self, group: Group, turn: int, journal: str) -> tuple[str, str]:
+        text = prompt(group, turn, journal, self.settings, self.bench.taxonomy)
         command = [part.replace("{cwd}", str(self.settings.worktree)).replace("{prompt}", text)
                    for part in self.settings.fixer]
         try:
@@ -429,7 +447,7 @@ class Bench:
         self.out = out
         self.restart = restart or os.environ.get("LAB_RESTART")
         self.judge = judge.Judge(out.parent / "judge-cache.json")
-        self.taxonomy = judge.Taxonomy.load()
+        self.taxonomy = Taxonomy.load()
         self.last_run: Path | None = None
         self.judged_run: Path | None = None
         self.spent_before = 0.0
@@ -500,10 +518,6 @@ class Bench:
             if not passed.get(raw["id"], False):
                 out.append(raw)
         return out
-
-    def taxonomy_line(self, pattern: str) -> str:
-        spec = self.taxonomy.patterns.get(pattern) or {}
-        return spec.get("looks", "not on the failure list")
 
     def run_dir(self, name: str) -> Path:
         path = self.out / name

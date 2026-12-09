@@ -2,10 +2,11 @@
 
 `sheet` copies flagged pages and their maps into lab/labels/pages and adds a
 blank entry for each to lab/labels/labels.yaml, taking moments of every kind in
-turn until there are `SHEET` of them. The user fills in `pattern` and `part`
-from lab/taxonomy.yaml (or `fine` and `none`). `trust` asks the judge about
-every labelled page and writes lab/labels/trust.yaml: agreement and Cohen's
-kappa for the pattern and the part, and whether the judge is trusted, which
+turn until there are `SHEET` of them. The user fills in `pattern`, `part` and,
+optionally, `remedy` from lab/taxonomy.yaml (or `fine` and `none`). `trust` asks
+the judge about every labelled page and writes lab/labels/trust.yaml: agreement
+and Cohen's kappa for the pattern and the part, agreement on the remedy where
+the user gave one, and whether the judge is trusted, which
 needs at least `LEAST` labels, a pattern kappa of `KAPPA` and part agreement of
 `AGREE`. The fix loop only acts on the judge's blame when it is trusted.
 """
@@ -39,7 +40,8 @@ def save(entries: list[dict], folder: Path = LABELS) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     head = ("# Fill in `pattern` and `part` for each moment from lab/taxonomy.yaml, after reading\n"
             "# pages/<moment>.txt and looking at pages/<moment>.svg. Use `fine` and `none` when the\n"
-            "# helper was doing sensible work. `note` is free text and optional.\n")
+            "# helper was doing sensible work. `remedy`, what it should have done instead, is from\n"
+            "# the same file and optional, and so is `note`, free text.\n")
     (folder / "labels.yaml").write_text(head + yaml.safe_dump({"labels": entries}, sort_keys=False, width=110))
 
 
@@ -62,7 +64,7 @@ def sheet(verdicts: list[tuple[Path, dict]], folder: Path = LABELS, size: int = 
             (folder / "pages").mkdir(parents=True, exist_ok=True)
             for suffix in (".txt", ".svg"):
                 shutil.copy(run / "pages" / f"{name}{suffix}", folder / "pages" / f"{name}{suffix}")
-            entries.append({"moment": name, "flagged": kind, "pattern": "", "part": "", "note": ""})
+            entries.append({"moment": name, "flagged": kind, "pattern": "", "part": "", "remedy": "", "note": ""})
             added += 1
     save(entries, folder)
     return added
@@ -71,9 +73,12 @@ def sheet(verdicts: list[tuple[Path, dict]], folder: Path = LABELS, size: int = 
 def trust(judge: Judge, folder: Path = LABELS) -> dict:
     labelled = [entry for entry in load(folder) if entry.get("pattern") and entry.get("part")]
     pairs = []
+    remedies = []
     for entry in labelled:
         answers = judge.read((folder / "pages" / f"{entry['moment']}.txt").read_text())
         pairs.append(((entry["pattern"], answers["pattern"]["pattern"]), (entry["part"], answers["part"]["part"])))
+        if entry.get("remedy"):
+            remedies.append((entry["remedy"], answers["mistake"]["remedy"]))
     patterns = [pattern for pattern, _ in pairs]
     parts = [part for _, part in pairs]
     report = {
@@ -84,6 +89,8 @@ def trust(judge: Judge, folder: Path = LABELS) -> dict:
         "pattern_kappa": kappa(patterns),
         "part_agreement": agreement(parts),
         "part_kappa": kappa(parts),
+        "remedy_labels": len(remedies),
+        "remedy_agreement": agreement(remedies),
         "disagreements": [{"moment": entry["moment"], "user": user, "judge": judged}
                           for entry, ((user, judged), _) in zip(labelled, pairs) if user != judged],
     }
