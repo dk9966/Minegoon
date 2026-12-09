@@ -50,6 +50,8 @@ public final class Mover {
     private static final int SETTLE_TICKS = 100;
     /** Enough to swim the longest way to air there is, with time to dig through a roof. */
     private static final int SURFACE_TICKS = 200;
+    /** A fall may take health down to this and no lower: half of it, so a drop never leaves the body weak. */
+    private static final int KEEP_HEALTH = 10;
 
     private final Body body;
     private final Miner miner;
@@ -221,7 +223,8 @@ public final class Mover {
         Means means = body.main().call(() -> {
             Player player = body.player();
             Kit kit = body.policy().isGentle() ? Kit.BARE
-                : new Kit(Placer.throwaways(player), player.getInventory().contains(Material.WATER_BUCKET), true);
+                : new Kit(Placer.throwaways(player), player.getInventory().contains(Material.WATER_BUCKET), true,
+                    Math.max(0, (int) player.getHealth() - KEEP_HEALTH));
             return new Means(Digging.of(player, body.policy()), kit);
         });
         return Pathfinder.find(executor.untrusting(Terrain.of(view, executor.closing(means.digging()))), means.kit(), start, goal, favored,
