@@ -97,7 +97,7 @@ public final class FakePlayer {
 
         CommonListenerCookie joined = CommonListenerCookie.createInitial(profile, false);
         server.getPlayerList().placeNewPlayer(new NoClient(), player, new CommonListenerCookie(joined.gameProfile(),
-            joined.latency(), seeing, joined.transferred(), joined.clientBrand(), joined.channels(), joined.keepAlive()));
+            joined.latency(), seeing, joined.transferred(), joined.debugInfo(), joined.channels(), joined.keepAlive()));
         Player body = player.getBukkitEntity();
         body.setSendViewDistance(VIEW_CHUNKS);
         return body;
@@ -195,7 +195,8 @@ public final class FakePlayer {
         if (sprint && !handle.isSprinting()) {
             handle.setSprinting(true);
         }
-        handle.doCheckFallDamage(handle.getX() - x, handle.getY() - y, handle.getZ() - z, handle.onGround());
+        handle.updateFallDistanceAndCheckFallDamageForClientControlledEntity(
+            new Vec3(handle.getX() - x, handle.getY() - y, handle.getZ() - z), handle.onGround());
         handle.level().getChunkSource().move(handle);
     }
 
