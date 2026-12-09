@@ -12,6 +12,9 @@ import dev.minegoon.chat.Commands.Speaker;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
 import dev.minegoon.models.ModelFires;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -63,6 +66,7 @@ class FrontDeskTest {
         desk(model, questions).hear(STEVE, "Builder, get wood");
 
         assertEquals("Spruce from the base, then.", said.poll(5, TimeUnit.SECONDS));
+        awaitTurns(2);
         assertTrue(model.briefings.get(0).startsWith("Steve said: Builder, get wood\n"), model.briefings.get(0));
         String briefing = model.briefings.get(1);
         assertTrue(briefing.contains("Steve asked for: Builder, get wood\n"), briefing);
@@ -85,6 +89,7 @@ class FrontDeskTest {
         desk(model, questions).hear(STEVE, "Builder, get wood");
 
         assertEquals("Oak from the base.", said.poll(5, TimeUnit.SECONDS));
+        awaitTurns(3);
         assertTrue(names(model.offered.get(0)).contains("ask"));
         assertTrue(names(model.offered.get(1)).contains("ask"));
         assertFalse(names(model.offered.get(2)).contains("ask"));
@@ -138,6 +143,7 @@ class FrontDeskTest {
         assertEquals("Oak wood? Sure.", said.poll(5, TimeUnit.SECONDS));
         assertEquals("Spruce, gotcha.", said.poll(5, TimeUnit.SECONDS));
         assertEquals("Heading out for spruce.", said.poll(5, TimeUnit.SECONDS));
+        awaitTurns(2);
         assertTrue(model.heard.get(1).endsWith("\nSteve: Where? away from the base; Which kind? spruce"),
             model.heard.get(1));
     }
@@ -170,6 +176,23 @@ class FrontDeskTest {
         assertTrue(model.systems.getFirst().contains("write only: -"), model.systems.getFirst());
         assertFalse(model.briefings.getFirst().contains("You have just said"), model.briefings.getFirst());
         assertTrue(said.isEmpty());
+    }
+
+    /** A turn an answer brings runs on its own thread and records itself just after it speaks. */
+    private void awaitTurns(int count) throws InterruptedException {
+        Path results = folder.resolve("results.jsonl");
+        for (int waited = 0; waited < 500 && turns(results) < count; waited++) {
+            Thread.sleep(10);
+        }
+    }
+
+    private static long turns(Path results) {
+        try {
+            return Files.exists(results) ? Files.readAllLines(results).stream()
+                .filter(line -> line.startsWith("{\"desk\"")).count() : 0;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private FrontDesk desk(ScriptedModel model, Questions questions) {
