@@ -447,7 +447,7 @@ public final class Session {
             prospector,
             new FarmBuilder(body, mover, placer));
         results = new Results(folder.resolve("results.jsonl"));
-        ModelFires fires = new ModelFires(results::modelFire, log);
+        ModelFires fires = new ModelFires(results::modelFire);
         Tutor tutor = new Tutor(knowledge, shared.lessons(),
             new Advisor(shared.router(), settings.adviceModel(), log, fires), vision, structures, main,
             helper::player, Names::biome, log, shared.rulings(), zones);
