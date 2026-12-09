@@ -206,7 +206,10 @@ video: every block and every move as text.
 `scripts/lab/judge.py` asks three questions per page, one call each, in a
 strict JSON schema through OpenRouter's structured outputs: which failure on
 `lab/taxonomy.yaml` (or `unknown`, or `fine`), the first mistake and its time,
-and which part is to blame. An answer of `fine` skips the other two. Answers are
+and which part is to blame. With the mistake comes a remedy, picked from the
+taxonomy's list of moves the helper can make (drop down, break out, climb down,
+back off, and so on), and one sentence on how. An answer of `fine` skips the
+other two. Answers are
 cached in `scripts/results/test-loop/judge-cache.json` by model, question and
 page. The model is `LAB_JUDGE_MODEL`, by default the desk model,
 `google/gemini-4-hydrogen`. On the oak trip it put 5 of 6 moments in
@@ -214,7 +217,11 @@ page. The model is `LAB_JUDGE_MODEL`, by default the desk model,
 
 `lab/taxonomy.yaml` names the parts (the blame list from `docs/04`) and the
 known failures (from `docs/05` and the lab), each with the part that usually
-owns it and how it looks in a trace.
+owns it and how it looks in a trace, and the remedies. The report counts the
+remedies named for each failure group, and the fix loop's prompt carries the
+group's most named remedy and up to 3 of the judge's one-line advice. The label
+sheet has a `remedy` column too, and `trust` reports agreement on it, but the
+judge's trust still rests on the pattern and the part.
 
 ### Grading a run
 
@@ -289,6 +296,29 @@ touching the critic, and reverted for a sector drop.
 
 The loop never deploys. Promoting `lab/auto` to `main` and the live server is
 the user's step.
+
+### The first fix, made by hand the loop's way
+
+With no fixer CLI on the VM, the first group (`canopy_trap`, the course kept at
+tick 14924 of the oak trip) was fixed by hand, one change at a time, and kept by
+the same checks. Replays of the course before the change took 216 seconds or
+timed out at 222, broke 16 to 19 logs to hold 8, and gave up a walk once or
+twice, standing on jungle leaves with "no route found".
+
+The pages showed two causes:
+
+1. **The way down was forbidden.** The route search jumped onto leaves freely but dropped at most 3 blocks onto ground, so a canopy 6 blocks up was a one-way trip. A longer fall is now a move when its damage (a point a block past 3) leaves the helper at half health or more, priced at 60 ticks a point, so steps down are still taken when there are any (`PathfinderTest`).
+2. **Drops fell out of sight.** After breaking a block, pickup looked 4 blocks around it, and a log broken in the canopy drops an item that falls to the ground below. Those were left, and more logs were cut. The look now reaches 16 blocks under the block.
+
+With the first change only, a replay still broke 19 logs. With both, three
+replays broke exactly 8, gave up no walk, took no damage, and passed in 134,
+156 and 158 seconds. All 10 courses passed.
+
+The judge, asked again about the course's first replay with the remedy
+question, called both stuck moments `canopy_trap` (body). It named `climb_down`,
+by a vine 1 block away, and `bridge`, which the helper could not do with no
+blocks to place; the page does not list the pack. Falls through vines, which
+catch the body, are still priced as falls.
 
 ## Phase 5: scale (done, no machines yet)
 

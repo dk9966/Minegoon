@@ -26,6 +26,8 @@ public final class Pickup {
     private static final int NEVER = 32767;
     private static final int PAUSE_TICKS = 4;
     private static final double STILL = 1.0E-4;
+    /** A drop knocked out of a tree falls through the leaves to the ground; the look reaches this far below. */
+    private static final double FALLS = 16;
 
     private final Body body;
     private final Mover mover;
@@ -71,14 +73,19 @@ public final class Pickup {
         return visited;
     }
 
-    /** The closest drop that is ready, or a note that something nearby is still landing. Main thread. */
+    /**
+     * The closest drop that is ready, or a note that something nearby is still
+     * landing: within {@code radius} of the centre, or under it down to
+     * {@link #FALLS} blocks, where what fell from it lands. Main thread.
+     */
     private Found look(Pos center, double radius, Set<UUID> skipped, boolean impatient) {
         Player player = body.player();
-        Location around = center.feet(player.getWorld());
+        Location around = center.feet(player.getWorld()).subtract(0, FALLS / 2, 0);
         Item best = null;
         double bestDistance = Double.MAX_VALUE;
         boolean waiting = false;
-        for (Item item : player.getWorld().getNearbyEntitiesByType(Item.class, around, radius)) {
+        double reach = radius + FALLS / 2;
+        for (Item item : player.getWorld().getNearbyEntitiesByType(Item.class, around, radius, reach, radius)) {
             if (skipped.contains(item.getUniqueId()) || !takeable(item, player)) {
                 continue;
             }

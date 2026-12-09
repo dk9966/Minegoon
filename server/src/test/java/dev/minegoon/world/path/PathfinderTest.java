@@ -192,7 +192,7 @@ class PathfinderTest {
     void doesNotGoUnderShortOfBreath() {
         Grid grid = lake(12).fill(6, -1, -40, 7, 3, 40, STONE);
         Pos start = new Pos(5, 0, 0);
-        Kit winded = new Kit(0, false, true, Kit.NO_BOAT, false, Air.SPARE);
+        Kit winded = new Kit(0, false, true, Kit.NO_BOAT, false, Air.SPARE, 0);
         Path path = Pathfinder.find(grid, winded, start, Goal.near(new Pos(14, 0, 0), 0.5), Set.of(), 200);
         if (path != null) {
             assertBreathes(grid, path, winded.air());
@@ -226,7 +226,7 @@ class PathfinderTest {
 
     @Test
     void keepsRowingWhenItStartsInTheBoat() {
-        Kit aboard = new Kit(0, false, true, Kit.NO_BOAT, true, Air.FULL);
+        Kit aboard = new Kit(0, false, true, Kit.NO_BOAT, true, Air.FULL, 0);
         Path path = Pathfinder.find(lake(36), aboard, new Pos(10, 0, 0), Goal.near(new Pos(38, 0, 0), 0.5), Set.of(), 200);
         assertTrue(reaches(path));
         assertEquals(Move.ROW, path.steps().getFirst().move());
@@ -240,6 +240,31 @@ class PathfinderTest {
         Path path = find(grid, new Kit(0, true, true), below);
         assertTrue(reaches(path));
         assertEquals(Move.FALL, path.steps().getFirst().move());
+    }
+
+    @Test
+    void dropsOffAPerchOnlyWithTheHealthTheFallTakes() {
+        Pos ground = new Pos(5, -6, 0);
+        assertFalse(reaches(find(perch(), Kit.BARE, ground)));
+        assertFalse(reaches(find(perch(), new Kit(0, false, true, Kit.NO_BOAT, false, Air.FULL, 2), ground)));
+        Path path = find(perch(), new Kit(0, false, true, Kit.NO_BOAT, false, Air.FULL, 3), ground);
+        assertTrue(reaches(path));
+        assertEquals(Move.FALL, path.steps().getFirst().move());
+    }
+
+    @Test
+    void takesStepsDownRatherThanAFallThatHurts() {
+        Grid grid = perch();
+        for (int x = 1; x <= 5; x++) {
+            grid.fill(x, -6, 0, x, -1 - x, 0, STONE);
+        }
+        Path path = find(grid, new Kit(0, false, true, Kit.NO_BOAT, false, Air.FULL, 10), new Pos(-3, -6, 0));
+        assertTrue(reaches(path));
+        int y = START.y();
+        for (Step step : path.steps()) {
+            assertTrue(y - step.to().y() <= Moves.SAFE_DROP, "fell from " + y + " to " + step.to());
+            y = step.to().y();
+        }
     }
 
     @Test
@@ -264,6 +289,11 @@ class PathfinderTest {
         assertNotNull(path);
         assertFalse(path.complete());
         assertTrue(path.end().x() > 20);
+    }
+
+    /** The start stands on a lone column, six blocks over the ground on every side, like a tree top. */
+    private static Grid perch() {
+        return new Grid().fill(-40, -6, -40, 40, -1, 40, AIR).fill(0, -6, 0, 0, -1, 0, STONE);
     }
 
     private static Path find(Grid grid, Kit kit, Pos goal) {
@@ -293,7 +323,7 @@ class PathfinderTest {
     }
 
     private static Kit boat(double ticksToHaveOne) {
-        return new Kit(0, false, true, ticksToHaveOne, false, Air.FULL);
+        return new Kit(0, false, true, ticksToHaveOne, false, Air.FULL, 0);
     }
 
     private static boolean reaches(Path path) {

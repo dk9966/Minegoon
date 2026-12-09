@@ -135,7 +135,9 @@ final class Moves {
 
     /**
      * Walks off one block down, or drops further: up to {@link #SAFE_DROP} blocks onto
-     * ground, any height into water, and up to {@link #BUCKET_DROP} with a bucket to land in.
+     * ground, any height into water, up to {@link #BUCKET_DROP} with a bucket to land in,
+     * and further onto ground when the health a fall takes, one point a block past
+     * {@link #SAFE_DROP}, is health the kit can spare.
      */
     private void descend(int x, int y, int z, int dx, int dz, Sink sink) {
         int nx = x + dx;
@@ -163,12 +165,14 @@ final class Moves {
                 return;
             }
             if (standable(nx, f - 1, nz)) {
-                boolean bucket = drop > SAFE_DROP;
-                if (bucket && (!kit.bucket() || drop > BUCKET_DROP)) {
+                int hurt = Math.max(0, drop - SAFE_DROP);
+                boolean bucket = hurt > 0 && kit.bucket() && drop <= BUCKET_DROP;
+                if (hurt > 0 && !bucket && hurt > kit.spareHealth()) {
                     return;
                 }
+                double landing = bucket ? Costs.PLACE : hurt * Costs.HURT;
                 double move = Costs.WALK_OFF_EDGE + Costs.fall(drop) + Costs.CENTER_AFTER_FALL;
-                sink.offer(Move.FALL, nx, f, nz, move + clear + (bucket ? Costs.PLACE : 0), false);
+                sink.offer(Move.FALL, nx, f, nz, move + clear + landing, false);
                 return;
             }
         }

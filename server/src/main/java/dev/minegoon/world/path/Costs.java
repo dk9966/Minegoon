@@ -44,6 +44,12 @@ public final class Costs {
     public static final double OPEN = 2;
     public static final double WALK_OFF_EDGE = WALK * 0.8;
     public static final double CENTER_AFTER_FALL = WALK * 0.2;
+    /**
+     * Each point of health a fall takes is worth about three seconds of
+     * walking, so a route drops off a tree or a ledge only to save a far
+     * longer way round, or when there is no other way down.
+     */
+    public static final double HURT = 60;
     /** Estimate per block of height, so a goal above or below pulls the search the right way. */
     private static final double UP = JUMP;
     private static final double DOWN = fall(1) + CENTER_AFTER_FALL / 2;

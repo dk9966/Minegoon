@@ -124,13 +124,18 @@ def report(name: str, verdicts: list[dict], judge: Judge | None) -> str:
         for number, moment in enumerate(verdict["moments"], 1):
             judged = moment.get("judge")
             said = (f" judge: {judged['pattern']['pattern']} / {judged['part']['part']}: "
-                    f"{judged['mistake']['mistake']}" if judged else "")
+                    f"{judged['mistake']['mistake']} Instead, {judged['mistake'].get('remedy', 'none')}: "
+                    f"{judged['mistake'].get('instead', '')}" if judged else "")
             lines.append(f"  - m{number} {moment['kind']} at {moment['center']}: {moment['detail'][:160]}.{said}")
-    groups = Counter(moment["judge"]["pattern"]["pattern"] for verdict in verdicts for moment in verdict["moments"]
-                     if moment.get("judge"))
+    groups: dict[str, Counter] = defaultdict(Counter)
+    for verdict in verdicts:
+        for judged in filter(None, (moment.get("judge") for moment in verdict["moments"])):
+            groups[judged["pattern"]["pattern"]][judged["mistake"].get("remedy", "none")] += 1
     if groups:
-        lines += ["", "## Failure groups, largest first", ""]
-        lines += [f"- {pattern}: {count}" for pattern, count in groups.most_common()]
+        lines += ["", "## Failure groups, largest first, with the remedies the judge named", ""]
+        lines += [f"- {pattern}: {sum(remedies.values())}; "
+                  + ", ".join(f"{remedy} {count}" for remedy, count in remedies.most_common())
+                  for pattern, remedies in sorted(groups.items(), key=lambda item: -sum(item[1].values()))]
     if judge and judge.calls:
         lines += ["", f"Judge: {judge.calls} calls to {judge.model}, ${judge.spent:.4f}."]
     return "\n".join(lines) + "\n"
