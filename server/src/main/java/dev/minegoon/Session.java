@@ -480,7 +480,7 @@ public final class Session {
             trace.event("model", "size", fire.big() ? "big" : "small", "role", fire.role(), "what", fire.what(),
                 "answered", clip(fire.answered()), "tokens", fire.promptTokens() + fire.completionTokens(),
                 "cost", fire.cost());
-        }, log);
+        });
         Tutor tutor = new Tutor(knowledge, shared.lessons(),
             new Advisor(shared.router(), settings.adviceModel(), log, fires), vision, structures, main,
             helper::player, Names::biome, log, shared.rulings(), zones);

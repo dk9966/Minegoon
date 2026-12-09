@@ -325,8 +325,7 @@ class MissionRunnerTest {
             MissionTools.askPlayer(questions,
                 new Reactions(model, "quick", () -> List.of("Builder"), ModelFires.NONE, said::add,
                     Logger.getAnonymousLogger()), wait));
-        ModelFires recorded = new ModelFires(
-            fire -> fires.add((fire.big() ? "big " : "small ") + fire.role()), null);
+        ModelFires recorded = new ModelFires(fire -> fires.add((fire.big() ? "big " : "small ") + fire.role()));
         return new MissionRunner(model, agent, missions, tools, () -> "at 0 64 0", (check, m) -> met.test(check, m),
             said::add, clock::get, () -> "Builder", recorded);
     }

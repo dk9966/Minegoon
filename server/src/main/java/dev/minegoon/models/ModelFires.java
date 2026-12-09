@@ -2,28 +2,26 @@ package dev.minegoon.models;
 
 import dev.minegoon.models.ModelClient.Usage;
 import java.util.function.Consumer;
-import java.util.logging.Logger;
 
 /**
- * One line each time a model answers. The planner is the big model. The desk,
- * during chat and during a mission that is going to plan, and the advisor are
- * the small one. The line goes to the server log and to results.jsonl.
+ * One record each time a model answers. The planner is the big model. The
+ * desk, during chat and during a mission that is going to plan, and the
+ * advisor are the small one. The record goes to results.jsonl, not the server
+ * console, which players read alongside chat.
  */
 public final class ModelFires {
 
     /** Swallows the record. Tests that do not score model calls use this. */
-    public static final ModelFires NONE = new ModelFires(fire -> { }, null);
+    public static final ModelFires NONE = new ModelFires(fire -> { });
 
     public record Fire(boolean big, String role, String asked, String answered, String what,
                        int promptTokens, int completionTokens, double cost, long at) {
     }
 
     private final Consumer<Fire> sink;
-    private final Logger log;
 
-    public ModelFires(Consumer<Fire> sink, Logger log) {
+    public ModelFires(Consumer<Fire> sink) {
         this.sink = sink;
-        this.log = log;
     }
 
     /** {@code asked} is the model we called. {@code usage} is who actually answered, when the call says. */
@@ -32,16 +30,6 @@ public final class ModelFires {
         int prompt = usage == null ? 0 : usage.promptTokens();
         int completion = usage == null ? 0 : usage.completionTokens();
         double cost = usage == null ? 0 : usage.cost();
-        Fire fire = new Fire(big, role, asked, answered, what, prompt, completion, cost, System.currentTimeMillis());
-        if (log != null) {
-            log.info("model fire: " + size(big) + " " + role
-                + " asked=" + asked + " answered=" + answered + " what=" + what
-                + " tokens=" + prompt + "+" + completion + " cost=" + cost);
-        }
-        sink.accept(fire);
-    }
-
-    private static String size(boolean big) {
-        return big ? "big" : "small";
+        sink.accept(new Fire(big, role, asked, answered, what, prompt, completion, cost, System.currentTimeMillis()));
     }
 }
