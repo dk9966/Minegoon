@@ -64,8 +64,17 @@ def _last_block(record: dict[str, Any]):
     return None
 
 
+def _normalize_dimension(name: str) -> str:
+    low = name.lower()
+    if "nether" in low:
+        return "nether"
+    if "end" in low:
+        return "the_end"
+    return "overworld"  # lane worlds such as run_a
+
+
 def _dimensions(record: dict[str, Any]) -> list[str]:
-    return [str(p.get("dimension")) for p in record.get("samples") or [] if p.get("dimension")]
+    return [_normalize_dimension(str(p.get("dimension"))) for p in record.get("samples") or [] if p.get("dimension")]
 
 
 def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:

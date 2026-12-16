@@ -142,6 +142,7 @@ def route_state_to_setup(state: dict[str, Any], *, lane_dimension: str) -> dict[
 
     setup: dict[str, Any] = {
         "dimension": lane_dimension,
+        "route_dimension": str(state.get("dimension", "overworld")).lower(),
         "world": world,
         "vitals": {
             "health": float(state.get("health", 20)),
