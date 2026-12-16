@@ -28,7 +28,10 @@ import dev.minegoon.trips.Lender;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.harness.SnapshotExporter;
+import dev.minegoon.memory.Notebook;
 import dev.minegoon.world.Pos;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -130,6 +133,7 @@ public final class Foreman {
     private final Zones zones;
     private final Results results;
     private final Database db;
+    private final Notebook notebook;
     private final Logger log;
     private final Set<Long> supplied = new HashSet<>();
     private final Set<Long> upgraded = new HashSet<>();
@@ -157,6 +161,11 @@ public final class Foreman {
 
     public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner, Crew crew,
                    Gate gate, Tutor tutor, Zones zones, Results results, Database db, Logger log) {
+        this(body, board, missions, inspector, planner, crew, gate, tutor, zones, results, db, null, log);
+    }
+
+    public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner, Crew crew,
+                   Gate gate, Tutor tutor, Zones zones, Results results, Database db, Notebook notebook, Logger log) {
         this.body = body;
         this.board = board;
         this.missions = missions;
@@ -168,6 +177,7 @@ public final class Foreman {
         this.zones = zones;
         this.results = results;
         this.db = db;
+        this.notebook = notebook;
         this.log = log;
     }
 
@@ -1286,6 +1296,9 @@ public final class Foreman {
         }
         int attempts = board.fail(job, problem);
         db.log(task.id(), "failed", job.step().describe() + ": " + problem);
+        if (notebook != null) {
+            notebook.recordFailure(job.step().describe(), task.describe(), failureClass(problem), lessonFor(problem));
+        }
         if (job.step() instanceof Step.Recover) {
             board.complete(job);
             db.log(task.id(), "retry", "left the dropped items");
@@ -1527,5 +1540,38 @@ public final class Foreman {
 
     private void say(String text) {
         body.helper().say(text);
+    }
+
+    private static String failureClass(String problem) {
+        String lower = problem.toLowerCase();
+        if (lower.contains("drown")) {
+            return "drowning";
+        }
+        if (lower.contains("lava") || lower.contains("magma")) {
+            return "lava";
+        }
+        if (lower.contains("stuck") || lower.contains("way out")) {
+            return "stuck";
+        }
+        if (lower.contains("dry") || lower.contains("nothing")) {
+            return "empty_search";
+        }
+        return "failed";
+    }
+
+    /** Lab harness: a JSON snapshot of the helper, terrain, mobs, and current job. */
+    public void writeHarnessSnapshot(Path file) {
+        body.main().run(() -> SnapshotExporter.write(body.helper(), board, inspector, file));
+    }
+
+    private static String lessonFor(String problem) {
+        String lower = problem.toLowerCase();
+        if (lower.contains("way out")) {
+            return "try another route or a remembered place";
+        }
+        if (lower.contains("dry")) {
+            return "another search move or biome";
+        }
+        return "";
     }
 }

@@ -54,6 +54,24 @@ That builds the plugin, prepares the world once, and writes one folder per trip 
 
 Each trip records the result line (done or not, seconds, deaths, why it stopped), what the helper said, the job log (plan, each step, failures), and a position sample every 30 seconds. A trip that sits on the same block for two minutes is marked stood-still.
 
+### Visual review (optional)
+
+With `VISUAL_REVIEW=1`, the harness records a **spectator-style top-down view** headlessly (no game client): every two seconds it polls position, health, and goal inventory; on a timer it asks the server for a block snapshot and renders map PNGs for the whole trip, including **successful** runs. Moments include hard failures (stood still, failed steps, deaths, timeouts) and **inefficiency** while still alive: walking a lot with little net progress, repeating the same retry, replan loops, detours, wasted crafting stations or dropped items, steps slower than ~3× their usual time (baselines in `scripts/results/visual-review-baselines.json`), and slow finishes vs past runs. Each moment gets a 16-block snapshot (map + compact text) and a short clip (MP4 via ffmpeg, else GIF). Vision review (optional) runs on the highest-impact moments per trip; the pass ends with `time-wasters.md` ranking the biggest wastes of time across all trips.
+
+```bash
+pip install -r scripts/requirements-visual.txt
+# optional: sudo apt install ffmpeg
+
+VISUAL_REVIEW=1 VISUAL_REVIEW_SNAPSHOTS_ONLY=1 \
+  scripts/long-tasks.sh 1 skills bedrock,stone
+
+VISUAL_REVIEW=1 VISUAL_REVIEW_MODEL=google/gemini-3.8-flash \
+  OPENROUTER_API_KEY=... \
+  scripts/long-tasks.sh 1 skills bedrock
+```
+
+Outputs live under `scripts/results/<suite>/iter-N/<task>-rN/review/` plus suite-level `failure-summaries.md`, `time-wasters.md`, and `review-cost.json`. Env: `VISUAL_REVIEW_SAMPLE_SECONDS` (default 60), `VISUAL_REVIEW_MAX_VISION_MOMENTS` (default 4). Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` to skip model calls. A short skills pass with vision is typically well under **$0.10** on a flash model (capped vision calls per trip, not every moment).
+
 ---
 
 ## What a pass does

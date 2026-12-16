@@ -24,7 +24,9 @@ import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Effects;
 import dev.minegoon.chat.Peek;
 import dev.minegoon.chat.Watch;
+import dev.minegoon.agent.Supervisor;
 import dev.minegoon.jobs.Foreman;
+import dev.minegoon.memory.Notebook;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.JobBoard;
 import dev.minegoon.jobs.MissionBoard;
@@ -73,6 +75,7 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
@@ -133,6 +136,8 @@ public final class Session {
     private Watch watch;
     private Peek peek;
     private Reflexes reflexes;
+    private Notebook notebook;
+    private Supervisor supervisor;
     private Commands commands;
     private FrontDesk desk;
     private Inbox inbox;
@@ -202,6 +207,9 @@ public final class Session {
         }
         helper.tick();
         reflexes.tick();
+        if (supervisor != null) {
+            supervisor.tick();
+        }
         if (Bukkit.getCurrentTick() % WATCH_TICKS == 0) {
             Thread.ofVirtual().name("minegoon-watch").start(foreman::watch);
         }
@@ -234,6 +242,8 @@ public final class Session {
         watch = null;
         peek = null;
         reflexes = null;
+        supervisor = null;
+        notebook = null;
         commands = null;
         desk = null;
         questions = null;
@@ -274,6 +284,21 @@ public final class Session {
      * Practice reset for one lane: empty hands, spawn, morning, and optionally
      * no mobs already standing around. The world itself is replaced separately.
      */
+    /** Lab harness: writes harness-snapshot.json in this lane's plugin folder. */
+    public void harnessSnapshot(CommandSender sender) {
+        if (!settings.lab()) {
+            sender.sendMessage("Snapshots only work on the practice server (lab: true in config.yml).");
+            return;
+        }
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        Path file = folder.resolve("harness-snapshot.json");
+        foreman.writeHarnessSnapshot(file);
+        sender.sendMessage("Wrote " + file.getFileName() + " for " + helper.name() + ".");
+    }
+
     public void prepare(CommandSender sender, boolean clearMobs) {
         if (!settings.lab()) {
             sender.sendMessage("Reset only works on the practice server (lab: true in config.yml).");
@@ -465,24 +490,33 @@ public final class Session {
         Steward steward = new Steward(shared.router(), settings.agent().deskModel(), missions, board, inbox,
             reactions, senses::player, List.of(senses.inventoryTool(), senses.lookAroundTool()), gear.all(),
             senses::state, fires, log, helper::name);
+        notebook = new Notebook(db);
+        structures.whenSighting((world, sighting) -> notebook.rememberStructure(sighting, world), worldName);
         foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
-            crew, steward, tutor, zones, results, db, log);
+            crew, steward, tutor, zones, results, db, notebook, log);
         gatherer.whenIdle(foreman::glance);
         questions = new Questions(new Choices(helper)::show);
+        supervisor = new Supervisor(helper, notebook, board, fighter::engaged, fighter::running,
+            System::currentTimeMillis);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, questions, reactions,
-                Names::biome).all(),
+                Names::biome, notebook).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
-            helper::name, fires);
+            helper::name, fires, notebook, supervisor,
+            () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());
         foreman.runMissionsWith(runner::run);
         helper.onDeath(spot -> {
             diedAt = Bukkit.getCurrentTick();
             org.bukkit.entity.Player dead = helper.player();
+            String causeText = "unknown";
             if (dead != null) {
                 var cause = dead.getLastDamageCause();
-                log.info(helper.name() + " died at " + Pos.of(spot) + " from "
-                    + (cause == null ? "unknown" : cause.getCause().name().toLowerCase()) + ", fighting "
+                causeText = cause == null ? "unknown" : cause.getCause().name().toLowerCase();
+                log.info(helper.name() + " died at " + Pos.of(spot) + " from " + causeText + ", fighting "
                     + fighter.engaged() + ", around: " + Bestiary.nearby(dead, 16));
+            }
+            if (notebook != null) {
+                notebook.rememberDeath(spot, causeText);
             }
             foreman.onDeath(spot);
         });
