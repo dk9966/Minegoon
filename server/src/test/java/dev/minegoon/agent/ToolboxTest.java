@@ -25,7 +25,7 @@ class ToolboxTest {
     private static final Set<String> TYPES = Set.of("object", "array", "string", "integer", "number", "boolean");
 
     /** Building the tools touches none of what they act on. */
-    private static final List<Tool<Mission>> MISSION = new MissionTools(null, null, null, null, null,
+    private static final List<Tool<Mission>> MISSION = new MissionTools(null, null, null, null, null, null,
         new Senses(null, null, null, null, null, null), null, new Questions((player, asked) -> { }),
         null, Set.of("plains")::contains).all();
     private static final List<Tool<Heard>> DESK = new DeskTools(null, null, null,

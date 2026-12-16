@@ -34,6 +34,7 @@ import dev.minegoon.jobs.Results;
 import dev.minegoon.jobs.Shipwright;
 import dev.minegoon.jobs.Tutor;
 import dev.minegoon.knowledge.Knowledge;
+import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.knowledge.Rulings;
 import dev.minegoon.lab.Courses;
@@ -117,7 +118,7 @@ public final class Session {
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
-                         Knowledge knowledge, Lessons lessons, Rulings rulings) {
+                         Knowledge knowledge, RoutePlans routePlans, Lessons lessons, Rulings rulings) {
     }
 
     private final Plugin plugin;
@@ -526,14 +527,14 @@ public final class Session {
         notebook = new Notebook(db);
         structures.whenSighting((world, sighting) -> notebook.rememberStructure(sighting, world), worldName);
         foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
-            crew, steward, tutor, zones, results, db, notebook, log);
+            shared.routePlans(), crew, steward, tutor, zones, results, db, notebook, log);
         gatherer.whenIdle(foreman::glance);
         questions = new Questions(new Choices(helper)::show);
         supervisor = new Supervisor(helper, notebook, board, fighter::engaged, fighter::running,
             System::currentTimeMillis);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
-            new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, questions, reactions,
-                Names::biome, notebook).all(),
+            new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
+                reactions, Names::biome, notebook).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
             helper::name, fires, notebook, supervisor,
             () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());
