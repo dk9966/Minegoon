@@ -394,11 +394,11 @@ routes:
   suite_bread:
     goal:
       item: bread
-      count: 1
+      count: 3
     summary: Craft bread from wheat.
     steps:
     - title: Craft bread
-      done: ≥1 bread
+      done: ≥3 bread
       state:
         world: lane
         dimension: overworld
@@ -411,7 +411,7 @@ routes:
         effects: []
         items:
         - id: wheat
-          count: 3
+          count: 9
           slot: hotbar.0
         - id: crafting_table
           count: 1
@@ -874,7 +874,7 @@ routes:
     summary: Craft eyes from pearls and blaze powder.
     steps:
     - title: Craft eyes of ender
-      done: ≥12 eye_of_ender
+      done: ≥12 ender_eye
       state:
         world: lane
         dimension: overworld
@@ -918,7 +918,7 @@ routes:
         saturation: 5
         effects: []
         items:
-        - id: eye_of_ender
+        - id: ender_eye
           count: 16
           slot: hotbar.0
         - id: iron_pickaxe
@@ -964,7 +964,7 @@ routes:
         saturation: 5
         effects: []
         items:
-        - id: eye_of_ender
+        - id: ender_eye
           count: 12
           slot: hotbar.0
       where: Stronghold portal room

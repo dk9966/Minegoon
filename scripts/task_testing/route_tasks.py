@@ -46,6 +46,7 @@ def _slug(title: str) -> str:
 # Route-plan item ids that are not Minecraft ids.
 ITEM_ALIASES = {
     "raw_beef": "beef",
+    "eye_of_ender": "ender_eye",
     "gold_helmet": "golden_helmet",
     "gold_chestplate": "golden_chestplate",
     "gold_leggings": "golden_leggings",
