@@ -32,4 +32,4 @@ _None (no lab run)._
 
 1. On agents-1: `OPENROUTER_API_KEY=… PREMIUM_JUDGE=1 infra/agents/run-task-pass.sh fix-loop-1 quick`
 2. Read premium judge + this doc → patch planner/harness/plans → set `FIX_LOOP_CHANGES` → `fix-loop-2` retest.
-3. Deploy plugin jar to Apex after Java changes (`AGENTS.md`).
+3. Deploy plugin jar to Apex after Java changes (`AGENTS.md`). **Done:** merged branch `apex/live-fix-loop-8d44` deploy `5d6fe7a` (trip-setup + route/live stack) — **restart Apex** from the panel to load the jar.
