@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Per-task testing: full tasks and isolated plan steps with visual review.
+
+    task_tests.py list
+    task_tests.py validate
+    task_tests.py quick
+    task_tests.py <pass-id> [task,task,...] [--mode full|step|both] [--step STEP_ID] [--repeats N]
+
+Default: all enabled catalog tasks, mode=full, 3 repeats, VISUAL_REVIEW=1.
+"""
+from __future__ import annotations
+
+import atexit
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import long_tasks as lt
+from task_testing.plans import list_task_ids, load_catalog
+from task_testing.runner import REPEATS, run_pass
+
+
+def _parse_flags(argv: list[str]) -> tuple[list[str], dict]:
+    flags: dict = {}
+    bare: list[str] = []
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "--mode" and index + 1 < len(argv):
+            flags["mode"] = argv[index + 1]
+            index += 2
+        elif token == "--step" and index + 1 < len(argv):
+            flags["step_id"] = argv[index + 1]
+            index += 2
+        elif token == "--repeats" and index + 1 < len(argv):
+            flags["repeats"] = int(argv[index + 1])
+            index += 2
+        else:
+            bare.append(token)
+            index += 1
+    return bare, flags
+
+
+def main() -> None:
+    argv = sys.argv[1:]
+    bare, flags = _parse_flags(argv)
+    if bare and bare[0] in ("list", "validate", "quick"):
+        command = bare[0]
+    else:
+        command = "run"
+
+    profiles, plans = load_catalog()
+    del profiles
+
+    if command == "list":
+        for task_id in list_task_ids(plans, None):
+            plan = plans[task_id]
+            steps = ", ".join(step.id for step in plan.steps) or "-"
+            print(f"{task_id}  profile={plan.profile.name}  steps=[{steps}]")
+        return
+
+    if command == "validate":
+        list_task_ids(plans, None)
+        print(f"Catalog OK ({len(plans)} tasks).")
+        return
+
+    if command == "quick":
+        pass_id = "quick"
+        os.environ.setdefault("VISUAL_REVIEW", "1")
+        os.environ.setdefault("VISUAL_REVIEW_SNAPSHOTS_ONLY", "1")
+        os.environ["TASK_TEST_REPEATS"] = "1"
+        task_ids = ["skill-stone", "skill-bedrock"]
+        mode = "full"
+        step_id = None
+    else:
+        pass_id = bare[0] if bare else "1"
+        only = set(bare[1].split(",")) if len(bare) > 1 else None
+        task_ids = list_task_ids(plans, only)
+        mode = flags.get("mode", "full")
+        step_id = flags.get("step_id")
+        if flags.get("repeats"):
+            os.environ["TASK_TEST_REPEATS"] = str(flags["repeats"])
+        if step_id and mode == "full":
+            sys.exit("--step requires --mode step or both")
+
+    def docker_ok() -> bool:
+        try:
+            return subprocess.run(["docker", "info"], capture_output=True).returncode == 0
+        except FileNotFoundError:
+            return False
+
+    if command != "quick" and not docker_ok():
+        sys.exit("Docker is required for task_tests run. Use: task_tests.py validate")
+
+    if command == "quick" and not docker_ok():
+        print("Docker not available; catalog validate only.")
+        return
+
+    os.environ.setdefault("VISUAL_REVIEW", "1")
+    lt.take_lock()
+    atexit.register(lt.release_lock)
+    jar = lt.build()
+    if lt.stop_practice():
+        atexit.register(lt.start_practice)
+    atexit.register(lt.stop_started)
+    for name in ("minegoon-lab-a", "minegoon-lab-b", "minegoon-lab-c", lt.CONTAINER, "minegoon-lab-template"):
+        subprocess.run(["docker", "stop", name], capture_output=True)
+
+    repeats = int(os.environ.get("TASK_TEST_REPEATS", os.environ.get("REPEATS", "3")))
+    lt.say(f"Task pass {pass_id}: {len(task_ids)} tasks, mode={mode}, repeats={repeats}")
+    records = run_pass(
+        pass_id=str(pass_id),
+        task_ids=task_ids,
+        plans=plans,
+        mode=mode,
+        step_filter=step_id,
+        jar=jar,
+    )
+    cost = sum((row.get("visual_review") or {}).get("cost_usd", 0) for row in records)
+    lt.say(f"Done. {len(records)} trips. Vision ${cost:.4f}. See scripts/results/task-tests/pass-{pass_id}/")
+
+
+if __name__ == "__main__":
+    main()

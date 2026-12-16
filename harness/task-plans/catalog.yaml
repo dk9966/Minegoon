@@ -1,0 +1,157 @@
+version: 1
+profiles:
+  overworld_flat:
+    level_type: minecraft:flat
+    allow_nether: false
+    allow_end: false
+  full_dimensions:
+    level_type: minecraft:normal
+    allow_nether: true
+    allow_end: true
+
+tasks:
+  stone-pick:
+    profile: overworld_flat
+    full: {count: 1, item: stone_pickaxe, timeout: 480}
+    steps:
+      - id: logs
+        label: Punch logs
+        expected_sec: 45
+        done_match: log
+        isolate: {count: 4, item: oak_log, timeout: 120, kit: [], spot: skills}
+      - id: cobble
+        label: Mine cobblestone
+        expected_sec: 90
+        done_match: cobblestone
+        isolate: {count: 16, item: cobblestone, timeout: 180, kit: [wooden_pickaxe:1], spot: skills}
+
+  iron:
+    profile: overworld_flat
+    full: {count: 3, item: iron_ingot, timeout: 720}
+    steps:
+      - id: fuel
+        label: Gather fuel
+        expected_sec: 60
+        done_match: coal
+        isolate: {count: 8, item: coal, timeout: 300, kit: [stone_pickaxe:1], spot: skills}
+      - id: smelt
+        label: Smelt iron
+        expected_sec: 180
+        done_match: iron_ingot
+        isolate: {count: 3, item: raw_iron, timeout: 480, kit: [stone_pickaxe:1, furnace:1, coal:16], spot: skills}
+
+  bucket:
+    profile: overworld_flat
+    full: {count: 1, item: bucket, timeout: 720}
+    steps:
+      - id: ingots
+        label: Smelt iron for bucket
+        expected_sec: 200
+        done_match: iron_ingot
+        isolate: {count: 3, item: iron_ingot, timeout: 600, kit: [stone_pickaxe:1, furnace:1, coal:16], spot: skills}
+
+  shield:
+    profile: overworld_flat
+    full: {count: 1, item: shield, timeout: 720}
+    steps:
+      - id: planks
+        label: Planks for shield
+        expected_sec: 60
+        done_match: plank
+        isolate: {count: 8, item: oak_planks, timeout: 180, kit: [stone_axe:1], spot: skills}
+
+  torches:
+    profile: overworld_flat
+    full: {count: 32, item: torch, timeout: 720}
+    steps:
+      - id: coal
+        label: Mine coal
+        expected_sec: 90
+        done_match: coal
+        isolate: {count: 8, item: coal, timeout: 300, kit: [stone_pickaxe:1], spot: skills}
+
+  water:
+    profile: overworld_flat
+    full: {count: 1, item: water_bucket, timeout: 900}
+    steps:
+      - id: bucket
+        label: Craft bucket
+        expected_sec: 240
+        done_match: bucket
+        isolate: {count: 1, item: bucket, timeout: 600, kit: [stone_pickaxe:1, furnace:1, coal:16], spot: skills}
+
+  beef:
+    profile: overworld_flat
+    full: {count: 4, item: cooked_beef, timeout: 900}
+    steps:
+      - id: hunt
+        label: Hunt beef
+        expected_sec: 120
+        done_match: beef
+        isolate: {count: 3, item: beef, timeout: 300, kit: [stone_sword:1], spot: skills}
+
+  bread:
+    profile: overworld_flat
+    full: {count: 3, item: bread, timeout: 1080}
+    steps:
+      - id: wheat
+        label: Harvest wheat
+        expected_sec: 180
+        done_match: wheat
+        isolate: {count: 3, item: wheat, timeout: 600, kit: [stone_hoe:1, wheat_seeds:16], spot: skills}
+
+  bed:
+    profile: overworld_flat
+    full: {count: 1, item: white_bed, timeout: 900}
+    steps:
+      - id: wool
+        label: Gather wool
+        expected_sec: 120
+        done_match: wool
+        isolate: {count: 2, item: white_wool, timeout: 300, kit: [stone_sword:1], spot: skills}
+
+  string:
+    profile: overworld_flat
+    full: {count: 4, item: string, timeout: 900}
+    steps:
+      - id: spiders
+        label: Fight spiders
+        expected_sec: 180
+        done_match: string
+        isolate: {count: 4, item: string, timeout: 600, kit: [stone_sword:1, shield:1], spot: skills}
+
+  diamonds:
+    profile: overworld_flat
+    full: {count: 3, item: diamond, timeout: 1200}
+    steps:
+      - id: deep
+        label: Mine diamonds
+        expected_sec: 600
+        done_match: diamond
+        isolate:
+          count: 1
+          item: diamond
+          timeout: 900
+          kit:
+            - iron_pickaxe:1
+            - stone_axe:1
+            - shield:1
+            - cooked_beef:12
+            - cobblestone:64
+          spot: skills
+
+  # Smoke tasks (skills suite) — fast harness checks
+  skill-stone:
+    profile: overworld_flat
+    full: {count: 16, item: cobblestone, timeout: 180, kit: [wooden_pickaxe:1], spot: skills}
+
+  skill-bedrock:
+    profile: overworld_flat
+    full: {count: 1, item: bedrock, timeout: 120, impossible: true, spot: skills}
+
+  ender-dragon:
+    profile: full_dimensions
+    enabled: false
+  # Placeholder until the dragon sequential plan merges. When enabled:
+  #   full: {said: "defeat the ender dragon", timeout: 7200}
+  #   steps: [ ... with done_match per phase ... ]
