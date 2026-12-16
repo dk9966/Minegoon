@@ -82,8 +82,9 @@ class TripRecorder:
         self.frames.append({"at": point["at"], "json": snap_copy, "png": png})
 
     def _pull_snapshot(self) -> None:
+        # rcon(name, *args): the first argument is the container/server name.
         result = self.rcon(
-            "minegoon", "lane", self.lane_name, "snapshot",
+            "minegoon-lab", "minegoon", "lane", self.lane_name, "snapshot",
         )
         if result.returncode != 0:
             raise RuntimeError((result.stdout or result.stderr or "snapshot failed").strip())
@@ -226,8 +227,10 @@ def finish_trip(
         (trip_dir / "review" / "frames").mkdir(parents=True, exist_ok=True)
         for index, frame in enumerate(recorder.frames):
             png = frame.get("png")
-            if png and png.exists():
-                shutil.copy(png, trip_dir / "review" / "frames" / f"{index:04d}.png")
+            target = trip_dir / "review" / "frames" / f"{index:04d}.png"
+            # frames are already written into review/frames, so only copy when the source differs
+            if png and png.exists() and png.resolve() != target.resolve():
+                shutil.copy(png, target)
     record["visual_review"] = review
     return review
 

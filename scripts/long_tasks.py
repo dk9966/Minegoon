@@ -1001,7 +1001,8 @@ def run_one(
     elif task.said:
         command = ["ask", f"{lane.helper}, {task.said}"]
     else:
-        command = ["get", str(task.count), task.item]
+        # "log" is a route-plan family name, not an item id; jungle_log, the tree type beside spawn in this world.
+        command = ["get", str(task.count), "jungle_log" if task.item == "log" else task.item]
     launch = rcon(CONTAINER, "minegoon", "lane", lane.name, *command)
     if task.said and "OpenRouter key" in launch.stdout:
         raise RuntimeError("the agent suite needs OPENROUTER_API_KEY or openrouter.api-key in the lab's config.yml")
