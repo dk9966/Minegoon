@@ -50,6 +50,41 @@ Quick runs `suite_stone_pickaxe__0` and `suite_bread__0` only. Full step loop: `
 - Wired `load_task_plans()` → route steps; smoke task ids updated.
 - Apex deploy still on older jar until next plugin deploy after verification.
 
+## Pass fix-loop-1 (agents-1 run + harness merge)
+
+- **When:** 2026-12-16
+- **Revision:** `3e8e763` on `cursor/per-task-testing-8d44` (includes agents-1 harness merge `f599673`)
+- **Runner:** agents-1 — real run **0/2** quick (`stone_pickaxe`, `bread`)
+- **Owner re-run:**
+
+```bash
+export OPENROUTER_API_KEY=...
+export FIX_LOOP_CHANGES="3e8e763 fix-loop-1 harness + plugin fixes (spawn, pass checks, vision)"
+cd /srv/agents/repos/Minegoon && git fetch && git checkout cursor/per-task-testing-8d44 && git pull
+PREMIUM_JUDGE=1 infra/agents/run-task-pass.sh fix-loop-2 quick
+```
+
+### Diagnosed (0/2)
+
+1. Suffocation at spawn y=64 (terrain column).
+2. `said` used step `where` (“Table”) → crafted crafting table instead of bread.
+3. Pass counted on conversation end, not inventory/done check.
+4. `REPEATS` read at import → quick ran 3×.
+5. `task_tests.py` not executable → `document-pass` failed.
+6. No PNG/MP4 (lane snapshot + frames).
+7. `UUID id cannot be null`, cross-world distance on `come`, plan stalls.
+
+### Fixes in `3e8e763`
+
+- **Trip-setup:** safe surface (highest solid + air feet/head) in `TripSetup.java`.
+- **Routes:** step tasks use `get` (no `said` / `where` text).
+- **Pass:** `goal_check.py` inventory verification; terminal task/mission wait loop.
+- **Repeats:** `test_repeats()` at run time; `task_tests.py` executable.
+- **Vision:** explicit `lane snapshot`; trip `spectator.mp4` + frame PNG copies.
+- **Plugin:** console `come` uses task home; `GearTools` skips null owner; `Homecoming` same-world distance.
+
+Apex jar deploy tracks live merge branch after `./gradlew test` (restart panel).
+
 ## Pass fix-loop-0
 
 - **When:** 2026-12-16 (harness only)

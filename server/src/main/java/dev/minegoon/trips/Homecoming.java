@@ -150,7 +150,8 @@ public final class Homecoming {
     private boolean within(UUID player, Location fallback, double distance) {
         return body.main().call(() -> {
             Location now = whereIs(player, fallback);
-            return now != null && body.player().getLocation().distance(now) <= distance;
+            Location at = body.player().getLocation();
+            return now != null && now.getWorld().equals(at.getWorld()) && at.distance(now) <= distance;
         });
     }
 

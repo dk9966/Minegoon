@@ -20,9 +20,12 @@ from task_testing.route_tasks import load_task_plans
 from task_testing.progress_store import append_trip, export_dashboard, write_committed_summary
 from task_testing.report import write_history_dashboard, write_pass_report
 from task_testing.stack import apply_full_stack_defaults, warn_if_vision_unavailable
+from task_testing.goal_check import inventory_goal_problem
 from task_testing.trip_setup_runner import apply_trip_setup
 
-REPEATS = int(os.environ.get("TASK_TEST_REPEATS", os.environ.get("REPEATS", "3")))
+
+def test_repeats() -> int:
+    return int(os.environ.get("TASK_TEST_REPEATS", os.environ.get("REPEATS", "3")))
 
 
 def _spot(iso_spot: str, repeat: int) -> tuple[int, int]:
@@ -50,14 +53,25 @@ def task_from_spec(
         plan_timeout = int(spec["timeout"])
         timeout = min(plan_timeout, step_hard_cap(float(spec.get("expected_sec", 60))))
         expected, hard = int(spec.get("expected_sec", 60)), step_hard_cap(float(spec.get("expected_sec", 60)))
+    item = str(spec["item"])
+    count = int(spec["count"])
+    impossible = bool(spec.get("impossible"))
+    check = None
+    if mode == "step":
+
+        def _check(record: dict) -> str:
+            return inventory_goal_problem(item=item, count=count, impossible=impossible, record=record)
+
+        check = _check
     return lt.Task(
         id=task_id,
-        count=int(spec["count"]),
-        item=str(spec["item"]),
+        count=count,
+        item=item,
         timeout=timeout,
         kit=tuple(spec.get("kit") or ()),
-        impossible=bool(spec.get("impossible")),
+        impossible=impossible,
         said=spec.get("said"),
+        check=check,
     )
 
 
@@ -245,8 +259,9 @@ def run_pass(
                 if not iso:
                     continue
                 step_task = task_from_spec(f"{task_id}:{step.id}", iso, mode="step", step=step)
-                for repeat in range(1, REPEATS + 1):
-                    lt.say(f"[task-tests] {task_id} step {step.id} r{repeat}/{REPEATS}")
+                repeats = test_repeats()
+                for repeat in range(1, repeats + 1):
+                    lt.say(f"[task-tests] {task_id} step {step.id} r{repeat}/{repeats}")
                     if repeat > 1:
                         lt.put_world_back(lane)
                     record = run_trip(

@@ -37,7 +37,7 @@ from task_testing.caps import step_enforced_cap, step_generous_cap
 from task_testing.plans import list_task_ids
 from task_testing.route_tasks import load_task_plans
 from task_testing.plans_gate import require_fix_loop_allowed, validate_note
-from task_testing.runner import REPEATS, run_pass
+from task_testing.runner import run_pass, test_repeats
 from task_testing.progress_store import export_dashboard, rebuild_sqlite_from_jsonl, write_committed_summary
 from task_testing.stack import apply_full_stack_defaults
 
@@ -226,7 +226,7 @@ def main() -> None:
     for name in ("minegoon-lab-a", "minegoon-lab-b", "minegoon-lab-c", lt.CONTAINER, "minegoon-lab-template"):
         subprocess.run(["docker", "stop", name], capture_output=True)
 
-    repeats = int(os.environ.get("TASK_TEST_REPEATS", os.environ.get("REPEATS", "3")))
+    repeats = test_repeats()
     lt.say(f"Task pass {pass_id}: {len(task_ids)} tasks, mode={mode}, repeats={repeats}")
     lt.ensure_template(jar)  # agents-1: fresh checkout has no infra/lab/template yet
     records = run_pass(

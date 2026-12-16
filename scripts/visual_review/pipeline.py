@@ -220,6 +220,14 @@ def finish_trip(
         "time_wasters": _rank_issues(issues, task_id, record.get("repeat", 0)),
     }
     (trip_dir / "review.json").write_text(json.dumps(review, indent=2) + "\n")
+    frame_pngs = [frame["png"] for frame in recorder.frames if frame.get("png")]
+    if frame_pngs:
+        write_clip(frame_pngs, trip_dir / "spectator.mp4")
+        (trip_dir / "review" / "frames").mkdir(parents=True, exist_ok=True)
+        for index, frame in enumerate(recorder.frames):
+            png = frame.get("png")
+            if png and png.exists():
+                shutil.copy(png, trip_dir / "review" / "frames" / f"{index:04d}.png")
     record["visual_review"] = review
     return review
 

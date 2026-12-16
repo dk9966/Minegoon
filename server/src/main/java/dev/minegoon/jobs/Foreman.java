@@ -370,7 +370,9 @@ public final class Foreman {
     public synchronized void come(UUID player) {
         pauseActive("called over by a player");
         launch("come", () -> {
-            crew.homecoming().comeTo(player);
+            Location fallback = board.current().map(Task::home).or(() -> board.latest().map(Task::home))
+                .orElseGet(() -> body.main().call(() -> body.player().getLocation()));
+            crew.homecoming().goBack(player, player == null ? fallback : null);
             say("Here.");
         });
     }

@@ -174,7 +174,6 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
                 "item": item,
                 "spot": "spawn",
                 "setup": setup,
-                "said": step.get("where") or route.get("summary"),
             }
 
             tasks[task_id] = TaskPlan(

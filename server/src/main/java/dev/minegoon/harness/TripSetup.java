@@ -22,6 +22,7 @@ import org.bukkit.Difficulty;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -83,6 +84,7 @@ public final class TripSetup {
         }
         if (spec.has("position")) {
             errors.addAll(teleport(player, spec.getAsJsonObject("position")));
+            errors.addAll(ensureSafeSurface(player));
         }
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
@@ -127,6 +129,9 @@ public final class TripSetup {
         }
         if (spec.has("world")) {
             errors.addAll(verifyWorld(player.getWorld(), spec.getAsJsonObject("world")));
+        }
+        if (spec.has("position")) {
+            errors.addAll(verifySafeSurface(player));
         }
         return errors;
     }
@@ -192,6 +197,39 @@ public final class TripSetup {
         float pitch = position.has("pitch") ? position.get("pitch").getAsFloat() : player.getLocation().getPitch();
         player.teleport(new Location(player.getWorld(), x, y, z, yaw, pitch));
         return List.of();
+    }
+
+    /** Stand on top of the highest solid column with air for feet and head. */
+    private static List<String> ensureSafeSurface(Player player) {
+        World world = player.getWorld();
+        int x = player.getLocation().getBlockX();
+        int z = player.getLocation().getBlockZ();
+        int top = world.getHighestBlockYAt(x, z);
+        Location here = player.getLocation();
+        for (int y = top + 1; y <= top + 5; y++) {
+            if (safeStand(world, x, y, z)) {
+                player.teleport(new Location(world, x + 0.5, y, z + 0.5, here.getYaw(), here.getPitch()));
+                return List.of();
+            }
+        }
+        return List.of("no safe surface at " + x + " " + z + " (top block y=" + top + ")");
+    }
+
+    private static List<String> verifySafeSurface(Player player) {
+        World world = player.getWorld();
+        int x = player.getLocation().getBlockX();
+        int y = player.getLocation().getBlockY();
+        int z = player.getLocation().getBlockZ();
+        return safeStand(world, x, y, z) ? List.of() : List.of("helper is inside blocks at " + x + " " + y + " " + z);
+    }
+
+    private static boolean safeStand(World world, int x, int y, int z) {
+        return standPassable(world.getBlockAt(x, y, z)) && standPassable(world.getBlockAt(x, y + 1, z))
+            && !standPassable(world.getBlockAt(x, y - 1, z));
+    }
+
+    private static boolean standPassable(Block block) {
+        return block.isPassable() || block.isLiquid();
     }
 
     private static List<String> applyInventory(Player player, JsonObject inventory) {

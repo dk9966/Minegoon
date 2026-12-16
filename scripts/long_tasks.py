@@ -425,10 +425,28 @@ def new_results(data: Path, lane: str | None, before: int) -> list[dict]:
     return lines
 
 
+_TASK_DONE = frozenset({"done", "blocked", "cancelled"})
+_MISSION_DONE = frozenset({"done", "blocked", "cancelled", "failed"})
+
+
+def _terminal_status(line: dict, *, allowed: frozenset[str]) -> bool:
+    return str(line.get("status") or "").lower() in allowed
+
+
+def task_finished(lines: list[dict]) -> bool:
+    """True when the latest plain-get task line is terminal (not merely posted)."""
+    for line in reversed(lines):
+        if "task" in line and "mission_id" not in line:
+            return _terminal_status(line, allowed=_TASK_DONE)
+    return False
+
+
 def conversation_end(lines: list[dict]) -> dict | None:
-    """What ends a spoken request: its mission, the task a plain get started, or a desk turn that started neither."""
-    for line in lines:
-        if "mission" in line or ("task" in line and "mission_id" not in line):
+    """Spoken request: mission ended, plain get finished, or desk refused without starting work."""
+    for line in reversed(lines):
+        if "mission" in line and _terminal_status(line, allowed=_MISSION_DONE):
+            return line
+        if "task" in line and "mission_id" not in line and _terminal_status(line, allowed=_TASK_DONE):
             return line
         turn = line.get("desk")
         if turn and not (turn["ok"] and turn["tool"] in ("start_mission", "get")):
@@ -994,7 +1012,7 @@ def run_one(
     lines: list[dict] = []
     while True:
         lines = new_results(lane.data, lane.name, before)
-        if conversation_end(lines) if task.said else lines:
+        if conversation_end(lines) if task.said else task_finished(lines):
             outcome = "finished"
             break
         if not running(CONTAINER):
@@ -1064,8 +1082,19 @@ def run_one(
         "chat": new_chat(lane.data, offset, lane.helper),
         "events": events,
         "samples": samples,
-        "success": status.lower() == ("blocked" if task.impossible else "done"),
     }
+    from task_testing.goal_check import inventory_goal_problem
+
+    if task.check:
+        record["problem"] = task.check(record)
+    else:
+        record["problem"] = inventory_goal_problem(
+            item=task.item,
+            count=task.count,
+            impossible=task.impossible,
+            record=record,
+        )
+    record["success"] = not record["problem"]
     apply_visual_review(recorder, out, record, lane, started, lane.data)
     write_trip(out, record)
     note = hint(record)
@@ -1167,7 +1196,7 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         status = "answered" if end["desk"]["ok"] else "refused"
         reason = end["desk"]["said"]
     else:
-        status, reason = end["status"], end.get("reason")
+        status, reason = end.get("status", outcome), end.get("reason")
     try:
         events = events_since(lane.data, lane.name, started)
     except (OSError, sqlite3.Error) as error:
@@ -1200,7 +1229,10 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "events": events,
         "samples": samples,
     }
-    record["problem"] = task.check(record) if task.check else ""
+    if outcome != "finished":
+        record["problem"] = outcome
+    else:
+        record["problem"] = task.check(record) if task.check else ""
     record["success"] = not record["problem"]
     write_trip(out, record)
     mark = lane.helper.removeprefix(HELPER + "-")

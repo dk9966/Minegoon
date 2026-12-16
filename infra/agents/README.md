@@ -2,6 +2,8 @@
 
 Owner box: Java 25, Xvfb, ffmpeg; repo at `/srv/agents/repos/Minegoon`; artifacts under `/srv/agents/runs/minegoon/`.
 
+**No Docker:** agents-1 runs Paper via the lab-cache **docker shim** (Paper 26.3 on Java 25 + RCON). It lives at `/srv/agents/runs/minegoon/lab-cache/docker`; `launch-pass.sh` prepends that directory to `PATH` before task tests. Cloud agents cannot commit the shim binary; keep harness RCON/`long_tasks.CONTAINER` compatible with the shim.
+
 ```bash
 export OPENROUTER_API_KEY=...
 export FIX_LOOP_CHANGES="Describe fixes landed before this run"

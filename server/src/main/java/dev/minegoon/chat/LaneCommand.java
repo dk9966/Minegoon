@@ -40,6 +40,7 @@ public final class LaneCommand implements TabExecutor {
             case "spar" -> spar(sender, session, args);
             case "goto" -> go(sender, session, args);
             case "trip-setup" -> session.tripSetup(sender);
+            case "snapshot" -> session.harnessSnapshot(sender);
             default -> session.admin().onCommand(sender, command, label, Arrays.copyOfRange(args, 2, args.length));
         }
         return true;
