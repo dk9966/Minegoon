@@ -114,5 +114,14 @@ def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:
         if not block:
             return "no position samples"
         dist = max(abs(block[0] - SPAWN_BLOCK[0]), abs(block[2] - SPAWN_BLOCK[1]))
-        return "" if dist <= int(spec.get("radius", 8)) else f"ended {dist} blocks from spawn"
+        if dist > int(spec.get("radius", 8)):
+            return f"ended {dist} blocks from spawn"
+        blocks = [p["block"] for p in record.get("samples") or [] if p.get("block")]
+        first = blocks[0]
+        start = max(abs(first[0] - SPAWN_BLOCK[0]), abs(first[2] - SPAWN_BLOCK[1]))
+        if start <= int(spec.get("radius", 8)) and float(record.get("seconds") or 0) <= 1:
+            # fix-loop-3 diamond_return__0: setup put it at spawn holding the 3 diamonds,
+            # so the goal was already met before the helper did anything.
+            return f"start state already met goal (at spawn with {have} {spec['item']}, 0s): setup artifact"
+        return ""
     return f"unknown done spec {kind}"
