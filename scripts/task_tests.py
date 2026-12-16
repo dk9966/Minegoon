@@ -24,7 +24,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import long_tasks as lt
-from task_testing.caps import FULL_HARD_CAP, STEP_HARD_CAP, catalog_violations
+from task_testing.caps import FULL_HARD_CAP, STEP_HARD_CAP, catalog_full_cap_notes, catalog_violations
 from task_testing.plans import list_task_ids, load_catalog
 from task_testing.runner import REPEATS, run_pass
 from task_testing.progress_store import export_dashboard, rebuild_sqlite_from_jsonl, write_committed_summary
@@ -81,6 +81,8 @@ def main() -> None:
             for line in violations:
                 print(f"  - {line}", file=sys.stderr)
             sys.exit(1)
+        for note in catalog_full_cap_notes(plans):
+            print(f"note: {note}")
         print(f"Catalog OK ({len(plans)} tasks). Caps: step={STEP_HARD_CAP}s full={FULL_HARD_CAP}s")
         return
 

@@ -12,7 +12,7 @@ if str(SCRIPTS) not in sys.path:
 
 import long_tasks as lt
 from task_testing.analyze import first_wrong, match_step_durations, top_waster
-from task_testing.caps import STEP_HARD_CAP, bounded_timeout, cap_for_mode
+from task_testing.caps import bounded_timeout, cap_for_mode
 from task_testing.failure_memory import ensure_harness_db, export_counts, merge_harness_into_lane, record_from_trip
 from task_testing.history import pass_dir
 from task_testing.plans import StepPlan, TaskPlan, WorldProfile

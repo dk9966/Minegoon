@@ -20,18 +20,11 @@ def bounded_timeout(plan_seconds: int, mode: str) -> tuple[int, int]:
 
 
 def catalog_violations(plans: dict[str, TaskPlan]) -> list[str]:
-    """Steps or full runs whose catalog timeout exceeds the hard cap (split the step in YAML)."""
+    """Step isolates whose catalog timeout exceeds the hard cap (split the step in YAML)."""
     issues: list[str] = []
     for task_id, plan in plans.items():
         if not plan.enabled:
             continue
-        if plan.full:
-            full_timeout = int(plan.full.get("timeout", 0))
-            if full_timeout > FULL_HARD_CAP:
-                issues.append(
-                    f"{task_id} full timeout {full_timeout}s > FULL_HARD_CAP {FULL_HARD_CAP}s "
-                    f"(lower full.timeout or raise TASK_TEST_FULL_CAP_SECONDS for rare runs)"
-                )
         for step in plan.steps:
             iso = step.isolate or {}
             if not iso:
@@ -43,3 +36,18 @@ def catalog_violations(plans: dict[str, TaskPlan]) -> list[str]:
                     f"STEP_HARD_CAP {STEP_HARD_CAP}s — split into smaller steps"
                 )
     return issues
+
+
+def catalog_full_cap_notes(plans: dict[str, TaskPlan]) -> list[str]:
+    """Full-run catalog timeouts above the harness cap (runtime clamps; informational)."""
+    notes: list[str] = []
+    for task_id, plan in plans.items():
+        if not plan.enabled or not plan.full:
+            continue
+        full_timeout = int(plan.full.get("timeout", 0))
+        if full_timeout > FULL_HARD_CAP:
+            notes.append(
+                f"{task_id} full catalog timeout {full_timeout}s will run at most {FULL_HARD_CAP}s "
+                f"(TASK_TEST_FULL_CAP_SECONDS)"
+            )
+    return notes

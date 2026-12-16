@@ -160,6 +160,10 @@ def build_trip_record(
         "review_findings": review_findings,
         "time_wasters": time_wasters,
         "step_timings": enriched.get("step_timings") or [],
+        "hard_cap_sec": enriched.get("hard_cap_sec"),
+        "plan_timeout_sec": enriched.get("plan_timeout_sec"),
+        "timeout_enforced_sec": enriched.get("timeout_enforced_sec"),
+        "plan_exceeds_cap": enriched.get("plan_exceeds_cap"),
         "artifacts": collect_artifacts(out, enriched),
     }
 
