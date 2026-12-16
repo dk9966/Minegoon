@@ -302,6 +302,12 @@ public final class Session {
         sender.sendMessage("Wrote " + file.getFileName() + " for " + helper.name() + ".");
     }
 
+    /** Stops work on this lane, with a reason recorded in results (harness timeouts, player stop, etc.). */
+    public void haltTrip(CommandSender sender, String reason) {
+        foreman.stop(reason);
+        sender.sendMessage("Stopped.");
+    }
+
     /** Starts a mission directly (lab harness), bypassing the front desk. */
     public void mission(CommandSender sender, String request) {
         if (!online()) {

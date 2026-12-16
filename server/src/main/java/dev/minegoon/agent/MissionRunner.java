@@ -93,8 +93,11 @@ public final class MissionRunner {
         carries, and Body in Now. Health only comes back while food is 18 or more, so food is what keeps it
         alive; a full stock is 20 food points, about three cooked meats. On its own the helper eats whenever it
         is hurt, picks off animals it passes while short of a full stock, and hunts once its food is gone, but
-        you choose what comes next: when Body names a need, call recover before anything that sends the helper
-        out into the world.
+        you choose what comes next: call recover only when Body says health is low or the helper is out of edible
+        food with a food bar under 18. Do not hunt or get cooked meat when the bar is 14 or higher and food is already
+        in the inventory. For nether portals with obsidian and flint and steel, call build_nether_portal — do not
+        get_items for more obsidian. For strongholds use follow_ender_eye; for the End use activate_end_portal. For
+        reaching mining depth, use get_items with search cave and peak only — never strip or branch mine for ore.
         When the request leaves a choice open that changes the plan, such as where to take it from, and a wrong
         guess would waste a long trip, ask_player, best before write_plan; otherwise decide yourself. Never ask
         what look_around, inventory or plan_preview can tell, or what the player already answered.

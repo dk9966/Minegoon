@@ -64,7 +64,8 @@ def parse_done_spec(done: str) -> dict[str, Any]:
     text = done.replace("minecraft:", "").lower().strip()
     m = re.search(r"feet at y\s*(?:≤|<=)\s*(-?\d+)", text)
     if m:
-        return {"kind": "y_at_most", "y": int(m.group(1))}
+        y = int(m.group(1))
+        return {"kind": "y_at_most", "y": y, "said_hint": f"enter caves and reach mining depth at about y {y}"}
     m = re.search(r"helper in dimension (\w+)", text)
     if m:
         return {"kind": "dimension", "dimension": m.group(1)}
@@ -269,7 +270,10 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
                 isolate["said"] = return_home_said
             elif ask_step:
                 # Ask for the named activity; use done_text for multi-item kit steps (fix-loop-2b iron kit).
-                isolate["said"] = done_text if done_spec and done_spec.get("kind") == "items" else title
+                if done_spec and done_spec.get("kind") == "y_at_most":
+                    isolate["said"] = done_spec.get("said_hint") or title
+                else:
+                    isolate["said"] = done_text if done_spec and done_spec.get("kind") == "items" else title
 
             tasks[task_id] = TaskPlan(
                 id=task_id,

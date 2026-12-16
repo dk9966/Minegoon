@@ -1025,7 +1025,7 @@ def run_one(
         now = time.time()
         if now - started >= task.timeout:
             outcome = "timeout"
-            rcon(CONTAINER, "minegoon", "lane", lane.name, "stop")
+            rcon(CONTAINER, "minegoon", "lane", lane.name, "stop", "harness", "trip", "timeout")
             time.sleep(2)
             break
         if any("Say resume" in line for line in new_chat(lane.data, offset, lane.helper)):

@@ -170,7 +170,7 @@ final class HarnessWorlds {
 
     /** Below bedrock roof; prefer y 48–80 with air for body. */
     private static Location netherStand(World world, int x, int z) {
-        for (int[] offset : spiralOffsets(32)) {
+        for (int[] offset : spiralOffsets(64)) {
             int cx = x + offset[0];
             int cz = z + offset[1];
             Location stand = netherColumn(world, cx, cz);
@@ -186,7 +186,7 @@ final class HarnessWorlds {
         if (onNetherRoof(world, x, z)) {
             return null;
         }
-        for (int y = 90; y >= 32; y--) {
+        for (int y = 90; y >= 16; y--) {
             if (roofAbove(world, x, y, z)) {
                 continue;
             }

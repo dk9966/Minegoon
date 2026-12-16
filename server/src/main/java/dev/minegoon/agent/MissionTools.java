@@ -138,6 +138,10 @@ public final class MissionTools {
         String itemWords = args.text("item", "");
         ItemSet goals = ItemSet.resolve(itemWords)
             .orElseThrow(() -> new Args.Refused("there is no item called " + itemWords));
+        int holding = inspector.have(goals);
+        if (holding >= count) {
+            return Receipt.confirmed("get_items", "Already holding " + holding + " " + goals.name() + ".");
+        }
         Long carrying = mission.pending().map(Mission.Line::task).orElse(null);
         long taskId = carrying != null ? carrying : foreman.post(new Request(mission.owner(), mission.ownerName(),
             mission.home(), goals.storageKey(), count, orders, mission.id()));
