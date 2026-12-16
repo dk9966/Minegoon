@@ -39,9 +39,19 @@ scripts/task-tests.sh quick
 |--------|---------|
 | `scripts/results/task-tests/pass-<id>/report.md` | This pass: per-task and per-step pass rate, time vs expected, first wrong, top waster |
 | `scripts/results/task-tests/pass-<id>/records.json` | Raw trip records |
-| `scripts/results/task-tests/history.jsonl` | Append-only log across passes |
+| `scripts/results/task-tests/history.jsonl` | **Canonical append-only trip log** (full metrics, review findings, artifact paths) |
+| `scripts/results/task-tests/progress.sqlite` | Queryable mirror of `history.jsonl` (trips, moments, step timings) |
+| `scripts/results/task-tests/progress-export.json` | One-file dashboard feed (regenerated each pass and via `task_tests.py export`) |
+| `harness/progress-summary.json` | Small **committed** rollup: pass rate per task, top recurring failures |
 | `scripts/results/task-tests/failure-memory.sqlite` | Cross-pass failure index fed into helper memory |
-| `scripts/results/task-tests/dashboard.md` | Rolling pass rates and median times |
+| `scripts/results/task-tests/dashboard.md` | Human-readable rolling summary |
+
+Each JSONL row includes: pass/task/step/mode/repeat, revision, success, seconds, deaths, model calls, expected time, `first_wrong`, `top_waster`, vision cost, `review_findings`, `step_timings`, and `artifacts` with repo-relative paths to `review.json`, maps, and clips.
+
+```bash
+scripts/task-tests.sh export          # refresh progress-export.json + harness/progress-summary.json
+scripts/task-tests.sh rebuild-index   # rebuild progress.sqlite from history.jsonl
+```
 | Per-trip `review/` under each task folder | Visual review artifacts (same as long-tasks) |
 
 ## World profiles

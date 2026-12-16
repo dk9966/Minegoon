@@ -13,8 +13,9 @@ if str(SCRIPTS) not in sys.path:
 import long_tasks as lt
 from task_testing.analyze import first_wrong, match_step_durations, top_waster
 from task_testing.failure_memory import ensure_harness_db, export_counts, merge_harness_into_lane, record_from_trip
-from task_testing.history import append_entry, pass_dir
+from task_testing.history import pass_dir
 from task_testing.plans import StepPlan, TaskPlan, WorldProfile
+from task_testing.progress_store import append_trip, export_dashboard, write_committed_summary
 from task_testing.report import write_history_dashboard, write_pass_report
 from task_testing.stack import apply_full_stack_defaults, warn_if_vision_unavailable
 
@@ -104,20 +105,7 @@ def run_trip(
     }
     record_from_trip(enriched, task_id=plan.id, step_id=step.id if step else None)
     merge_harness_into_lane(lt.state_dir(lane.data, lane.name))
-    append_entry({
-        "pass_id": pass_id,
-        "task_id": plan.id,
-        "mode": mode,
-        "step_id": step.id if step else None,
-        "repeat": repeat,
-        "success": enriched["success"],
-        "seconds": enriched["seconds"],
-        "outcome": enriched.get("outcome"),
-        "revision": revision,
-        "first_wrong": enriched["first_wrong"],
-        "top_waster": enriched["top_waster"],
-        "vision_cost_usd": (enriched.get("visual_review") or {}).get("cost_usd", 0),
-    })
+    append_trip(enriched, out=out, pass_id=pass_id)
     return enriched
 
 
@@ -193,4 +181,7 @@ def run_pass(
                         records.append(record)
     write_pass_report(out, pass_id=pass_id, records=records)
     write_history_dashboard()
+    write_committed_summary()
+    export_path = export_dashboard()
+    lt.say(f"Progress export: {export_path}")
     return records

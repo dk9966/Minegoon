@@ -4,6 +4,8 @@
     task_tests.py list
     task_tests.py validate
     task_tests.py quick
+    task_tests.py export
+    task_tests.py rebuild-index
     task_tests.py <pass-id> [task,task,...] [--mode full|step|both] [--step STEP_ID] [--repeats N]
 
 Default: full stack (visual review + vision + inefficiency sampling + helper memory/supervisor),
@@ -24,6 +26,7 @@ if str(SCRIPTS) not in sys.path:
 import long_tasks as lt
 from task_testing.plans import list_task_ids, load_catalog
 from task_testing.runner import REPEATS, run_pass
+from task_testing.progress_store import export_dashboard, rebuild_sqlite_from_jsonl, write_committed_summary
 from task_testing.stack import apply_full_stack_defaults
 
 
@@ -51,7 +54,7 @@ def _parse_flags(argv: list[str]) -> tuple[list[str], dict]:
 def main() -> None:
     argv = sys.argv[1:]
     bare, flags = _parse_flags(argv)
-    if bare and bare[0] in ("list", "validate", "quick"):
+    if bare and bare[0] in ("list", "validate", "quick", "export", "rebuild-index"):
         command = bare[0]
     else:
         command = "run"
@@ -69,6 +72,19 @@ def main() -> None:
     if command == "validate":
         list_task_ids(plans, None)
         print(f"Catalog OK ({len(plans)} tasks).")
+        return
+
+    if command == "export":
+        path = export_dashboard()
+        summary = write_committed_summary()
+        print(f"Wrote {path}")
+        print(f"Updated {summary}")
+        return
+
+    if command == "rebuild-index":
+        count = rebuild_sqlite_from_jsonl()
+        write_committed_summary()
+        print(f"Rebuilt progress.sqlite from {count} JSONL rows")
         return
 
     if command == "quick":

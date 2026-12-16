@@ -7,6 +7,7 @@ if str(SCRIPTS) not in sys.path:
 
 from task_testing.analyze import match_step_durations
 from task_testing.failure_memory import ensure_harness_db, export_counts, record_from_trip
+from task_testing.progress_store import append_trip, build_trip_record
 from task_testing.plans import load_catalog
 
 
@@ -30,6 +31,32 @@ def test_match_steps():
     assert rows[1]["step_id"] == "cobble"
 
 
+def test_progress_record_shape():
+    import tempfile
+
+    enriched = {
+        "task_id": "skill-stone",
+        "task": "skill-stone",
+        "mode": "full",
+        "repeat": 1,
+        "iteration_rev": "abc",
+        "success": False,
+        "outcome": "timeout",
+        "seconds": 90,
+        "deaths": 1,
+        "model_calls": 2,
+        "first_wrong": "stuck",
+        "top_waster": "looped path",
+        "visual_review": {"cost_usd": 0.01, "issues": []},
+        "step_timings": [],
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        record = build_trip_record(enriched=enriched, out=out, pass_id="test")
+        assert record["trip_key"] == "test:skill-stone:full:full:r1"
+        assert record["deaths"] == 1
+
+
 def test_failure_memory_learns():
     ensure_harness_db()
     record_from_trip(
@@ -50,5 +77,6 @@ def test_failure_memory_learns():
 if __name__ == "__main__":
     test_catalog_loads()
     test_match_steps()
+    test_progress_record_shape()
     test_failure_memory_learns()
     print("task_testing ok")
