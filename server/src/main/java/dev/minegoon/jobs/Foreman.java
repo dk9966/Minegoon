@@ -57,6 +57,7 @@ import org.bukkit.Keyed;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
@@ -605,6 +606,13 @@ public final class Foreman {
         if (job.step() instanceof Step.Meal) {
             return false;
         }
+        if (task.goal() == Material.IRON_INGOT && inTheWorld(job.step())
+            && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1
+            && body.main().call(() -> body.player().getLocation().getY() < 40)) {
+            return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
+                "I need a stone pickaxe before mining iron.");
+        }
         if (!crew.retreat().needsMeal()) {
             feeding = false;
         } else if (!feeding && !task.goal().isEdible() && !onlyCraftingLeft(task)) {
@@ -703,6 +711,14 @@ public final class Foreman {
             return false;
         }
         if (!inTheWorld(job.step())) {
+            return false;
+        }
+        if (task.goal() == Material.ENDER_PEARL || task.goal() == Material.BLAZE_ROD
+            || task.goal() == Material.STONE_PICKAXE || task.goal() == Material.DIAMOND) {
+            return false;
+        }
+        if (task.goal() == Material.IRON_INGOT
+            && body.main().call(() -> body.player().getLocation().getY() < 32)) {
             return false;
         }
         if (body.main().call(() -> body.player().getLocation().getY() < 32)
@@ -891,6 +907,9 @@ public final class Foreman {
      * Asked once per task.
      */
     private boolean axe(Task task, Job job) {
+        if (task.goal() == Material.STONE_PICKAXE) {
+            return false;
+        }
         boolean bigLogJob = job.step() instanceof Step.Gather gather && gather.count() >= AXE_WORTH
             && gather.blocks().stream().anyMatch(Tag.LOGS::isTagged);
         if (!bigLogJob || axeDecided || inspector.have(AXES) > 0) {
@@ -1298,6 +1317,15 @@ public final class Foreman {
                 return false;
             }
         }
+        if (goal == Material.ENDER_PEARL) {
+            int missing = task.count() - have;
+            int gold = held(Material.GOLD_INGOT);
+            if (gold >= missing) {
+                adopt(taskId, Set.of(), List.of(new Step.Hunt(ItemSet.of(Material.ENDER_PEARL),
+                    Set.of(EntityType.PIGLIN), missing)));
+                return false;
+            }
+        }
         return false;
     }
 
@@ -1313,6 +1341,10 @@ public final class Foreman {
         if (goal == Material.ENDER_EYE) {
             int missing = task.count() - have;
             return held(Material.ENDER_PEARL) >= missing && held(Material.BLAZE_POWDER) >= missing;
+        }
+        if (goal == Material.ENDER_PEARL) {
+            int missing = task.count() - have;
+            return held(Material.GOLD_INGOT) >= missing;
         }
         return false;
     }
@@ -1552,8 +1584,41 @@ public final class Foreman {
     private List<Step> steps(long taskId, Set<String> avoid) throws Planner.Unplannable {
         Task task = board.task(taskId).orElseThrow();
         List<Step> steps = planner.plan(task.goalItems(), task.count(), body.main().call(this::inventory), avoid);
+        steps = prioritizeGoalCraft(task, steps);
+        steps = dropSideToolCrafts(task, steps);
         boolean skipHandover = task.missionId() != null || task.owner() == null;
         return skipHandover ? steps.stream().filter(step -> !(step instanceof Step.Deliver)).toList() : steps;
+    }
+
+    private List<Step> prioritizeGoalCraft(Task task, List<Step> steps) {
+        Material goal = task.goal();
+        if (goal == null || goal == Material.AIR) {
+            return steps;
+        }
+        List<Step> goalCrafts = steps.stream()
+            .filter(step -> step instanceof Step.Craft craft && craft.output().contains(goal))
+            .toList();
+        if (goalCrafts.isEmpty()) {
+            return steps;
+        }
+        List<Step> ordered = new ArrayList<>(goalCrafts);
+        steps.stream().filter(step -> !goalCrafts.contains(step)).forEach(ordered::add);
+        return ordered;
+    }
+
+    private List<Step> dropSideToolCrafts(Task task, List<Step> steps) {
+        if (task.goal() != Material.STONE_PICKAXE) {
+            return steps;
+        }
+        return steps.stream().filter(step -> {
+            if (!(step instanceof Step.Craft craft)) {
+                return true;
+            }
+            if (craft.output().contains(Material.STONE_PICKAXE)) {
+                return true;
+            }
+            return craft.output().members().stream().noneMatch(m -> Tag.ITEMS_AXES.isTagged(m));
+        }).toList();
     }
 
     private void adopt(long taskId, Set<String> avoid, List<Step> steps) {

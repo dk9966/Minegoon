@@ -106,14 +106,31 @@ public final class Homecoming {
             if (within(player, fallback, ARRIVED)) {
                 return target;
             }
-            if (walked || !climbToward(Pos.of(target))) {
-                legs++;
+            if (walked) {
+                continue;
             }
+            if (climbToward(Pos.of(target)) || digTowardSurface()) {
+                continue;
+            }
+            legs++;
         }
         if (body.main().call(() -> below(player, fallback))) {
             return target;
         }
         throw new ActionFailed("I couldn't find a way back");
+    }
+
+    /** Staircase dig upward when pathing failed and the helper is deep underground. */
+    private boolean digTowardSurface() {
+        if (!tunneler.armed()) {
+            return false;
+        }
+        Pos feet = mover.feet();
+        if (feet.y() >= 55) {
+            return false;
+        }
+        int aim = Math.min(64, feet.y() + 28);
+        return tunneler.up(aim, 32, homeward);
     }
 
     /** Stairs up toward a spot higher than the helper, along whichever way it lies most. False when no higher. */

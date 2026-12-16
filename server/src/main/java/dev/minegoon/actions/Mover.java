@@ -6,6 +6,7 @@ import static dev.minegoon.world.Traits.WATER;
 import static dev.minegoon.world.Traits.has;
 
 import dev.minegoon.spawn.FakePlayer;
+import dev.minegoon.trips.Tunneler;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
@@ -55,6 +56,7 @@ public final class Mover {
     private final Miner miner;
     private final Boating boating;
     private final PathExecutor executor;
+    private Tunneler tunneler;
     private Boatwright boatwright = Boatwright.NONE;
     /** Making a boat failed on this walk, so its routes go without one. */
     private volatile boolean boatless;
@@ -69,6 +71,11 @@ public final class Mover {
     /** From now on a route may take a boat made on the way. */
     public void craftBoatsWith(Boatwright boatwright) {
         this.boatwright = boatwright;
+    }
+
+  /** Optional tunnel digger for emergency upward egress when a walk stalls. */
+    public void setTunneler(Tunneler tunneler) {
+        this.tunneler = tunneler;
     }
 
     /**
@@ -113,6 +120,14 @@ public final class Mover {
                 closest = left;
                 setbacks = 0;
             } else {
+                if (tunneler != null && tunneler.armed() && goal.focus().y() > feet().y() + 3
+                    && setbacks == MAX_SETBACKS - 1 && feet().y() < 55) {
+                    if (tunneler.up(Math.min(goal.focus().y(), feet().y() + 16), 16, checkpoint)) {
+                        setbacks = 0;
+                        closest = Math.min(closest, goal.estimate(feet()));
+                        continue;
+                    }
+                }
                 setbacks++;
             }
         }

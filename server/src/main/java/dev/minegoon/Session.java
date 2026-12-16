@@ -502,6 +502,7 @@ public final class Session {
         Vision vision = new Vision(main, helper::player, FakePlayer.VIEW_CHUNKS * 16);
         Structures structures = new Structures(vision, knowledge.structures(), folder.resolve("structures.json"), log);
         Tunneler tunneler = new Tunneler(body, mover, vision);
+        mover.setTunneler(tunneler);
         prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helper::name, log);
         fighter = new Fighter(body, mover);
         retreat = new Retreat(main, helper, fighter);

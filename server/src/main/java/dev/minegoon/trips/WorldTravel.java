@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.StructureType;
@@ -90,14 +91,9 @@ public final class WorldTravel {
         for (int[] cell : OBSIDIAN_FRAME) {
             Pos spot = anchor.offset(cell[0], cell[1], 0);
             placeObsidianAt(spot);
-            int left = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.OBSIDIAN)));
-            if (left < 0) {
-                throw new ActionFailed("obsidian count went negative after placing at " + spot);
-            }
-            if (body.main().call(() -> spot.block(body.player().getWorld()).getType() != Material.OBSIDIAN)) {
-                throw new ActionFailed("obsidian not placed at " + spot + " (" + left + " left in inventory)");
-            }
         }
+        ensurePortalFrame(anchor);
+        clearPortalInterior(anchor);
         lightPortal(anchor);
         walkThroughNetherPortal(anchor);
         waitForDimension(Environment.NETHER, PORTAL_WAIT_TICKS);
@@ -112,7 +108,7 @@ public final class WorldTravel {
                 HarnessMarks.milestone(helper, "stronghold");
                 return;
             }
-            Vector toward = body.main().call(this::throwEye);
+            Vector toward = throwEyeDirection();
             if (toward == null) {
                 throw new ActionFailed("has no eyes of ender left to throw");
             }
@@ -145,11 +141,31 @@ public final class WorldTravel {
         return !structures.inSight(Set.of("stronghold")).isEmpty();
     }
 
-  /**
-     * Throws one eye like vanilla: it flies toward the nearest stronghold. Returns a horizontal
-     * direction from watching its path, never coordinates.
-     */
-    private Vector throwEye() {
+    /** Spawn and track one eye on the main thread; watch its flight on the worker thread. */
+    private Vector throwEyeDirection() {
+        LaunchedEye launched = body.main().call(this::launchEye);
+        if (launched == null) {
+            return null;
+        }
+        Vector travel = launched.fallback();
+        for (int tick = 0; tick < 80; tick++) {
+            body.main().sleep(1);
+            Vector sample = body.main().call(() -> eyeTravel(launched.id()));
+            if (sample != null) {
+                travel = sample;
+            }
+            if (body.main().call(() -> eyeFinished(launched.id()))) {
+                break;
+            }
+        }
+        return travel;
+    }
+
+    private record LaunchedEye(UUID id, Vector fallback) {
+    }
+
+    /** Main thread only: throw one eye toward the stronghold. */
+    private LaunchedEye launchEye() {
         Player player = body.player();
         if (!Hands.hold(player, Material.ENDER_EYE)) {
             return null;
@@ -166,34 +182,83 @@ public final class WorldTravel {
             spawned.setTargetLocation(target, false);
             spawned.setDropItem(true);
         });
-        Vector toward = target.toVector().subtract(eye.toVector()).normalize().multiply(1.2);
+        Vector toward = target.toVector().subtract(eye.toVector());
+        toward.setY(0);
+        if (toward.lengthSquared() < 1e-6) {
+            toward = eye.getDirection().setY(0);
+        }
+        toward.normalize().multiply(1.2);
         signal.setVelocity(toward);
-        Location previous = signal.getLocation().clone();
-        Vector travel = null;
-        for (int tick = 0; tick < 80; tick++) {
-            body.main().sleep(1);
-            Location now = signal.getLocation();
-            Vector delta = now.toVector().subtract(previous.toVector());
-            if (delta.lengthSquared() > 1e-4) {
-                travel = new Vector(delta.getX(), 0, delta.getZ());
-                if (travel.lengthSquared() > 1e-6) {
-                    travel.normalize();
+        Vector fallback = target.toVector().subtract(eye.toVector()).setY(0);
+        if (fallback.lengthSquared() < 1e-6) {
+            fallback = new Vector(0, 0, 1);
+        } else {
+            fallback.normalize();
+        }
+        return new LaunchedEye(signal.getUniqueId(), fallback);
+    }
+
+    private Vector eyeTravel(UUID signalId) {
+        EnderSignal signal = body.player().getWorld().getEntity(signalId) instanceof EnderSignal eye ? eye : null;
+        if (signal == null || !signal.isValid()) {
+            return null;
+        }
+        Vector velocity = signal.getVelocity();
+        if (velocity.lengthSquared() < 1e-4) {
+            return null;
+        }
+        Vector horizontal = new Vector(velocity.getX(), 0, velocity.getZ());
+        if (horizontal.lengthSquared() < 1e-6) {
+            return null;
+        }
+        horizontal.normalize();
+        return horizontal;
+    }
+
+    private boolean eyeFinished(UUID signalId) {
+        return !(body.player().getWorld().getEntity(signalId) instanceof EnderSignal signal)
+            || !signal.isValid() || signal.isDead();
+    }
+
+    private void ensurePortalFrame(Pos anchor) {
+        int missing = 0;
+        for (int[] cell : OBSIDIAN_FRAME) {
+            Pos spot = anchor.offset(cell[0], cell[1], 0);
+            Material type = body.main().call(() -> spot.block(body.player().getWorld()).getType());
+            if (type != Material.OBSIDIAN) {
+                missing++;
+                placeObsidianAt(spot);
+            }
+        }
+        int obsidian = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.OBSIDIAN)));
+        int frame = 0;
+        for (int[] cell : OBSIDIAN_FRAME) {
+            Pos spot = anchor.offset(cell[0], cell[1], 0);
+            if (body.main().call(() -> spot.block(body.player().getWorld()).getType() == Material.OBSIDIAN)) {
+                frame++;
+            }
+        }
+        if (frame < OBSIDIAN_FRAME.length) {
+            throw new ActionFailed("portal frame has " + frame + "/10 obsidian (" + obsidian + " left in inventory, "
+                + missing + " placements retried)");
+        }
+    }
+
+    private void clearPortalInterior(Pos anchor) {
+        for (int dy = 0; dy <= 2; dy++) {
+            for (int dx = 1; dx <= 2; dx++) {
+                Pos inside = anchor.offset(dx, dy, 0);
+                Material type = body.main().call(() -> inside.block(body.player().getWorld()).getType());
+                if (type == Material.OBSIDIAN || Blocks.passable(type)) {
+                    continue;
+                }
+                Receipt dug = miner.mine(inside);
+                if (!dug.confirmed() && !body.main().call(() -> Blocks.passable(inside.block(body.player().getWorld())
+                    .getType()))) {
+                    throw new ActionFailed("could not clear portal opening at " + inside);
                 }
             }
-            previous = now.clone();
-            if (!signal.isValid() || signal.isDead()) {
-                break;
-            }
         }
-        if (travel == null || travel.lengthSquared() < 1e-6) {
-            travel = eye.getDirection().setY(0);
-            if (travel.lengthSquared() < 1e-6) {
-                travel = new Vector(0, 0, 1);
-            } else {
-                travel.normalize();
-            }
-        }
-        return travel;
     }
 
     /** Stronghold location for the thrown entity only; never shown to the model or player. */
@@ -368,14 +433,41 @@ public final class WorldTravel {
             if (!Hands.hold(player, Material.FLINT_AND_STEEL)) {
                 throw new ActionFailed("could not hold flint and steel");
             }
-            Block interior = player.getWorld().getBlockAt(anchor.x() + 1, anchor.y() + 1, anchor.z());
-            Block floor = player.getWorld().getBlockAt(anchor.x() + 1, anchor.y(), anchor.z());
-            Look.at(player, interior.getLocation().add(0.5, 0.5, 0.5));
-            if (!FakePlayer.useOn(player, floor, BlockFace.UP) && !FakePlayer.useOn(player, interior, BlockFace.UP)) {
-                throw new ActionFailed("flint and steel did not light the portal");
+            World world = player.getWorld();
+            Block[][] tryBlocks = {
+                {world.getBlockAt(anchor.x() + 1, anchor.y(), anchor.z()),
+                    world.getBlockAt(anchor.x() + 1, anchor.y(), anchor.z())},
+                {world.getBlockAt(anchor.x() + 1, anchor.y() + 1, anchor.z()),
+                    world.getBlockAt(anchor.x() + 1, anchor.y(), anchor.z())},
+                {world.getBlockAt(anchor.x() + 2, anchor.y(), anchor.z()),
+                    world.getBlockAt(anchor.x() + 2, anchor.y(), anchor.z())},
+            };
+            for (Block[] pair : tryBlocks) {
+                Block target = pair[0];
+                Block support = pair[1];
+                Look.at(player, target.getLocation().add(0.5, 0.5, 0.5));
+                if (FakePlayer.useOn(player, support, BlockFace.UP)) {
+                    return;
+                }
             }
+            throw new ActionFailed("flint and steel did not light the portal");
         });
         body.main().sleep(10);
+        boolean lit = body.main().call(() -> {
+            World world = body.player().getWorld();
+            for (int dy = 0; dy <= 2; dy++) {
+                for (int dx = 1; dx <= 2; dx++) {
+                    if (world.getBlockAt(anchor.x() + dx, anchor.y() + dy, anchor.z()).getType()
+                        == Material.NETHER_PORTAL) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
+        if (!lit) {
+            throw new ActionFailed("portal did not light — check the frame and opening");
+        }
     }
 
     private void walkThroughNetherPortal(Pos anchor) {

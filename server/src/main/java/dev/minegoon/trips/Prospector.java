@@ -149,6 +149,13 @@ public final class Prospector {
     /** The search for what a step is after, named the way a player would say it: iron ore, cow. */
     public Search search(Step step) {
         List<String> names = subjects(step);
+        if (step instanceof Step.Hunt hunt) {
+            if (hunt.item().contains(Material.BLAZE_ROD)) {
+                names = List.of("blaze_rod");
+            } else if (hunt.item().contains(Material.ENDER_PEARL)) {
+                names = List.of("ender_pearl");
+            }
+        }
         List<String> spoken = names.stream().map(knowledge::canonical).distinct()
             .map(name -> name.replace('_', ' ')).toList();
         return search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), names);

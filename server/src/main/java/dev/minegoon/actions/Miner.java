@@ -74,6 +74,12 @@ public final class Miner {
         if (!body.policy().mayBreak(live, pos.x(), pos.y(), pos.z())) {
             throw new ActionFailed("not allowed to break " + name + " at " + pos);
         }
+        if (block.getType() == Material.LAVA || block.getType() == Material.LAVA_CAULDRON) {
+            throw new ActionFailed("not mining lava at " + pos);
+        }
+        if (pos.y() < player.getLocation().getBlockY() && live.type(pos.x(), pos.y() - 1, pos.z()) == Material.LAVA) {
+            throw new ActionFailed("lava under " + name + " at " + pos);
+        }
         if (throughWater ? Digging.lavaBeside(live, pos.x(), pos.y(), pos.z())
                 : Digging.floodsIfOpened(live, pos.x(), pos.y(), pos.z())) {
             throw new ActionFailed("liquid behind " + name + " at " + pos);

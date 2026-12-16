@@ -17,6 +17,7 @@ import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.planner.Planner;
+import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.FarmBuilder;
 import dev.minegoon.trips.Fighter;
@@ -164,6 +165,12 @@ public final class MissionTools {
             && !goals.members().contains(Material.ENDER_EYE)) {
             throw new Args.Refused("with eyes of ender held, use follow_ender_eye — not get_items for " + goals.name());
         }
+        if (inspector.have(ItemSet.of(Material.ENDER_EYE)) >= 8 && orders.none()
+            && goals.members().stream().noneMatch(m -> m == Material.ENDER_EYE || m == Material.BLAZE_POWDER)
+            && (request.contains("portal") || request.contains("stronghold") || request.contains("end"))) {
+            throw new Args.Refused("with eyes of ender ready, use follow_ender_eye or activate_end_portal — not get_items "
+                + "for " + goals.name());
+        }
         Long carrying = mission.pending().map(Mission.Line::task).orElse(null);
         long taskId = carrying != null ? carrying : foreman.post(new Request(mission.owner(), mission.ownerName(),
             mission.home(), goals.storageKey(), count, orders, mission.id()));
@@ -271,6 +278,9 @@ public final class MissionTools {
                     : RegistryAccess.registryAccess().getRegistry(RegistryKey.ENTITY_TYPE).get(key);
                 if (kind == null || !kind.isAlive()) {
                     throw new Args.Refused("there is no creature called " + name);
+                }
+                if (kind == EntityType.ENDER_DRAGON && HarnessMarks.emitted("ender_dragon")) {
+                    return Receipt.confirmed("fight", "The ender dragon is already dead.");
                 }
                 List<UUID> seen = kind == EntityType.ENDER_DRAGON
                     ? vision.creaturesWithin(kind, 128, creature -> true, 1)

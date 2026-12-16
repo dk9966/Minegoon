@@ -17,6 +17,7 @@ import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import dev.minegoon.world.WorldView;
 import java.util.ArrayDeque;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -28,6 +29,7 @@ import java.util.function.Predicate;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World.Environment;
 import org.bukkit.Tag;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.EntityType;
@@ -108,7 +110,8 @@ public final class Gatherer {
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();
                 candidates.addAll(vision.blocks(minable, MAX_CANDIDATES,
-                    takeable(skipped, step.ripe()).and(candidate -> search.reachable(candidate.pos()))));
+                    takeable(skipped, step.ripe()).and(candidate -> search.reachable(candidate.pos()))
+                        .and(this::ironOreHeightOk)));
                 minedSinceLook = 0;
                 Pos side = sideOre(step.blocks(), skipped);
                 if (side != null) {
@@ -216,6 +219,9 @@ public final class Gatherer {
             if (prey.isEmpty()) {
                 glance.run();
                 if (count(step.item()) >= target) {
+                    continue;
+                }
+                if (step.mobs().contains(EntityType.BLAZE) && scoutNetherFortress(retreat)) {
                     continue;
                 }
                 search.next(retreat);
@@ -407,6 +413,37 @@ public final class Gatherer {
 
     private int count(ItemSet item) {
         return body.main().call(() -> Hands.count(body.player(), item));
+    }
+
+    /** Shallow iron is near y 16; skip deepslate iron when already far underground by mistake. */
+    private boolean ironOreHeightOk(Vision.Candidate candidate) {
+        Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
+        if (type != Material.IRON_ORE && type != Material.DEEPSLATE_IRON_ORE) {
+            return true;
+        }
+        int feet = mover.feet().y();
+        if (feet <= 32) {
+            return true;
+        }
+        return type != Material.DEEPSLATE_IRON_ORE && candidate.pos().y() >= -16 && candidate.pos().y() <= 48;
+    }
+
+    /** Walk toward nether brick or along the fortress axis before roaming for blazes. */
+    private boolean scoutNetherFortress(Checkpoint checkpoint) {
+        if (body.main().call(() -> body.player().getWorld().getEnvironment() != Environment.NETHER)) {
+            return false;
+        }
+        Set<Material> fortress = Set.of(Material.NETHER_BRICKS, Material.NETHER_BRICK_FENCE,
+            Material.NETHER_BRICK_STAIRS, Material.NETHER_BRICK_SLAB, Material.CRACKED_NETHER_BRICKS,
+            Material.CHISELED_NETHER_BRICKS);
+        List<Pos> brick = body.main().call(() -> vision.blocks(fortress, 64, candidate -> true));
+        if (!brick.isEmpty()) {
+            Pos nearest = brick.stream().min(Comparator.comparingDouble(p -> p.distanceSquared(mover.feet()))).orElseThrow();
+            return mover.walk(Goal.near(nearest, 5), checkpoint);
+        }
+        int dirX = body.main().call(() -> body.player().getLocation().getBlockX() >= 0 ? 1 : -1);
+        Pos ahead = mover.feet().offset(dirX * 32, 0, 0);
+        return mover.walk(Goal.near(ahead, 8), checkpoint);
     }
 
     /** The target blocks the helper's current tools will actually get drops from. */
