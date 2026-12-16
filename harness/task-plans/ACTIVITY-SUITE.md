@@ -1,6 +1,6 @@
 # Task suite by activity type
 
-Boundaries follow **activity**, not items. Crafting/smelting ride along. **No strip or branch mining for ores.** All runs use **peaceful** difficulty (`trip-setup` sets and verifies `world.difficulty`).
+Boundaries follow **activity**, not items. Crafting/smelting ride along. **No strip or branch mining for ores.** All runs use **easy** difficulty (`trip-setup` sets and verifies `world.difficulty`; hostiles spawn with reduced damage).
 
 Caps: generous until 6 successes per step, then history-tightened (`caps.py`). Table: **est** and **generous cap** (≈4× est, max 480s).
 
@@ -16,16 +16,16 @@ Caps: generous until 6 successes per step, then history-tightened (`caps.py`). T
 | `bucket` | mining | 120 | 480 | `bucket` |
 | `shield` | explore_navigate | 90 | 360 | `shield` |
 | `water-bucket` | explore_navigate | 60 | 240 | `water_bucket` |
-| `cooked-beef` | combat | 120 | 480 | `cooked_beef` ×4 (cows, peaceful) |
+| `cooked-beef` | combat | 120 | 480 | `cooked_beef` ×4 (cows) |
 | `bread` | farming | 150 | 480 | `bread` ×3 |
-| `white-bed` | combat | 120 | 480 | `white_bed` (sheep, peaceful) |
+| `white-bed` | combat | 120 | 480 | `white_bed` (sheep) |
 | `string-cobweb` | explore_navigate | 120 | 480 | `string` ×4 (shears on cobwebs) |
 | `diamonds-descend-bottom` | explore_navigate | 160 | 480 | deepslate at ~Y -58 |
 | `diamonds-tunnel-mine` | mining | 200 | 480 | `diamond` ×1 |
 | `diamonds-return` | return_pathing | 90 | 360 | `diamond` surface |
 | `skill-bedrock` | other | 20 | 80 | refuse |
 | `end-enter` | building_placing | 120 | 480 | end portal (eyes in kit) |
-| `dragon-fight` | combat | 180 | 480 | dragon (peaceful OK) |
+| `dragon-fight` | combat | 180 | 480 | dragon + bow kit |
 
 ### Diamond descend
 

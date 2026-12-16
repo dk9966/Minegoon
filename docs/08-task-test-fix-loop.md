@@ -8,7 +8,7 @@ Runs belong on **agents-1** when reachable (`infra/agents/run-task-pass.sh`). Cl
 ## Sequencing (owner)
 
 1. **Plans agent first** — merged **PR #53** → `route-plans.yml` + `plans_status.source: route-plans` + `ready: true`.
-2. Harness loads **30 step tasks** (27 enabled); **`suite_diamond`** full trip skipped; peaceful defer on `suite_string`, `ender_blaze_rods`, `ender_piglin_pearls`.
+2. Harness loads **30 step tasks** (30 enabled except `suite_diamond` skipped); **easy** difficulty on every trip; combat routes (`suite_string`, `ender_blaze_rods`, `ender_piglin_pearls`, dragon steps) in the loop.
 3. **Trip-setup** applies each step `state` before the clock; caps **max(2× estimate, estimate + 60s)** then tighten from history (not YAML 1.3× caps).
 4. **Fix-loop lab runs** on agents-1 when reachable; cloud VM has no Docker.
 
@@ -25,7 +25,7 @@ Gate: `scripts/task_testing/plans_gate.py` (also invoked from `run-task-pass.sh`
 
 - Tasks sourced from `route-plans.yml` via `route_tasks.py` (`plans_status.source: route-plans`, `ready: true`).
 - **Skipped:** `suite_diamond` full trip (1800s); diamond chain uses `diamond_kit` / `diamond_descend` / `diamond_mine_three` / `diamond_return`.
-- **Deferred:** `suite_string__0`, `ender_blaze_rods__0`, `ender_piglin_pearls__0` (peaceful).
+- **Difficulty:** easy (set + verify in trip-setup); supervisor hostile advisories unchanged.
 - **Trip-setup:** each step `state` → `isolate.setup`; plugin verifies before `run_one` clock.
 - **Caps at runtime:** `step_enforced_cap` = generous `max(2×est, est+60s)` until 6 successes, then p90×1.35 (YAML `timeout_seconds` is planning only).
 

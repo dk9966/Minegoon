@@ -1,5 +1,5 @@
 version: 1
-# One step per activity type. All harness trips: peaceful difficulty (trip-setup world.difficulty + verify).
+# One step per activity type. All harness trips: easy difficulty (trip-setup world.difficulty + verify).
 # Tasks with `defer` stay out of runs until the reason is cleared (see ACTIVITY-SUITE.md).
 #
 # Owner sequencing: plans agent merges final tasks + expected_sec first; then fix-loop runs (generous caps).
@@ -111,7 +111,7 @@ tasks:
     steps:
       - id: run
         activity: combat
-        label: Find cows and cook four beef (cook included; peaceful — passive mobs only)
+        label: Find cows and cook four beef (cook included)
         expected_sec: 120
         done_match: cooked_beef
         isolate: {count: 4, item: cooked_beef, kit: [stone_axe:1, furnace:1, coal:8], spot: skills}
@@ -131,7 +131,7 @@ tasks:
     steps:
       - id: run
         activity: combat
-        label: Find sheep and craft a bed (craft included; peaceful)
+        label: Find sheep and craft a bed (craft included)
         expected_sec: 120
         done_match: white_bed
         isolate: {count: 1, item: white_bed, spot: skills}
@@ -148,15 +148,19 @@ tasks:
 
   string-night:
     profile: overworld_flat
-    enabled: false
-    defer: "peaceful: spiders do not spawn; use string-cobweb instead"
     steps:
       - id: run
         activity: combat
-        label: "(deferred) Fight spiders at night for string"
+        label: Fight spiders at night for string
         expected_sec: 120
         done_match: string
-        isolate: {count: 4, item: string, spot: skills}
+        isolate:
+          count: 4
+          item: string
+          spot: skills
+          kit: [stone_sword:1, shield:1]
+          setup:
+            world: {time: 13000, weather: clear}
 
   diamonds-descend-bottom:
     profile: full_dimensions
@@ -242,8 +246,6 @@ tasks:
   blaze-rods:
     group: dragon
     profile: full_dimensions
-    enabled: false
-    defer: "peaceful: blazes do not spawn"
     steps:
       - id: run
         activity: combat
@@ -255,8 +257,6 @@ tasks:
   pearls-and-eyes:
     group: dragon
     profile: full_dimensions
-    enabled: false
-    defer: "peaceful: piglins do not spawn"
     steps:
       - id: run
         activity: trading_bartering
@@ -312,7 +312,7 @@ tasks:
     steps:
       - id: run
         activity: combat
-        label: Defeat the Ender Dragon (peaceful — dragon still spawns; bow for crystals)
+        label: Defeat the Ender Dragon (bow for crystals; combat gear in kit)
         expected_sec: 180
         done_match: dragon
         isolate:
@@ -320,4 +320,4 @@ tasks:
           item: dragon_breath
           kit: [bow:1, arrow:64, iron_pickaxe:1, cooked_beef:16, golden_apple:2, torch:16]
           spot: spawn
-          said: defeat the ender dragon on peaceful; eyes are already in your kit for the portal trip if needed
+          said: defeat the ender dragon; bow and food in kit; supervisor warns on low health near hostiles

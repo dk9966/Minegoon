@@ -15,14 +15,6 @@ ROUTE_PLANS = ROOT / "server" / "src/main/resources/route-plans.yml"
 
 SKIP_ROUTES = frozenset({"suite_diamond"})
 SKIP_STEP_TITLES = frozenset({"Full diamond trip"})
-# Peaceful lab: keep definitions, skip runs (see catalog defer).
-DEFER_ROUTES = frozenset(
-    {
-        "suite_string",
-        "ender_blaze_rods",
-        "ender_piglin_pearls",
-    }
-)
 
 HOTBAR = {f"hotbar.{i}": i for i in range(9)}
 INV = {f"inventory.{i}": i for i in range(9, 36)}
@@ -90,7 +82,7 @@ def route_state_to_setup(state: dict[str, Any], *, lane_dimension: str) -> dict[
     if armor:
         inventory["armor"] = armor
 
-    world: dict[str, Any] = {"difficulty": "peaceful"}
+    world: dict[str, Any] = {"difficulty": "easy"}
     time_key = state.get("time", "day")
     world["time"] = 1000 if str(time_key).lower() == "day" else 13000
     if state.get("clear_weather", True):
@@ -164,10 +156,6 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
         if not steps_yaml and route.get("estimate_seconds"):
             continue
 
-        defer = None
-        if route_id in DEFER_ROUTES:
-            defer = f"peaceful: {route_id} needs hostiles or spiders (definitions kept)"
-
         for index, step in enumerate(steps_yaml):
             title = step.get("title", f"step {index + 1}")
             if title in SKIP_STEP_TITLES:
@@ -203,9 +191,9 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
                         activity=_activity(route_id, title),
                     ),
                 ),
-                enabled=defer is None,
+                enabled=True,
                 group="dragon" if route_id.startswith("ender_") else None,
-                defer=defer,
+                defer=None,
             )
 
     return profiles, tasks

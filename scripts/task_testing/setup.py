@@ -6,8 +6,8 @@ from typing import Any
 
 SETUP_VERSION = 1
 
-# Every harness trip runs on peaceful until combat tests return (see catalog defer fields).
-DEFAULT_WORLD: dict[str, Any] = {"time": 1000, "weather": "clear", "difficulty": "peaceful"}
+# Every harness trip runs on easy (hostiles spawn; lower damage). Trip-setup applies and verifies.
+DEFAULT_WORLD: dict[str, Any] = {"time": 1000, "weather": "clear", "difficulty": "easy"}
 
 
 def _parse_kit_entry(entry: str) -> dict[str, Any]:

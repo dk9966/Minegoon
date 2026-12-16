@@ -20,9 +20,10 @@ def test_catalog_loads():
     dragon = [task_id for task_id, plan in tasks.items() if plan.group == "dragon"]
     assert len(dragon) == 7
     assert tasks["end-enter"].enabled and tasks["dragon-fight"].enabled
-    assert all(not tasks[task_id].enabled for task_id in dragon if task_id not in ("end-enter", "dragon-fight"))
-    assert tasks["string-night"].defer
-    assert not tasks["string-night"].enabled
+    assert tasks["blaze-rods"].enabled and tasks["pearls-and-eyes"].enabled
+    disabled_dragon = {task_id for task_id in dragon if not tasks[task_id].enabled}
+    assert disabled_dragon <= {"nether-portal", "nether-fortress", "stronghold"}
+    assert tasks["string-night"].enabled and not tasks["string-night"].defer
     assert "string-cobweb" in tasks and tasks["string-cobweb"].enabled
     assert not catalog_violations(tasks), catalog_violations(tasks)
     for task_id, plan in tasks.items():

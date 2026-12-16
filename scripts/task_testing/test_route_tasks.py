@@ -14,6 +14,11 @@ def test_route_catalog_skips_suite_diamond():
     assert not any(task_id.startswith("suite_diamond__") for task_id in tasks)
     assert "suite_stone_pickaxe__0" in tasks
     assert tasks["suite_stone_pickaxe__0"].steps[0].isolate.get("setup")
+    setup = tasks["suite_stone_pickaxe__0"].steps[0].isolate["setup"]
+    assert setup["world"]["difficulty"] == "easy"
+    assert tasks["suite_string__0"].enabled
+    assert tasks["ender_blaze_rods__0"].enabled
+    assert tasks["ender_piglin_pearls__0"].enabled
 
 
 if __name__ == "__main__":

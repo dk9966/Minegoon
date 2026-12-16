@@ -46,7 +46,7 @@ damage, vitals, effects, XP, position, dimension, time/weather, exploration memo
 | `experience` | Total XP. |
 | `position` | `{x, y, z, yaw?, pitch?}` — if omitted, harness uses the task `spot`. |
 | `dimension` | Bukkit world name (defaults to the lane world). |
-| `world` | `{time, weather: clear\|rain\|storm, difficulty: peaceful\|easy\|normal\|hard}`. Harness defaults to **peaceful** (applied and verified). |
+| `world` | `{time, weather: clear\|rain\|storm, difficulty: peaceful\|easy\|normal\|hard}`. Harness defaults to **easy** (applied and verified). |
 | `memory` | `{exploration: false}` keeps the prospector map; default clears it on setup. |
 
 ## Coordination with generated plans

@@ -16,4 +16,4 @@ plans_status:
 
 Override one run: `TASK_TEST_LOOP_ALLOWED=1` (owner only).
 
-Loop uses merged **`expected_sec`**, activity boundaries, **peaceful** setup, **generous caps** (`caps.py`), then tightens from trip history.
+Loop uses merged **`expected_sec`**, activity boundaries, **easy** setup, **generous caps** (`caps.py`), then tightens from trip history.

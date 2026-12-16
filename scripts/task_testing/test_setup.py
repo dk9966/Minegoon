@@ -8,12 +8,12 @@ if str(SCRIPTS) not in sys.path:
 from task_testing.setup import DEFAULT_WORLD, normalize_trip_setup
 
 
-def test_peaceful_world_defaults():
+def test_easy_world_defaults():
     spec = normalize_trip_setup({"kit": ["torch:1"], "spot": "spawn"}, dimension="lane-a")
-    assert spec["world"]["difficulty"] == "peaceful"
+    assert spec["world"]["difficulty"] == "easy"
     assert spec["world"]["time"] == DEFAULT_WORLD["time"]
 
 
 if __name__ == "__main__":
-    test_peaceful_world_defaults()
+    test_easy_world_defaults()
     print("setup ok")
