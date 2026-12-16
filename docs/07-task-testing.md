@@ -8,6 +8,22 @@ The **task-tests** harness defaults to **plan steps** (head-start kit, short tim
 
 Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` only when you deliberately want maps/clips without API cost.
 
+**Premium judge** (optional, on top of cheap vision): server detectors and the cheap vision model condense each trip; a **configurable premium model** only reviews **flagged failures** and **top time-wasters**, using a small evidence packet (snapshot text, up to two map frames, job log excerpt, cheap model notes)—not full frame dumps. It returns JSON quality pass/fail, **root cause**, and a **concrete fix**. One **pass-level summary** groups recurring issues and ranks what to fix next (`premium-judge/summary.md`). Judgments are **cached** by evidence hash; a **per-pass USD budget** hard-stops API calls. Cost is logged in `premium-judge/cost.json` and the pass report.
+
+| Variable | Purpose |
+|----------|---------|
+| `PREMIUM_JUDGE=1` | Enable premium judge after each pass (default off). |
+| `PREMIUM_JUDGE_MODEL` | OpenRouter model id (e.g. `anthropic/claude-opus-4.5`, or your org’s premium slug). |
+| `PREMIUM_JUDGE_BUDGET_USD` | Hard cap per pass (default `1.50`). |
+| `PREMIUM_JUDGE_MAX_JUDGMENTS` | Max trips judged per pass (default `6`). |
+| `PREMIUM_JUDGE_MAX_IMAGES` | Key frames sent to the premium model (default `2`). |
+| `PREMIUM_JUDGE_SUCCESS_WASTERS=0` | Skip premium on successful trips (only failures). |
+| `OPENROUTER_API_KEY` | Same key as cheap vision (required when judge is on). |
+| `PREMIUM_JUDGE_API_KEY` | Optional override key for the premium model only. |
+| `OPENROUTER_API_URL` | Optional API base (lab `config.yml` url also respected for vision). |
+
+Cache file: `scripts/results/task-tests/premium-judge-cache.json`.
+
 Each step trip starts from **`isolate.setup`** in the catalog (or legacy `kit`, promoted to slots). The lab applies and **verifies** inventory, worn armor, durability, hotbar, vitals, effects, XP, position, dimension, time/weather, and exploration memory before the clock runs. Verification failures are **`bad_setup`**, not helper errors. See `harness/task-plans/README.md`.
 
 **Only isolated plan steps run today** — no full start-to-finish passes (diamonds whole-task, Ender Dragon, etc.). Catalog `full` sections are for future E2E; see `harness/task-plans/README.md`.

@@ -244,6 +244,14 @@ def run_pass(
                     )
                     records.append(record)
     write_pass_report(out, pass_id=pass_id, records=records)
+    from visual_review.premium_judge import run_pass_judge
+
+    boot_data = lt.LAB / lt.CONTAINER
+    premium = run_pass_judge(records=records, pass_dir=out, data_dir=boot_data, say=lt.say)
+    if premium.get("judgments"):
+        import json
+
+        (out / "records.json").write_text(json.dumps(records, indent=2) + "\n")
     write_history_dashboard()
     write_committed_summary()
     export_path = export_dashboard()

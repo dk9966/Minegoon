@@ -1249,8 +1249,27 @@ def work(lane: Lane, out: Path, revision: str, records: list[dict], lock: thread
 
 def summarize(out: Path, records: list[dict], tasks: tuple[Task, ...]) -> None:
     review_cost = sum((record.get("visual_review") or {}).get("cost_usd", 0) for record in records)
-    if review_cost:
-        (out / "review-cost.json").write_text(json.dumps({"cost_usd": round(review_cost, 5)}) + "\n")
+    premium_cost = 0.0
+    try:
+        from visual_review.premium_judge import run_pass_judge
+
+        data_dir = STARTED[-1][1] if STARTED else LAB / CONTAINER
+        premium = run_pass_judge(records=records, pass_dir=out, data_dir=data_dir, say=say)
+        premium_cost = float(premium.get("cost_usd") or 0)
+    except Exception as error:  # noqa: BLE001 — optional layer; pass must still finish
+        say(f"[premium-judge] skipped: {error}")
+    if review_cost or premium_cost:
+        (out / "review-cost.json").write_text(
+            json.dumps(
+                {
+                    "vision_cost_usd": round(review_cost, 5),
+                    "premium_judge_cost_usd": round(premium_cost, 5),
+                    "cost_usd": round(review_cost + premium_cost, 5),
+                },
+                indent=2,
+            )
+            + "\n"
+        )
     failures_path = out / "failure-summaries.md"
     failure_lines = ["# Trip reviews (visual review)", ""]
     for record in records:

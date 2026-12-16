@@ -90,6 +90,8 @@ def _estimate_cost(model: str, prompt: int, completion: int) -> float:
         return prompt * 0.10 / 1_000_000 + completion * 0.40 / 1_000_000
     if "haiku" in model or "luna" in model:
         return prompt * 0.10 / 1_000_000 + completion * 0.50 / 1_000_000
+    if "opus" in model:
+        return prompt * 15.0 / 1_000_000 + completion * 75.0 / 1_000_000
     return prompt * 1.0 / 1_000_000 + completion * 5.0 / 1_000_000
 
 

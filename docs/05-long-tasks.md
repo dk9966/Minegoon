@@ -58,6 +58,8 @@ Each trip records the result line (done or not, seconds, deaths, why it stopped)
 
 With `VISUAL_REVIEW=1`, the harness records a **spectator-style top-down view** headlessly (no game client): every two seconds it polls position, health, and goal inventory; on a timer it asks the server for a block snapshot and renders map PNGs for the whole trip, including **successful** runs. Moments include hard failures (stood still, failed steps, deaths, timeouts) and **inefficiency** while still alive: walking a lot with little net progress, repeating the same retry, replan loops, detours, wasted crafting stations or dropped items, steps slower than ~3× their usual time (baselines in `scripts/results/visual-review-baselines.json`), and slow finishes vs past runs. Each moment gets a 16-block snapshot (map + compact text) and a short clip (MP4 via ffmpeg, else GIF). Vision review (optional) runs on the highest-impact moments per trip; the pass ends with `time-wasters.md` ranking the biggest wastes of time across all trips.
 
+With `PREMIUM_JUDGE=1`, a **premium model** (see `docs/07-task-testing.md` for env vars) judges only flagged failures and top time-wasters using the condensed evidence packet—not every frame. Output: `premium-judge/summary.md` plus per-trip judgments; spend is merged into `review-cost.json`.
+
 ```bash
 pip install -r scripts/requirements-visual.txt
 # optional: sudo apt install ffmpeg

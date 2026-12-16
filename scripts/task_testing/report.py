@@ -53,12 +53,17 @@ def write_pass_report(
         )
 
     token_cost = sum((row.get("visual_review") or {}).get("cost_usd", 0) for row in records)
+    premium_cost = sum(float(row.get("premium_judge_cost_usd") or 0) for row in records)
     wall = sum(row.get("seconds", 0) for row in records)
     lines.extend([
         "",
         f"Wall time (sum of trip seconds): {wall}s",
         f"Vision spend this pass: ${token_cost:.4f}",
+        f"Premium judge spend: ${premium_cost:.4f} (see premium-judge/summary.md)",
     ])
+    summary_md = out / "premium-judge" / "summary.md"
+    if summary_md.exists():
+        lines.extend(["", "## Premium judge", "", summary_md.read_text().strip()])
     (out / "report.md").write_text("\n".join(lines) + "\n")
     (out / "records.json").write_text(json.dumps(records, indent=2) + "\n")
 
