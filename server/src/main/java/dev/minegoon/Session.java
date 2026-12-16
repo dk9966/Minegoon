@@ -506,7 +506,7 @@ public final class Session {
         prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helper::name, log);
         fighter = new Fighter(body, mover);
         retreat = new Retreat(main, helper, fighter);
-        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, fighter);
+        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, tunneler, fighter);
         Crafter crafter = new Crafter(body, miner, placer, pickup);
         mover.craftBoatsWith(new Shipwright(body, new Planner(shared.cookbook()), crafter));
         Foreman.Crew crew = new Foreman.Crew(
@@ -553,7 +553,7 @@ public final class Session {
         questions = new Questions(new Choices(helper)::show);
         supervisor = new Supervisor(helper, notebook, board, fighter::engaged, fighter::running,
             System::currentTimeMillis);
-        WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper, miner);
+        WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper, miner, tunneler);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
                 reactions, Names::biome, notebook, worldTravel).all(),

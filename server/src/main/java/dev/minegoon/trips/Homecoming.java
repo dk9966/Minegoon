@@ -75,6 +75,9 @@ public final class Homecoming {
     public void recover(Step.Recover spot, Checkpoint checkpoint) {
         Pos where = new Pos(spot.x(), spot.y(), spot.z());
         boolean sameWorld = body.main().call(() -> body.world().getName().equals(spot.world()));
+        if (!sameWorld) {
+            throw new ActionFailed("I can't get back to where I died");
+        }
         int escapes = fighter.escapes();
         Checkpoint wary = () -> {
             checkpoint.check();
@@ -82,10 +85,27 @@ public final class Homecoming {
                 throw new ActionFailed("there are too many monsters where I died");
             }
         };
-        if (!sameWorld || !mover.walk(Goal.near(where, 2), wary)) {
-            throw new ActionFailed("I can't get back to where I died");
+        int legs = 0;
+        while (legs < MAX_LEGS * 2) {
+            if (mover.walk(Goal.near(where, 2.5), wary)) {
+                pickup.collect(where, 8, wary);
+                return;
+            }
+            Pos feet = mover.feet();
+            if (feet.y() > where.y() + 6) {
+                Pos over = new Pos(where.x(), feet.y(), where.z());
+                mover.walk(Goal.near(over, 4), wary);
+                if (mover.digDown() || mover.pillar()) {
+                    continue;
+                }
+            } else if (feet.y() < where.y() - 4 && climbToward(where)) {
+                continue;
+            } else if (digTowardSurface(Math.max(where.y() + 4, feet.y() + 16))) {
+                continue;
+            }
+            legs++;
         }
-        pickup.collect(where, 8, wary);
+        throw new ActionFailed("I can't get back to where I died");
     }
 
     /**
@@ -109,28 +129,29 @@ public final class Homecoming {
             if (walked) {
                 continue;
             }
-            if (climbToward(Pos.of(target)) || digTowardSurface()) {
+            if (climbToward(Pos.of(target)) || digTowardSurface(target.getBlockY() + 2)) {
                 continue;
             }
             legs++;
         }
-        if (body.main().call(() -> below(player, fallback))) {
+        Location end = target;
+        if (body.main().call(() -> below(player, fallback, end))) {
             return target;
         }
         throw new ActionFailed("I couldn't find a way back");
     }
 
     /** Staircase dig upward when pathing failed and the helper is deep underground. */
-    private boolean digTowardSurface() {
+    private boolean digTowardSurface(int targetY) {
         if (!tunneler.armed()) {
             return false;
         }
         Pos feet = mover.feet();
-        if (feet.y() >= 55) {
+        if (feet.y() >= targetY - 2) {
             return false;
         }
-        int aim = Math.min(64, feet.y() + 28);
-        return tunneler.up(aim, 32, homeward);
+        int aim = Math.min(targetY, feet.y() + 32);
+        return tunneler.up(aim, 48, homeward);
     }
 
     /** Stairs up toward a spot higher than the helper, along whichever way it lies most. False when no higher. */
@@ -153,7 +174,7 @@ public final class Homecoming {
      * Within {@link #CLOSE_ENOUGH} blocks sideways, at any height: under a
      * treetop or a ledge it cannot climb to is close enough to hand things over.
      */
-    private boolean below(UUID player, Location fallback) {
+    private boolean below(UUID player, Location fallback, Location target) {
         Location home = whereIs(player, fallback);
         if (home == null) {
             return false;
@@ -161,7 +182,14 @@ public final class Homecoming {
         Location at = body.player().getLocation();
         double dx = at.getX() - home.getX();
         double dz = at.getZ() - home.getZ();
-        return dx * dx + dz * dz <= CLOSE_ENOUGH * CLOSE_ENOUGH;
+        if (dx * dx + dz * dz > CLOSE_ENOUGH * CLOSE_ENOUGH) {
+            return false;
+        }
+        int aimY = target == null ? (int) home.getY() : target.getBlockY();
+        if (aimY - at.getY() > 20) {
+            return false;
+        }
+        return true;
     }
 
     private boolean within(UUID player, Location fallback, double distance) {

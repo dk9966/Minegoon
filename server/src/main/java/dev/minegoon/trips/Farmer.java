@@ -106,8 +106,11 @@ public final class Farmer {
             if (age >= max) {
                 return;
             }
+            if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BONE_MEAL))) < 1) {
+                throw new ActionFailed("need bone meal — hunt skeletons for bones, craft meal, then bone-meal the crop");
+            }
             if (!hold(Material.BONE_MEAL) || !click(crop) || age(crop) <= age) {
-                throw new ActionFailed("I ran out of bone meal before the crop ripened");
+                throw new ActionFailed("bone meal didn't advance the crop");
             }
             feeds++;
         }

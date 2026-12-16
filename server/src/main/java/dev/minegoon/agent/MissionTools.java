@@ -151,8 +151,7 @@ public final class MissionTools {
         boolean depthMission = mission.plan() != null && mission.plan().doneWhen().stream()
             .anyMatch(check -> check.kind() == Mission.Check.Kind.Y_AT_MOST);
         if (depthMission && orders.none()) {
-            throw new Args.Refused("reaching mining depth needs get_items with search cave and peak, not "
-                + goals.name());
+            orders = new SearchOrders(List.of(Way.CAVE, Way.PEAK), List.of());
         }
         if (mission.plan() != null && mission.plan().doneWhen().stream()
                 .anyMatch(check -> check.kind() == Mission.Check.Kind.MILESTONE

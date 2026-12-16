@@ -43,6 +43,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -88,6 +89,7 @@ public final class Foreman {
     private static final int SETTLE_AFTER = 4;
     private static final int SETTLE_TICKS = 20;
     private static final long RECOVER_WINDOW_MS = 4 * 60_000;
+    private static final int MAX_RECOVER_TRIES = 3;
     private static final int RESPAWN_WAIT_TICKS = 100;
     private static final int OPEN_SKY = 12;
     /**
@@ -609,13 +611,13 @@ public final class Foreman {
         if (task.goal() == Material.IRON_INGOT && inTheWorld(job.step())
             && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
             && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1
-            && body.main().call(() -> body.player().getLocation().getY() < 40)) {
+            && job.step() instanceof Step.Gather) {
             return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
                 "I need a stone pickaxe before mining iron.");
         }
         if (!crew.retreat().needsMeal()) {
             feeding = false;
-        } else if (!feeding && !task.goal().isEdible() && !onlyCraftingLeft(task)) {
+        } else if (!feeding && !task.goal().isEdible() && !onlyCraftingLeft(task) && !enderMissionReady(task)) {
             if (body.main().call(() -> shouldHuntForMeal(task))) {
                 feeding = true;
                 board.addFront(task.id(), new Step.Meal());
@@ -640,7 +642,8 @@ public final class Foreman {
                 return true;
             }
         }
-        return supply(task, job) || kit(task, job);
+        boolean packing = !enderMissionReady(task) || inspector.have(ItemSet.of(Material.ENDER_EYE)) < 8;
+        return (packing && supply(task, job)) || (packing && kit(task, job));
     }
 
     /**
@@ -714,7 +717,12 @@ public final class Foreman {
             return false;
         }
         if (task.goal() == Material.ENDER_PEARL || task.goal() == Material.BLAZE_ROD
-            || task.goal() == Material.STONE_PICKAXE || task.goal() == Material.DIAMOND) {
+            || task.goal() == Material.STONE_PICKAXE) {
+            return false;
+        }
+        if (task.goal() == Material.DIAMOND && inspector.have(ItemSet.of(Material.IRON_INGOT)) < 1
+            && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.RAW_IRON)) < 1) {
             return false;
         }
         if (task.goal() == Material.IRON_INGOT
@@ -857,10 +865,20 @@ public final class Foreman {
             return false;
         }
         if (task.goal() == Material.IRON_PICKAXE || task.goal() == Material.IRON_INGOT
-                || task.goal() == Material.DIAMOND || task.goal() == Material.SHIELD) {
+                || task.goal() == Material.SHIELD) {
             Map<Material, Integer> held = body.main().call(this::inventory);
             if (held.getOrDefault(Material.IRON_INGOT, 0) == 0
                 && held.getOrDefault(Material.IRON_PICKAXE, 0) == 0
+                && held.getOrDefault(Material.RAW_IRON, 0) == 0
+                && held.getOrDefault(Material.DIAMOND, 0) == 0) {
+                return false;
+            }
+        }
+        if (task.goal() == Material.DIAMOND) {
+            Map<Material, Integer> held = body.main().call(this::inventory);
+            if (held.getOrDefault(Material.IRON_INGOT, 0) == 0
+                && held.getOrDefault(Material.IRON_PICKAXE, 0) == 0
+                && held.getOrDefault(Material.RAW_IRON, 0) == 0
                 && held.getOrDefault(Material.DIAMOND, 0) == 0) {
                 return false;
             }
@@ -982,7 +1000,7 @@ public final class Foreman {
                     continue;
                 }
                 String key = items.storageKey();
-                if (key.contains("shovel")) {
+                if (key.contains("shovel") || key.contains("stone_axe") || key.contains("wooden_axe")) {
                     continue;
                 }
                 if (key.contains("stone_pickaxe") && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1) {
@@ -1329,6 +1347,17 @@ public final class Foreman {
         return false;
     }
 
+    /** True when the mission task should follow eyes instead of early-game packing or food detours. */
+    private boolean enderMissionReady(Task task) {
+        if (task.missionId() == null || inspector.have(ItemSet.of(Material.ENDER_EYE)) < 4) {
+            return false;
+        }
+        return missions.mission(task.missionId()).map(mission -> {
+            String request = mission.request().toLowerCase(Locale.ROOT);
+            return request.contains("stronghold") || request.contains("portal") || request.contains("end");
+        }).orElse(false);
+    }
+
     private boolean canCraftGoalFromStock(Task task) {
         Material goal = task.goal();
         int have = inspector.have(task.goalItems());
@@ -1502,6 +1531,12 @@ public final class Foreman {
             notebook.recordFailure(job.step().describe(), task.describe(), failureClass(problem), lessonFor(problem));
         }
         if (job.step() instanceof Step.Recover) {
+            if (attempts >= MAX_RECOVER_TRIES) {
+                db.log(task.id(), "retry", "giving up on dropped items after " + attempts + " tries");
+                say("I can't get back to where I died — leaving the drops.");
+                board.complete(job);
+                return true;
+            }
             db.log(task.id(), "retry", "could not recover dropped items yet");
             board.block(job, problem);
             board.addFront(task.id(), job.step());
@@ -1584,26 +1619,9 @@ public final class Foreman {
     private List<Step> steps(long taskId, Set<String> avoid) throws Planner.Unplannable {
         Task task = board.task(taskId).orElseThrow();
         List<Step> steps = planner.plan(task.goalItems(), task.count(), body.main().call(this::inventory), avoid);
-        steps = prioritizeGoalCraft(task, steps);
         steps = dropSideToolCrafts(task, steps);
         boolean skipHandover = task.missionId() != null || task.owner() == null;
         return skipHandover ? steps.stream().filter(step -> !(step instanceof Step.Deliver)).toList() : steps;
-    }
-
-    private List<Step> prioritizeGoalCraft(Task task, List<Step> steps) {
-        Material goal = task.goal();
-        if (goal == null || goal == Material.AIR) {
-            return steps;
-        }
-        List<Step> goalCrafts = steps.stream()
-            .filter(step -> step instanceof Step.Craft craft && craft.output().contains(goal))
-            .toList();
-        if (goalCrafts.isEmpty()) {
-            return steps;
-        }
-        List<Step> ordered = new ArrayList<>(goalCrafts);
-        steps.stream().filter(step -> !goalCrafts.contains(step)).forEach(ordered::add);
-        return ordered;
     }
 
     private List<Step> dropSideToolCrafts(Task task, List<Step> steps) {

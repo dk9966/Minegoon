@@ -25,6 +25,7 @@ import org.bukkit.World;
 import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.Creeper;
 import org.bukkit.Difficulty;
+import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -355,6 +356,9 @@ public final class Fighter {
             Entity entity = Bukkit.getEntity(target);
             return entity != null && entity.getType() == EntityType.ENDER_DRAGON;
         });
+        if (dragon) {
+            breakEndCrystals();
+        }
         int rounds = dragon ? 16 : 1;
         Tally last = null;
         for (int round = 0; round < rounds; round++) {
@@ -372,6 +376,34 @@ public final class Fighter {
             }
         }
         return last;
+    }
+
+    /** Destroy healing crystals with a bow before closing on the dragon. */
+    private void breakEndCrystals() {
+        for (int pass = 0; pass < 48; pass++) {
+            List<UUID> crystals = body.main().call(() -> body.player().getNearbyEntities(80, 64, 80).stream()
+                .filter(EnderCrystal.class::isInstance)
+                .filter(entity -> !entity.isDead())
+                .map(Entity::getUniqueId)
+                .toList());
+            if (crystals.isEmpty()) {
+                return;
+            }
+            for (UUID crystal : crystals) {
+                fightOnce(crystal);
+                body.main().sleep(5);
+            }
+            if (body.main().call(() -> body.player().getNearbyEntities(80, 64, 80).stream()
+                .noneMatch(EnderCrystal.class::isInstance))) {
+                continue;
+            }
+            for (int pillar = 0; pillar < 6; pillar++) {
+                if (!mover.pillar()) {
+                    break;
+                }
+                body.main().sleep(5);
+            }
+        }
     }
 
     private Tally fightOnce(UUID target) {
@@ -561,7 +593,8 @@ public final class Fighter {
          */
         private boolean shoot(Player self, LivingEntity enemy, double reach) {
             boolean ranged = canShoot(self, enemy)
-                && (enemy.getType() == EntityType.ENDER_DRAGON && reach >= BOW_MIN
+                && (enemy instanceof EnderCrystal
+                    || enemy.getType() == EntityType.ENDER_DRAGON && reach >= BOW_MIN
                     || reach >= BOW_MIN && (enemy instanceof AbstractSkeleton || enemy instanceof Creeper)
                     || reach > REACH && sinceCloser > OUT_OF_REACH_TICKS);
             if (!ranged) {

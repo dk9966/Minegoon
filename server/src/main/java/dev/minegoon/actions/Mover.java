@@ -8,6 +8,7 @@ import static dev.minegoon.world.Traits.has;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.trips.Tunneler;
 import dev.minegoon.world.BlockReader;
+import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Terrain;
@@ -313,6 +314,11 @@ public final class Mover {
 
     /** Ground or deep water to stand in, with the head out of the water. */
     private static boolean safeToStand(BlockReader live, Pos feet) {
+        Material at = live.type(feet.x(), feet.y(), feet.z());
+        Material under = live.type(feet.x(), feet.y() - 1, feet.z());
+        if (at == Material.LAVA || under == Material.LAVA || Blocks.harmful(at) || Blocks.harmful(under)) {
+            return false;
+        }
         int floor = traits(live, feet.offset(0, -1, 0));
         boolean wet = has(traits(live, feet), WATER);
         return (has(floor, STANDABLE) || wet) && !has(traits(live, feet.offset(0, 1, 0)), WATER);

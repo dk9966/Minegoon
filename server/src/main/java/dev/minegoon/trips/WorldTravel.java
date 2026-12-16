@@ -61,9 +61,10 @@ public final class WorldTravel {
     private final Structures structures;
     private final Helper helper;
     private final Miner miner;
+    private final Tunneler tunneler;
 
     public WorldTravel(Body body, Mover mover, Pickup pickup, Vision vision, Structures structures, Helper helper,
-                       Miner miner) {
+                       Miner miner, Tunneler tunneler) {
         this.body = body;
         this.mover = mover;
         this.pickup = pickup;
@@ -71,6 +72,7 @@ public final class WorldTravel {
         this.structures = structures;
         this.helper = helper;
         this.miner = miner;
+        this.tunneler = tunneler;
     }
 
     /** Clears space, places a minimum 10-obsidian frame, lights it, and walks in until the helper is in the Nether. */
@@ -79,18 +81,27 @@ public final class WorldTravel {
             HarnessMarks.milestone(helper, "nether");
             return;
         }
-        int need = OBSIDIAN_FRAME.length;
-        if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.OBSIDIAN))) < need) {
-            throw new ActionFailed("needs " + need + " obsidian in inventory");
+        Pos anchor = body.main().call(this::existingPortalAnchor);
+        if (anchor == null) {
+            anchor = body.main().call(this::frameAnchor);
+            clearForFrame(anchor);
+        }
+        int inFrame = countFrameObsidian(anchor);
+        int missing = OBSIDIAN_FRAME.length - inFrame;
+        int held = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.OBSIDIAN)));
+        if (held < missing) {
+            throw new ActionFailed("needs " + missing + " more obsidian in inventory (" + inFrame
+                + " already in the frame, holding " + held + ")");
         }
         if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.FLINT_AND_STEEL))) < 1) {
             throw new ActionFailed("has no flint and steel to light the portal");
         }
-        Pos anchor = body.main().call(() -> frameAnchor());
-        clearForFrame(anchor);
         for (int[] cell : OBSIDIAN_FRAME) {
             Pos spot = anchor.offset(cell[0], cell[1], 0);
-            placeObsidianAt(spot);
+            Material there = body.main().call(() -> spot.block(body.player().getWorld()).getType());
+            if (there != Material.OBSIDIAN) {
+                placeObsidianAt(spot);
+            }
         }
         ensurePortalFrame(anchor);
         clearPortalInterior(anchor);
@@ -115,6 +126,7 @@ public final class WorldTravel {
             walkToward(toward, EYE_WALK_BLOCKS);
             body.main().sleep(20);
             pickupNearbyEyes();
+            digTowardStrongholdIfNear();
         }
         if (body.main().call(this::strongholdInSight)) {
             HarnessMarks.milestone(helper, "stronghold");
@@ -220,17 +232,7 @@ public final class WorldTravel {
             || !signal.isValid() || signal.isDead();
     }
 
-    private void ensurePortalFrame(Pos anchor) {
-        int missing = 0;
-        for (int[] cell : OBSIDIAN_FRAME) {
-            Pos spot = anchor.offset(cell[0], cell[1], 0);
-            Material type = body.main().call(() -> spot.block(body.player().getWorld()).getType());
-            if (type != Material.OBSIDIAN) {
-                missing++;
-                placeObsidianAt(spot);
-            }
-        }
-        int obsidian = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.OBSIDIAN)));
+    private int countFrameObsidian(Pos anchor) {
         int frame = 0;
         for (int[] cell : OBSIDIAN_FRAME) {
             Pos spot = anchor.offset(cell[0], cell[1], 0);
@@ -238,9 +240,51 @@ public final class WorldTravel {
                 frame++;
             }
         }
+        return frame;
+    }
+
+    private void ensurePortalFrame(Pos anchor) {
+        int frame = countFrameObsidian(anchor);
         if (frame < OBSIDIAN_FRAME.length) {
-            throw new ActionFailed("portal frame has " + frame + "/10 obsidian (" + obsidian + " left in inventory, "
-                + missing + " placements retried)");
+            int obsidian = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.OBSIDIAN)));
+            throw new ActionFailed("portal frame has " + frame + "/10 obsidian (" + obsidian + " left in inventory)");
+        }
+    }
+
+    /** Resume building on a partial portal frame instead of starting a second one. */
+    private Pos existingPortalAnchor() {
+        List<Pos> seen = vision.blocks(EnumSet.of(Material.OBSIDIAN), 16, candidate -> true);
+        Pos best = null;
+        int bestCount = 0;
+        for (Pos block : seen) {
+            for (int[] cell : OBSIDIAN_FRAME) {
+                Pos anchor = block.offset(-cell[0], -cell[1], 0);
+                int count = countFrameObsidian(anchor);
+                if (count > bestCount && count >= 2) {
+                    bestCount = count;
+                    best = anchor;
+                }
+            }
+        }
+        return best;
+    }
+
+    private void digTowardStrongholdIfNear() {
+        if (!tunneler.armed()) {
+            return;
+        }
+        Location bearing = body.main().call(() -> strongholdTarget(body.player().getLocation()));
+        if (bearing == null) {
+            return;
+        }
+        Pos feet = mover.feet();
+        double horiz = Math.hypot(bearing.getX() - feet.x(), bearing.getZ() - feet.z());
+        if (horiz > 64) {
+            return;
+        }
+        int down = bearing.getBlockY() - 4;
+        if (feet.y() > down + 8) {
+            tunneler.down(Math.max(down, -48), 24, Checkpoint.NONE);
         }
     }
 

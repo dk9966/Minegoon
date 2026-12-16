@@ -70,13 +70,14 @@ public final class Gatherer {
     private final Retreat retreat;
     private final Vision vision;
     private final Prospector prospector;
+    private final Tunneler tunneler;
     private final Fighter fighter;
     /** Looks for a detour when a scan finds nothing. May take one, then returns. */
     private Runnable glance = () -> {
     };
 
     public Gatherer(Body body, Mover mover, Miner miner, Pickup pickup, Retreat retreat, Vision vision,
-                    Prospector prospector, Fighter fighter) {
+                    Prospector prospector, Tunneler tunneler, Fighter fighter) {
         this.body = body;
         this.mover = mover;
         this.miner = miner;
@@ -84,6 +85,7 @@ public final class Gatherer {
         this.retreat = retreat;
         this.vision = vision;
         this.prospector = prospector;
+        this.tunneler = tunneler;
         this.fighter = fighter;
     }
 
@@ -224,6 +226,9 @@ public final class Gatherer {
                 if (step.mobs().contains(EntityType.BLAZE) && scoutNetherFortress(retreat)) {
                     continue;
                 }
+                if (step.item().contains(Material.STRING) && climbForSpiders(retreat)) {
+                    continue;
+                }
                 search.next(retreat);
                 continue;
             }
@@ -308,6 +313,10 @@ public final class Gatherer {
         Prospector.Search search = prospector.search(step);
         while (count(pearls) < target) {
             retreat.check();
+            if (body.main().call(() -> body.player().isInLava())) {
+                leaveLava(retreat);
+                continue;
+            }
             if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.GOLD_INGOT))) < 1) {
                 throw new ActionFailed("out of gold ingots to barter for ender pearls");
             }
@@ -426,6 +435,30 @@ public final class Gatherer {
             return true;
         }
         return type != Material.DEEPSLATE_IRON_ORE && candidate.pos().y() >= -16 && candidate.pos().y() <= 48;
+    }
+
+    private void leaveLava(Checkpoint checkpoint) {
+        Pos feet = mover.feet();
+        for (int[] dir : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}}) {
+            Pos dry = feet.offset(dir[0], 0, dir[1]);
+            if (body.main().call(() -> body.live().type(dry.x(), dry.y(), dry.z()) != Material.LAVA
+                && body.live().type(dry.x(), dry.y() - 1, dry.z()) != Material.LAVA)) {
+                if (mover.walk(Goal.near(dry, 1.5), checkpoint)) {
+                    return;
+                }
+            }
+        }
+        if (tunneler.armed()) {
+            tunneler.up(feet.y() + 4, 4, checkpoint);
+        }
+    }
+
+    /** Spiders spawn on the surface; get out of deep caves before roaming further. */
+    private boolean climbForSpiders(Checkpoint checkpoint) {
+        if (!tunneler.armed() || mover.feet().y() >= 58) {
+            return false;
+        }
+        return tunneler.up(62, 32, checkpoint);
     }
 
     /** Walk toward nether brick or along the fortress axis before roaming for blazes. */

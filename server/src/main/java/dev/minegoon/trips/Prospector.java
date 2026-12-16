@@ -154,6 +154,8 @@ public final class Prospector {
                 names = List.of("blaze_rod");
             } else if (hunt.item().contains(Material.ENDER_PEARL)) {
                 names = List.of("ender_pearl");
+            } else if (hunt.item().contains(Material.STRING) || hunt.item().contains(Material.BONE)) {
+                names = hunt.item().contains(Material.BONE) ? List.of("skeleton") : List.of("spider");
             }
         }
         List<String> spoken = names.stream().map(knowledge::canonical).distinct()
