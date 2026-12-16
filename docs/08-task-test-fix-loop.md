@@ -83,6 +83,30 @@ PREMIUM_JUDGE=1 infra/agents/run-task-pass.sh fix-loop-2 quick
 - **Vision:** explicit `lane snapshot`; trip `spectator.mp4` + frame PNG copies.
 - **Plugin:** console `come` uses task home; `GearTools` skips null owner; `Homecoming` same-world distance.
 
+## Pass fix-loop-2 (agents-1 quick)
+
+- **Revision:** `c237a86` on `cursor/per-task-testing-8d44` (includes merge `agents1-fix-loop-2-fixes`)
+- **Runner:** agents-1 quick after `76ef627` — spawn OK; log/bread/delivery/judge issues below.
+
+### Diagnosed
+
+1. `get 1 log` → unknown item `log`; bot idle.
+2. Bread: 3 wheat + table but roamed for wheat instead of crafting.
+3. Deliver throws items → empty inventory vs done-check.
+4. Premium judge missed chat line about unknown item.
+
+### Fixes in `c237a86`
+
+- **`ItemSet.resolve`:** families (`log`, planks, wool, …); goals stored as `set|…` in tasks DB; trip-setup accepts family ids.
+- **Bread/craft:** no `supply()` packing on craft/smelt steps.
+- **Lab/console:** skip `Deliver` so goals stay in inventory; empty plan finishes only when `have >= count`.
+- **Harness merge:** `goal_check` counts `Here you go:` deliveries + log family; vision/pipeline tweaks.
+- **Judge:** chat errors surfaced first in condensed evidence.
+
+```bash
+cd /srv/agents/repos/Minegoon && git pull && PREMIUM_JUDGE=1 infra/agents/run-task-pass.sh fix-loop-3 quick
+```
+
 ## Pass fix-loop-0
 
 - **When:** 2026-12-16 (harness only)
