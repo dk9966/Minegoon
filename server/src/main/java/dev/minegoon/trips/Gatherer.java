@@ -33,8 +33,10 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Piglin;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.ItemStack;
 
 /**
@@ -198,6 +200,10 @@ public final class Gatherer {
 
     /** Hunts animals until the inventory holds {@code target} of the item. */
     public void hunt(Step.Hunt step, int target) {
+        if (step.mobs().contains(EntityType.PIGLIN) && step.item().contains(Material.ENDER_PEARL)) {
+            barterForPearls(step, target);
+            return;
+        }
         body.main().run(() -> Arms.holdForHunt(body.player()));
         Prospector.Search search = prospector.search(step);
         while (count(step.item()) < target) {
@@ -287,6 +293,73 @@ public final class Gatherer {
         if (fell != null) {
             body.main().sleep(10);
             pickup.collect(fell, 5, retreat);
+        }
+    }
+
+    /** Barters gold ingots with adult piglins for ender pearls. Worker thread. */
+    private void barterForPearls(Step.Hunt step, int target) {
+        ItemSet pearls = ItemSet.of(Material.ENDER_PEARL);
+        Prospector.Search search = prospector.search(step);
+        while (count(pearls) < target) {
+            retreat.check();
+            if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.GOLD_INGOT))) < 1) {
+                throw new ActionFailed("out of gold ingots to barter for ender pearls");
+            }
+            body.main().run(this::wearGoldArmor);
+            List<UUID> traders = vision.creatures(Set.of(EntityType.PIGLIN),
+                entity -> entity instanceof Piglin piglin && !piglin.isBaby(), 1);
+            if (traders.isEmpty()) {
+                search.next(retreat);
+                continue;
+            }
+            UUID piglin = traders.getFirst();
+            Pos at = body.main().call(() -> {
+                Entity entity = Bukkit.getEntity(piglin);
+                return entity == null ? null : Pos.of(entity.getLocation());
+            });
+            if (at == null || !mover.walk(Goal.near(at, 2.5), retreat)) {
+                continue;
+            }
+            int before = count(pearls);
+            body.main().run(() -> {
+                Player player = body.player();
+                if (!Hands.hold(player, Material.GOLD_INGOT)) {
+                    return;
+                }
+                player.dropItem(false);
+            });
+            for (int tick = 0; tick < 120 && count(pearls) <= before; tick++) {
+                body.main().sleep(5);
+                retreat.check();
+                pickup.collect(at, 6, retreat);
+            }
+            if (count(pearls) > before) {
+                search.found();
+            }
+        }
+    }
+
+    private void wearGoldArmor() {
+        Player player = body.player();
+        PlayerInventory inv = player.getInventory();
+        equipGold(player, inv.getHelmet(), Material.GOLDEN_HELMET, inv::setHelmet);
+        equipGold(player, inv.getChestplate(), Material.GOLDEN_CHESTPLATE, inv::setChestplate);
+        equipGold(player, inv.getLeggings(), Material.GOLDEN_LEGGINGS, inv::setLeggings);
+        equipGold(player, inv.getBoots(), Material.GOLDEN_BOOTS, inv::setBoots);
+    }
+
+    private void equipGold(Player player, ItemStack worn, Material piece, java.util.function.Consumer<ItemStack> slot) {
+        if (worn != null && worn.getType().name().startsWith("GOLDEN_")) {
+            return;
+        }
+        if (Hands.count(player, ItemSet.of(piece)) < 1) {
+            return;
+        }
+        Hands.hold(player, piece);
+        ItemStack stack = player.getInventory().getItemInMainHand();
+        if (stack.getType() == piece) {
+            player.getInventory().setItemInMainHand(null);
+            slot.accept(stack);
         }
     }
 

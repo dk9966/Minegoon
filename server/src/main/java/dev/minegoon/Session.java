@@ -318,7 +318,8 @@ public final class Session {
             sender.sendMessage("Usage: /minegoon mission <request>");
             return;
         }
-        foreman.undertake(null, "Console", helper.player().getLocation(), request.trim());
+        Location home = settings.lab() ? helper.spawnPoint() : helper.player().getLocation();
+        foreman.undertake(null, "Console", home, request.trim());
         sender.sendMessage("Mission: " + request.trim());
     }
 

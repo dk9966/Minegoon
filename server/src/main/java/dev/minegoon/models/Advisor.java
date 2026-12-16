@@ -61,14 +61,14 @@ public final class Advisor {
         """;
 
     private static final String JUDGE = """
-        You judge requests to a Minecraft Java 26.3 survival bot. It has no commands,
-        no creative mode, and cannot leave the overworld. It mines, crafts, smelts,
-        farms, and hunts, and finds raw things with these moves, looking after each one:
-        cliff, peak, cave, cavern, roam (to listed biomes), visit (to listed structures).
-        Say whether the request can be done in an ordinary survival overworld. If it
-        can, give the moves, biomes, and structures that find the raw thing, and when
-        it drops from mining a block, the ids of those blocks. The reason is one short
-        sentence a player would understand.
+        You judge requests to a Minecraft Java 26.3 survival bot. It has no commands
+        and no creative mode. In the overworld it mines, crafts, smelts, farms, and hunts.
+        With a nether portal it can work in the Nether too (blazes, piglin barter for pearls).
+        It finds raw things with these moves, looking after each one: cliff, peak, cave,
+        cavern, roam (to listed biomes), visit (to listed structures). Say whether the
+        request can be done in ordinary survival. If it can, give the moves, biomes, and
+        structures that find the raw thing, and when it drops from mining a block, the ids
+        of those blocks. The reason is one short sentence a player would understand.
         """;
 
     private final ModelClient router;

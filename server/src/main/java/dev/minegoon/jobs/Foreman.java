@@ -199,7 +199,9 @@ public final class Foreman {
     public synchronized long undertake(UUID owner, String ownerName, Location home, String request) {
         endMission(Task.Status.CANCELLED, "replaced by a new request");
         board.current().ifPresent(old -> finish(old.id(), Task.Status.CANCELLED, "replaced by a new request"));
-        long id = missions.create(owner, ownerName, home, request);
+        Location missionHome = owner == null && lab
+            ? body.main().call(() -> body.helper().spawnPoint()) : home;
+        long id = missions.create(owner, ownerName, missionHome, request);
         launch("mission-" + id, () -> missionRunner.accept(id));
         return id;
     }
@@ -967,6 +969,9 @@ public final class Foreman {
                 if (key.contains("stone_pickaxe") && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1) {
                     continue;
                 }
+                if (key.contains("furnace") && inspector.have(ItemSet.of(Material.FURNACE)) >= 1) {
+                    continue;
+                }
             }
             if (task.goal() == Material.STONE_PICKAXE && items.members().stream().anyMatch(Tag.ITEMS_AXES::isTagged)) {
                 continue;
@@ -1340,8 +1345,10 @@ public final class Foreman {
         if (vitals.food() >= 8 && !vitals.hurt()) {
             return false;
         }
-        return vitals.starving() || (vitals.outOfFood() && vitals.food() < 12)
-            || (vitals.hurt() && vitals.food() < Vitals.REGENERATES_AT && vitals.outOfFood());
+        if (vitals.hungerDangerous()) {
+            return true;
+        }
+        return vitals.hurt() && vitals.food() < Vitals.REGENERATES_AT && vitals.outOfFood();
     }
 
     private boolean taskFinishingFromStock(Task task) {
@@ -1553,9 +1560,22 @@ public final class Foreman {
         board.setAvoid(taskId, avoid);
         board.replaceUnfinished(taskId, steps);
         db.log(taskId, "plan", steps.stream().map(Step::describe).collect(Collectors.joining("; ")));
-        board.task(taskId)
-            .flatMap(task -> routePlans.forGoal(task.goalItems(), task.count()))
-            .ifPresent(route -> db.log(taskId, "route", route.logLine()));
+        board.task(taskId).ifPresent(task -> {
+            Optional<RoutePlans.Route> route = Optional.empty();
+            if (task.missionId() != null) {
+                route = missions.mission(task.missionId()).flatMap(mission -> {
+                    String request = mission.request().toLowerCase(java.util.Locale.ROOT);
+                    if (request.contains("back to spawn") || request.contains("return home")) {
+                        return routePlans.byId("diamond_return");
+                    }
+                    return Optional.empty();
+                });
+            }
+            if (route.isEmpty()) {
+                route = routePlans.forGoal(task.goalItems(), task.count());
+            }
+            route.ifPresent(r -> db.log(taskId, "route", r.logLine()));
+        });
     }
 
     private void comeBack(Task task, String reason) {

@@ -351,6 +351,30 @@ public final class Fighter {
 
     /** Fights one creature until it dies, the helper dies or flees, or it gets away. Worker thread. */
     public Tally fight(UUID target) {
+        boolean dragon = body.main().call(() -> {
+            Entity entity = Bukkit.getEntity(target);
+            return entity != null && entity.getType() == EntityType.ENDER_DRAGON;
+        });
+        int rounds = dragon ? 16 : 1;
+        Tally last = null;
+        for (int round = 0; round < rounds; round++) {
+            last = fightOnce(target);
+            if (last.won() || last.died() || last.fled()) {
+                return last;
+            }
+            boolean alive = body.main().call(() -> {
+                Entity entity = Bukkit.getEntity(target);
+                return entity instanceof LivingEntity living && !living.isDead();
+            });
+            if (!alive) {
+                return new Tally(last.target(), true, false, false, last.ticks(), last.swings(), last.hits(),
+                    last.crits(), last.shots(), last.dealt(), last.taken());
+            }
+        }
+        return last;
+    }
+
+    private Tally fightOnce(UUID target) {
         Duel duel = body.main().call(() -> new Duel(target));
         engaged = true;
         try {

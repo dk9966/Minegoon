@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
@@ -142,11 +143,26 @@ public final class MissionTools {
         if (holding >= count) {
             return Receipt.confirmed("get_items", "Already holding " + holding + " " + goals.name() + ".");
         }
+        String request = mission.request().toLowerCase(Locale.ROOT);
+        if (request.contains("back to spawn") || request.contains("return home")) {
+            throw new Args.Refused("already holding the diamonds; use come_to to walk back to spawn, not get_items");
+        }
+        boolean depthMission = mission.plan() != null && mission.plan().doneWhen().stream()
+            .anyMatch(check -> check.kind() == Mission.Check.Kind.Y_AT_MOST);
+        if (depthMission && orders.none()) {
+            throw new Args.Refused("reaching mining depth needs get_items with search cave and peak, not "
+                + goals.name());
+        }
         if (mission.plan() != null && mission.plan().doneWhen().stream()
-                .anyMatch(check -> check.kind() == Mission.Check.Kind.Y_AT_MOST)
-            && goals.members().stream().anyMatch(member -> member.name().contains("DIAMOND"))) {
-            throw new Args.Refused("this request is about reaching mining depth; use get_items with search cave and peak, "
-                + "not diamond ore");
+                .anyMatch(check -> check.kind() == Mission.Check.Kind.MILESTONE
+                    && check.item() != null && check.item().contains("fortress"))
+            && orders.none() && !goals.members().contains(Material.BLAZE_ROD)) {
+            throw new Args.Refused("finding a fortress uses spawner_profiler and walking the nether — not get_items for "
+                + goals.name());
+        }
+        if (request.contains("stronghold") && inspector.have(ItemSet.of(Material.ENDER_EYE)) >= 4 && orders.none()
+            && !goals.members().contains(Material.ENDER_EYE)) {
+            throw new Args.Refused("with eyes of ender held, use follow_ender_eye — not get_items for " + goals.name());
         }
         Long carrying = mission.pending().map(Mission.Line::task).orElse(null);
         long taskId = carrying != null ? carrying : foreman.post(new Request(mission.owner(), mission.ownerName(),
@@ -359,8 +375,11 @@ public final class MissionTools {
                         })
                         .collect(Collectors.joining("; ")) + ".";
                     ItemSet goals = ItemSet.resolve(itemWords).orElseThrow();
-                    return Receipt.confirmed("plan_preview", preview + routePlans.forGoal(goals, count)
-                        .map(RoutePlans.Route::previewSuffix).orElse(""));
+                    String request = mission.request().toLowerCase(Locale.ROOT);
+                    Optional<RoutePlans.Route> route = request.contains("back to spawn") || request.contains("return home")
+                        ? routePlans.byId("diamond_return") : routePlans.forGoal(goals, count);
+                    return Receipt.confirmed("plan_preview", preview + route.map(RoutePlans.Route::previewSuffix)
+                        .orElse(""));
                 } catch (Planner.Unplannable none) {
                     return Receipt.refused("plan_preview", "No plan: " + none.getMessage() + ".");
                 }

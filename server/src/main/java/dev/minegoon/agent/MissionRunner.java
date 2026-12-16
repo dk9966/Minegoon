@@ -86,8 +86,13 @@ public final class MissionRunner {
         not for the parts, with one exception: when several items need the same material from a long trip, such
         as diamonds for a set of diamond armor, first ask for all of that material in one call, so the helper
         goes down once, then ask for each item.
-        For nether portals use build_nether_portal when carrying obsidian and flint and steel. For strongholds
-        use follow_ender_eye with the eyes you hold. For the End use activate_end_portal when standing at the portal.
+        For nether portals use build_nether_portal when carrying obsidian and flint and steel — even if short on
+        obsidian, do not plan a diamond pickaxe detour; gather lava and water to make more, or use what the kit
+        provides. In the Nether, blaze rods come from blazes in a fortress (use spawner_profiler to find one);
+        ender pearls come from piglin barter with gold ingots, not overworld endermen. For strongholds use
+        follow_ender_eye with the eyes you hold — walk toward each throw, do not mine stone for filler work.
+        For the End use activate_end_portal. To bring items back to spawn after a deep trip, use come_to — not
+        another get_items diamond run.
         Give get_items a search only when the player said how or where to look. Never strip or branch mine for ores.
         The helper should never die. Every turn, before anything else, read its health, food, the food points it
         carries, and Body in Now. Health only comes back while food is 18 or more, so food is what keeps it
