@@ -56,7 +56,7 @@ routes:
         saturation: 5
         effects: []
         items:
-        - id: jungle_log
+        - id: log
           count: 2
           slot: hotbar.0
       where: Crafting table on open ground

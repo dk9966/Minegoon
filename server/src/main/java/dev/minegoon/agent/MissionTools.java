@@ -130,17 +130,19 @@ public final class MissionTools {
     private Receipt getItems(Args args, Mission mission) {
         int count = args.count("count");
         SearchOrders orders = orders(args.object("search"));
-        Material item = args.item("item");
+        String itemWords = args.text("item", "");
+        ItemSet goals = ItemSet.resolve(itemWords)
+            .orElseThrow(() -> new Args.Refused("there is no item called " + itemWords));
         Long carrying = mission.pending().map(Mission.Line::task).orElse(null);
         long taskId = carrying != null ? carrying : foreman.post(new Request(mission.owner(), mission.ownerName(),
-            mission.home(), item, count, orders, mission.id()));
+            mission.home(), goals.storageKey(), count, orders, mission.id()));
         if (carrying == null) {
             missions.fetching(mission.id(), taskId);
         }
         Task task = foreman.fetch(taskId);
         String status = task.status().name().toLowerCase(Locale.ROOT);
         String observed = (task.reason() == null ? status : status + ": " + task.reason()) + ". Holding "
-            + inspector.have(ItemSet.of(item)) + " " + ItemSet.key(item) + "."
+            + inspector.have(goals) + " " + goals.name() + "."
             + (task.deaths() == 0 ? "" : " Died " + task.deaths() + " times on the way.");
         return new Receipt("get_items", task.status() == Task.Status.DONE, observed);
     }
@@ -279,16 +281,20 @@ public final class MissionTools {
             thing it has to find, where that is and how it is looked for. Does none of them.""", ITEM_AND_COUNT,
             (args, mission) -> {
                 int count = args.count("count");
-                Material item = args.item("item");
+                String itemWords = args.text("item", "");
+                if (ItemSet.resolve(itemWords).isEmpty()) {
+                    throw new Args.Refused("unknown item " + itemWords);
+                }
                 try {
-                    List<Step> steps = foreman.preview(item, count);
+                    List<Step> steps = foreman.preview(itemWords, count);
                     String preview = IntStream.range(0, steps.size())
                         .mapToObj(i -> {
                             String where = crew.prospector().where(steps.get(i));
                             return (i + 1) + ". " + steps.get(i).describe() + (where == null ? "" : " [" + where + "]");
                         })
                         .collect(Collectors.joining("; ")) + ".";
-                    return Receipt.confirmed("plan_preview", preview + routePlans.forGoal(item, count)
+                    ItemSet goals = ItemSet.resolve(itemWords).orElseThrow();
+                    return Receipt.confirmed("plan_preview", preview + routePlans.forGoal(goals, count)
                         .map(RoutePlans.Route::previewSuffix).orElse(""));
                 } catch (Planner.Unplannable none) {
                     return Receipt.refused("plan_preview", "No plan: " + none.getMessage() + ".");

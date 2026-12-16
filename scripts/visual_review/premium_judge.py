@@ -160,7 +160,23 @@ def build_evidence_packet(record: dict, issue: dict, trip_dir: Path | None) -> d
         for event in events[-25:]
     ]
     chat = record.get("chat") or []
-    packet["chat_excerpt"] = chat[-8:]
+    packet["chat_tail"] = chat[-12:]
+    error_markers = (
+        "don't know",
+        "do not know",
+        "unknown item",
+        "no plan",
+        "can't ",
+        "cannot ",
+        "couldn't",
+        "failed",
+        "refused",
+        "error",
+        "i don't ",
+    )
+    highlighted = [line for line in chat if any(marker in line.lower() for marker in error_markers)]
+    packet["chat_errors"] = highlighted[-10:] if highlighted else []
+    packet["chat_excerpt"] = list(dict.fromkeys([*packet["chat_errors"], *packet["chat_tail"]]))[:16]
     return packet
 
 
@@ -245,6 +261,9 @@ def call_premium_judge(
         f"MOMENT: {packet.get('moment_kind')} — {packet.get('moment_detail')}\n"
         f"WASTE SCORE: {packet.get('waste_score')}\n"
         f"SNAPSHOT TEXT:\n{packet.get('snapshot_text') or '(none)'}\n\n"
+        f"HELPER CHAT (errors first — failures often appear only here):\n"
+        + "\n".join(packet.get("chat_excerpt") or ["(none)"])
+        + "\n\n"
         f"EVENTS:\n" + "\n".join(packet.get("events_excerpt") or []) + "\n\n"
         f"JOB LOG:\n{packet.get('job_excerpt') or ''}\n"
     )

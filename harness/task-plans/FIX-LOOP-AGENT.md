@@ -23,8 +23,8 @@ Document in **`docs/08-task-test-fix-loop.md`** (diagnosis + fixes applied):
 ## Authority
 
 - **Premium judge** may recommend changing estimates, caps, step boundaries, or `where`/`fallback` text in `route-plans.yml`, not only Java/Python.
-- **Fixer** implements judge output plus obvious harness issues (`bad_setup`, cap kills, vision flags). Commit, push, **deploy per `AGENTS.md`** when Java changes, then rerun the next pass id.
-- Only stop for a **true blocker**: missing `OPENROUTER_API_KEY`, Apex panel restart needed, Hetzner/agents-1 unreachable — state the blocker exactly once; do not ask the owner to confirm normal loop decisions.
+- **Fixer** implements judge output plus obvious harness issues (`bad_setup`, cap kills, vision flags). **Commit and push** to the pass branch; do **not** deploy to Apex (see `AGENTS.md`). The owner or agents-1 runs the next pass id; agents-1 builds the plugin from that checkout.
+- Only stop for a **true blocker**: missing `OPENROUTER_API_KEY`, agents-1 / Hetzner unreachable — state the blocker exactly once; do not ask the owner to confirm normal loop decisions.
 
 ## Per-pass report (automatic)
 

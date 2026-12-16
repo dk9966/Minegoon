@@ -1,21 +1,9 @@
 # Agent notes
 
-## Deploy to Apex after every change
+## Apex (owner play only — do not deploy)
 
-Unless the user says not to, every change to the plugin ends with it live on the
-Apex server, after the tests pass. Features often wait on open branches, so the
-live jar is usually several branches merged. Build on top of what is live, not on
-`main` alone, or the deploy takes those features away.
+**Never deploy to Apex** (`infra/apex/deploy.sh`) unless the owner **explicitly** asks for it in that conversation. Apex is for the owner's own play when he wants to try a build — not for the fix-loop or automated agent workflow.
 
-1. `infra/apex/deploy.sh --show` prints the commit that is live and the feature
-   commits in it.
-2. In a scratch worktree, check out that commit and merge your branch into it.
-   Resolve conflicts so both sides keep working.
-3. Push the result to its own branch, so the live jar can always be rebuilt.
-4. Run `infra/apex/deploy.sh` from that worktree. It builds, swaps the jar in,
-   keeps the old one as `minegoon.jar.prev`, and records what went live.
-5. Tell the user to restart the server from the Apex panel. Paper only loads
-   plugins at startup, and the panel is behind a Cloudflare check agents cannot pass.
+**Task testing and fix-loop runs happen on agents-1 only.** Push fixes to the working branch (`cursor/per-task-testing-8d44` or whatever the pass uses). The agents-1 runner (`infra/agents/run-task-pass.sh`) pulls the branch and **builds the plugin jar locally** (`./gradlew build` via the harness) before each pass.
 
-The FTP password is the `APEX_FTP_PASSWORD` secret. The host and user are in
-`/cursor/stores/user/minegoon/apex.env`, kept out of this public repo.
+If the owner later asks to deploy to Apex: credentials live in `/cursor/stores/user/minegoon/apex.env` (`APEX_FTP_*`) and `APEX_FTP_PASSWORD`; `infra/apex/deploy.sh --show` shows what is live. Paper only loads plugins at startup, so the owner restarts from the Apex panel (agents cannot pass Cloudflare).

@@ -55,6 +55,10 @@ public final class Planner {
             this.unknown = null;
         }
 
+        public static Unplannable unknown(String reason) {
+            return new Unplannable(reason);
+        }
+
         /** Nothing in the cookbook gets {@code unknown}. */
         Unplannable(ItemSet unknown) {
             super("I don't know a survival way to get " + unknown.name());
