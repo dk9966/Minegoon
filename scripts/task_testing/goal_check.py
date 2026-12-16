@@ -53,7 +53,7 @@ def _count(record: dict[str, Any], name: str) -> int:
         matches = _is_log
     else:
         matches = lambda n: n == name  # noqa: E731
-    have = sum(int(n) for n, c in ((k, v) for k, v in inventory.items()) if matches(n))
+    have = sum(int(c) for n, c in inventory.items() if matches(n))
     return have + _delivered(record, matches)
 
 
