@@ -4,6 +4,7 @@ import dev.minegoon.chat.ChatListener;
 import dev.minegoon.chat.LaneCommand;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Lessons;
+import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Rulings;
 import dev.minegoon.models.OpenRouter;
 import dev.minegoon.planner.Cookbook;
@@ -42,11 +43,13 @@ public final class MinegoonPlugin extends JavaPlugin {
         OpenRouter router = new OpenRouter(settings.apiKey(), settings.apiUrl(), settings.fallbackModel(),
             settings.requestTimeout());
         Knowledge knowledge = readKnowledge();
+        RoutePlans routePlans = readRoutePlans();
         Lessons lessons = new Lessons(getDataFolder().toPath().resolve("lessons.json"));
         Rulings rulings = new Rulings(getDataFolder().toPath().resolve("rulings.json"));
         getLogger().info("Knowledge loaded; " + lessons.size() + " lessons learned so far, "
-            + rulings.size() + " detours remembered.");
-        Session.Shared shared = new Session.Shared(settings, main, router, cookbook, knowledge, lessons, rulings);
+            + rulings.size() + " detours remembered, " + routePlans.all().size() + " route plans.");
+        Session.Shared shared = new Session.Shared(settings, main, router, cookbook, knowledge, routePlans, lessons,
+            rulings);
 
         try {
             if (settings.lanes().isEmpty()) {
@@ -83,6 +86,15 @@ public final class MinegoonPlugin extends JavaPlugin {
     public void onDisable() {
         sessions.forEach(Session::shutdown);
         sessions.clear();
+    }
+
+    private RoutePlans readRoutePlans() {
+        try (Reader yaml = new InputStreamReader(Objects.requireNonNull(getResource("route-plans.yml")),
+                StandardCharsets.UTF_8)) {
+            return RoutePlans.read(yaml);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read route-plans.yml", e);
+        }
     }
 
     private Knowledge readKnowledge() {

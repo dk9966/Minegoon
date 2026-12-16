@@ -10,6 +10,7 @@ import dev.minegoon.actions.Hands;
 import dev.minegoon.jobs.Gate.Option;
 import dev.minegoon.jobs.Gate.Proposal;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
+import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Notices;
 import dev.minegoon.models.Advisor;
 import dev.minegoon.planner.Cookbook;
@@ -124,6 +125,7 @@ public final class Foreman {
     private final MissionBoard missions;
     private final Inspector inspector;
     private final Planner planner;
+    private final RoutePlans routePlans;
     private final Crew crew;
     private final Gate gate;
     private final Tutor tutor;
@@ -155,13 +157,15 @@ public final class Foreman {
     /** What the last kit check found missing, and whether it was night. */
     private String lastKit;
 
-    public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner, Crew crew,
-                   Gate gate, Tutor tutor, Zones zones, Results results, Database db, Logger log) {
+    public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner,
+                   RoutePlans routePlans, Crew crew, Gate gate, Tutor tutor, Zones zones, Results results, Database db,
+                   Logger log) {
         this.body = body;
         this.board = board;
         this.missions = missions;
         this.inspector = inspector;
         this.planner = planner;
+        this.routePlans = routePlans;
         this.crew = crew;
         this.gate = gate;
         this.tutor = tutor;
@@ -1375,6 +1379,9 @@ public final class Foreman {
         board.setAvoid(taskId, avoid);
         board.replaceUnfinished(taskId, steps);
         db.log(taskId, "plan", steps.stream().map(Step::describe).collect(Collectors.joining("; ")));
+        board.task(taskId)
+            .flatMap(task -> routePlans.forGoal(task.goalItems(), task.count()))
+            .ifPresent(route -> db.log(taskId, "route", route.logLine()));
     }
 
     private void comeBack(Task task, String reason) {

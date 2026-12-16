@@ -32,6 +32,7 @@ import dev.minegoon.jobs.Results;
 import dev.minegoon.jobs.Shipwright;
 import dev.minegoon.jobs.Tutor;
 import dev.minegoon.knowledge.Knowledge;
+import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.knowledge.Rulings;
 import dev.minegoon.models.Advisor;
@@ -106,7 +107,7 @@ public final class Session {
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
-                         Knowledge knowledge, Lessons lessons, Rulings rulings) {
+                         Knowledge knowledge, RoutePlans routePlans, Lessons lessons, Rulings rulings) {
     }
 
     private final Plugin plugin;
@@ -466,12 +467,12 @@ public final class Session {
             reactions, senses::player, List.of(senses.inventoryTool(), senses.lookAroundTool()), gear.all(),
             senses::state, fires, log, helper::name);
         foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
-            crew, steward, tutor, zones, results, db, log);
+            shared.routePlans(), crew, steward, tutor, zones, results, db, log);
         gatherer.whenIdle(foreman::glance);
         questions = new Questions(new Choices(helper)::show);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
-            new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, questions, reactions,
-                Names::biome).all(),
+            new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
+                reactions, Names::biome).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
             helper::name, fires);
         foreman.runMissionsWith(runner::run);
