@@ -12,7 +12,7 @@ import org.bukkit.Material;
  * One request, such as "get 5 diamond", where to bring the result, how the
  * player said to search, and the mission it is a step of, if any.
  */
-public record Task(long id, UUID owner, String ownerName, Material goal, int count, SearchOrders search,
+public record Task(long id, UUID owner, String ownerName, String goalKey, int count, SearchOrders search,
                    Long missionId, Status status, String reason, String world, double homeX, double homeY,
                    double homeZ, Set<String> avoid, int deaths, int modelCalls, long createdAt) {
 
@@ -25,7 +25,11 @@ public record Task(long id, UUID owner, String ownerName, Material goal, int cou
     }
 
     public ItemSet goalItems() {
-        return ItemSet.of(goal);
+        return ItemSet.fromStorage(goalKey);
+    }
+
+    public Material goal() {
+        return goalItems().first();
     }
 
     public Location home() {
@@ -33,6 +37,6 @@ public record Task(long id, UUID owner, String ownerName, Material goal, int cou
     }
 
     public String describe() {
-        return count + " " + ItemSet.key(goal);
+        return count + " " + goalItems().name();
     }
 }

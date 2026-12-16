@@ -31,8 +31,9 @@ class SearchOrdersTest {
     void ordersGoBeforeLessonsAndKnowledge() {
         Lessons lessons = new Lessons(folder.resolve("lessons.json"));
         lessons.learn("diamond_ore", new Lesson(List.of(Way.CLIFF), List.of(), List.of(), "try cliffs", 0, 0));
-        Find find = search(new SearchOrders(List.of(Way.DIG), List.of()), lessons, "diamond_ore");
-        assertEquals(List.of(Way.DIG, Way.CLIFF, Way.CAVE, Way.CAVERN), find.ways());
+        Find find = search(new SearchOrders(List.of(Way.DIG, Way.CLIFF), List.of()), lessons, "diamond_ore");
+        assertFalse(find.ways().contains(Way.DIG));
+        assertEquals(Way.CLIFF, find.ways().getFirst());
     }
 
     @Test
@@ -54,12 +55,12 @@ class SearchOrdersTest {
     }
 
     @Test
-    void digComesOnlyFromAnOrder() {
+    void stripMiningNeverEntersASearch() {
         Lessons lessons = new Lessons(folder.resolve("lessons.json"));
         lessons.learn("diamond_ore", new Lesson(List.of(Way.DIG, Way.CAVE), List.of(), List.of(), "dig", 0, 0));
         assertFalse(search(SearchOrders.NONE, lessons, "diamond_ore").ways().contains(Way.DIG));
-        assertEquals(Way.DIG, search(new SearchOrders(List.of(Way.DIG), List.of()), lessons, "diamond_ore")
-            .ways().getFirst());
+        assertFalse(search(new SearchOrders(List.of(Way.DIG), List.of()), lessons, "diamond_ore").ways()
+            .contains(Way.DIG));
     }
 
     @Test

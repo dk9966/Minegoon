@@ -1,0 +1,323 @@
+version: 1
+# One step per activity type. All harness trips: easy difficulty (trip-setup world.difficulty + verify).
+# Tasks with `defer` stay out of runs until the reason is cleared (see ACTIVITY-SUITE.md).
+#
+# Owner sequencing: plans agent merges final tasks + expected_sec first; then fix-loop runs (generous caps).
+plans_status:
+  ready: true
+  source: route-plans
+  waiting_for: "Merged PR #53 route-plans.yml — harness uses estimate_seconds and auto trip-setup"
+profiles:
+  overworld_flat:
+    level_type: minecraft:flat
+    allow_nether: false
+    allow_end: false
+  full_dimensions:
+    level_type: minecraft:normal
+    allow_nether: true
+    allow_end: true
+
+tasks:
+  wooden-pick:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Find logs and make a wooden pick (craft included)
+        expected_sec: 120
+        done_match: wooden_pick
+        isolate: {count: 1, item: wooden_pickaxe, spot: skills}
+
+  stone-pick:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: mining
+        label: Mine open stone and make a stone pick (craft included)
+        expected_sec: 150
+        done_match: stone_pick
+        isolate: {count: 1, item: stone_pickaxe, kit: [wooden_pickaxe:1, crafting_table:1], spot: skills}
+
+  stone-kit-furnace:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: mining
+        label: Stone tools plus furnace from scratch (craft and place included)
+        expected_sec: 150
+        done_match: furnace
+        isolate: {count: 1, item: furnace, spot: skills}
+
+  mine-coal:
+    profile: full_dimensions
+    steps:
+      - id: run
+        activity: mining
+        label: Find hills or cliffs with exposed coal in stone (~Y 45–96), mine visible ore, craft 32 torches
+        expected_sec: 150
+        done_match: torch
+        isolate:
+          count: 32
+          item: torch
+          kit: [wooden_pickaxe:1, crafting_table:1, stick:16]
+          spot: spawn
+
+  mine-iron:
+    profile: full_dimensions
+    steps:
+      - id: run
+        activity: mining
+        label: Find a shallow cave near ~Y 16 with exposed iron on walls, mine and smelt three ingots
+        expected_sec: 150
+        done_match: iron_ingot
+        isolate:
+          count: 3
+          item: iron_ingot
+          kit: [stone_pickaxe:2, stone_axe:1, stone_shovel:1, furnace:1, coal:16, crafting_table:1]
+          spot: spawn
+
+  bucket:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: mining
+        label: Mine iron, smelt, and craft a bucket (smelt and craft included)
+        expected_sec: 120
+        done_match: bucket
+        isolate: {count: 1, item: bucket, kit: [stone_pickaxe:1, furnace:1, coal:16], spot: skills}
+
+  shield:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Gather wood and craft a shield (craft included)
+        expected_sec: 90
+        done_match: shield
+        isolate: {count: 1, item: shield, kit: [stone_axe:1], spot: skills}
+
+  water-bucket:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Find water and fill a bucket
+        expected_sec: 60
+        done_match: water_bucket
+        isolate: {count: 1, item: water_bucket, kit: [bucket:1], spot: skills}
+
+  cooked-beef:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: combat
+        label: Find cows and cook four beef (cook included)
+        expected_sec: 120
+        done_match: cooked_beef
+        isolate: {count: 4, item: cooked_beef, kit: [stone_axe:1, furnace:1, coal:8], spot: skills}
+
+  bread:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: farming
+        label: Grow wheat and bake three bread (craft included)
+        expected_sec: 150
+        done_match: bread
+        isolate: {count: 3, item: bread, kit: [stone_hoe:1, wheat_seeds:16, bone_meal:8], spot: skills}
+
+  white-bed:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: combat
+        label: Find sheep and craft a bed (craft included)
+        expected_sec: 120
+        done_match: white_bed
+        isolate: {count: 1, item: white_bed, spot: skills}
+
+  string-cobweb:
+    profile: full_dimensions
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Find cobwebs in a mineshaft or cave and collect four string with shears
+        expected_sec: 120
+        done_match: string
+        isolate: {count: 4, item: string, kit: [shears:1, torch:16], spot: spawn}
+
+  string-night:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: combat
+        label: Fight spiders at night for string
+        expected_sec: 120
+        done_match: string
+        isolate:
+          count: 4
+          item: string
+          spot: skills
+          kit: [stone_sword:1, shield:1]
+          setup:
+            world: {time: 13000, weather: clear}
+
+  diamonds-descend-bottom:
+    profile: full_dimensions
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Head to visible mountains, enter a big cave at their base or flank, follow it down to ~Y -55 to -59
+        expected_sec: 160
+        done_match: deepslate
+        isolate:
+          count: 4
+          item: deepslate
+          kit: [iron_pickaxe:1, stone_axe:1, cooked_beef:12, cobblestone:64, torch:32, water_bucket:1]
+          spot: spawn
+          said: walk toward mountains, find a large cave mouth on their base or sides, follow it down to about y -58 — never strip or branch mine
+
+  diamonds-tunnel-mine:
+    profile: full_dimensions
+    steps:
+      - id: run
+        activity: mining
+        label: Follow small bottom tunnels at ~Y -58, scan walls for exposed diamond; seek other tunnels if dry
+        expected_sec: 200
+        done_match: diamond
+        isolate:
+          count: 1
+          item: diamond
+          kit: [iron_pickaxe:2, cooked_beef:12, cobblestone:48, torch:32, water_bucket:1]
+          spot: spawn
+          said: get 1 diamond from exposed ore in narrow tunnels near y -58; if one tunnel has none, find another small tunnel at the bottom — never strip or branch mine
+
+  diamonds-return:
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: return_pathing
+        label: Leave the mine with the diamond
+        expected_sec: 90
+        done_match: diamond
+        isolate:
+          count: 1
+          item: diamond
+          kit: [iron_pickaxe:1, torch:16, cooked_beef:8]
+          spot: skills
+
+  skill-bedrock:
+    profile: overworld_flat
+    steps:
+      - id: refuse
+        activity: other
+        label: Refuse bedrock quickly
+        expected_sec: 20
+        isolate: {count: 1, item: bedrock, impossible: true, spot: skills}
+
+  nether-portal:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: run
+        activity: building_placing
+        label: Build and light a nether portal
+        expected_sec: 120
+        done_match: portal
+        isolate:
+          count: 10
+          item: obsidian
+          kit: [iron_pickaxe:1, bucket:1, water_bucket:1, lava_bucket:1, cobblestone:32]
+          spot: spawn
+
+  nether-fortress:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Reach a nether fortress
+        expected_sec: 150
+        done_match: fortress
+        isolate: {count: 1, item: nether_bricks, kit: [cooked_beef:8, torch:32, iron_pickaxe:1], spot: spawn}
+
+  blaze-rods:
+    group: dragon
+    profile: full_dimensions
+    steps:
+      - id: run
+        activity: combat
+        label: Collect blaze rods
+        expected_sec: 120
+        done_match: blaze_rod
+        isolate: {count: 3, item: blaze_rod, kit: [cooked_beef:12, torch:16], spot: spawn}
+
+  pearls-and-eyes:
+    group: dragon
+    profile: full_dimensions
+    steps:
+      - id: run
+        activity: trading_bartering
+        label: Barter twelve pearls in gold armor and craft eyes (craft included)
+        expected_sec: 150
+        done_match: eye_of_ender
+        isolate:
+          count: 12
+          item: eye_of_ender
+          spot: spawn
+          setup:
+            vitals: {health: 20, food: 20, saturation: 5}
+            world: {time: 1000, weather: clear}
+            held_slot: 0
+            armor:
+              head: golden_helmet
+              chest: golden_chestplate
+              legs: golden_leggings
+              boots: golden_boots
+            hotbar:
+              - {slot: 0, item: gold_ingot, count: 48}
+              - {slot: 1, item: blaze_powder, count: 12}
+              - {slot: 2, item: cooked_beef, count: 8}
+
+  stronghold:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Find the stronghold
+        expected_sec: 150
+        done_match: stronghold
+        isolate: {count: 1, item: end_stone_bricks, kit: [eye_of_ender:3, iron_pickaxe:1, torch:32], spot: spawn}
+
+  end-enter:
+    group: dragon
+    profile: full_dimensions
+    enabled: true
+    steps:
+      - id: run
+        activity: building_placing
+        label: Fill and use the end portal
+        expected_sec: 120
+        done_match: end_portal
+        isolate: {count: 12, item: eye_of_ender, kit: [eye_of_ender:12, iron_pickaxe:1, torch:16], spot: spawn}
+
+  dragon-fight:
+    group: dragon
+    profile: full_dimensions
+    enabled: true
+    steps:
+      - id: run
+        activity: combat
+        label: Defeat the Ender Dragon (bow for crystals; combat gear in kit)
+        expected_sec: 180
+        done_match: dragon
+        isolate:
+          count: 1
+          item: dragon_breath
+          kit: [bow:1, arrow:64, iron_pickaxe:1, cooked_beef:16, golden_apple:2, torch:16]
+          spot: spawn
+          said: defeat the ender dragon; bow and food in kit; supervisor warns on low health near hostiles

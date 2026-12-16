@@ -7,12 +7,15 @@ import dev.minegoon.chat.Commands;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
+import dev.minegoon.memory.Landmark;
+import dev.minegoon.memory.Notebook;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Request;
 import dev.minegoon.jobs.Step;
 import dev.minegoon.jobs.Task;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.Knowledge.Way;
+import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.FarmBuilder;
@@ -51,7 +54,8 @@ public final class MissionTools {
     static final String ASK_PLAYER = "ask_player";
 
     /** The moves a player can order. Visiting needs a structure, which orders do not name. */
-    static final List<Way> ORDERABLE = Arrays.stream(Way.values()).filter(way -> way != Way.VISIT).toList();
+    static final List<Way> ORDERABLE = Arrays.stream(Way.values())
+        .filter(way -> way != Way.VISIT && way != Way.DIG).toList();
 
     private static final String ITEM_AND_COUNT = """
         {"type": "object", "properties": {
@@ -65,6 +69,7 @@ public final class MissionTools {
         }}""";
 
     private final Foreman foreman;
+    private final RoutePlans routePlans;
     private final Foreman.Crew crew;
     private final MissionBoard missions;
     private final Inspector inspector;
@@ -74,11 +79,13 @@ public final class MissionTools {
     private final Questions questions;
     private final Reactions reactions;
     private final Predicate<String> knownBiome;
+    private final Notebook notebook;
 
-    public MissionTools(Foreman foreman, Foreman.Crew crew, MissionBoard missions, Inspector inspector, Vision vision,
-                        Senses senses, Helper helper, Questions questions, Reactions reactions,
-                        Predicate<String> knownBiome) {
+    public MissionTools(Foreman foreman, RoutePlans routePlans, Foreman.Crew crew, MissionBoard missions,
+                        Inspector inspector, Vision vision, Senses senses, Helper helper, Questions questions,
+                        Reactions reactions, Predicate<String> knownBiome, Notebook notebook) {
         this.foreman = foreman;
+        this.routePlans = routePlans;
         this.crew = crew;
         this.missions = missions;
         this.inspector = inspector;
@@ -88,12 +95,18 @@ public final class MissionTools {
         this.questions = questions;
         this.reactions = reactions;
         this.knownBiome = knownBiome;
+        this.notebook = notebook;
     }
 
     public List<Tool<Mission>> all() {
-        return List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(), fight(), buildMobFarm(),
-            planPreview(), senses.lookAroundTool(), senses.inventoryTool(), say(), askPlayer(questions, reactions,
-            Questions.WAIT));
+        List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
+            fight(), buildMobFarm(), planPreview(), senses.lookAroundTool(), senses.inventoryTool(),
+            senses.spawnerProfilerTool(), say(), askPlayer(questions, reactions, Questions.WAIT)));
+        if (notebook != null) {
+            tools.add(markPlace());
+            tools.add(pinNote());
+        }
+        return tools;
     }
 
     private Tool<Mission> getItems() {
@@ -108,7 +121,7 @@ public final class MissionTools {
               "search": {"type": "object", "description": "Only when the player said how or where to look.",
                 "properties": {
                   "ways": {"type": "array", "items": {"type": "string", "enum": [%s]},
-                    "description": "Moves to try first. cliff: a bare rock face. peak: high ground. cave: down a cave opening. cavern: through a cave underground. roam: to the biomes. dig: strip mining, only when the player asked for strip or branch mining."},
+                    "description": "Moves to try first. cliff: a bare rock face. peak: high ground (toward mountains for deep trips). cave: down a cave opening. cavern: through a cave underground. roam: to the biomes. Strip or branch mining is never used for ores."},
                   "biomes": {"type": "array", "items": {"type": "string"}, "description": "Biome ids, such as plains"}
                 }}
             }, "required": ["item", "count"]}""".formatted(Commands.MAX_COUNT, ways), this::getItems);
@@ -117,17 +130,19 @@ public final class MissionTools {
     private Receipt getItems(Args args, Mission mission) {
         int count = args.count("count");
         SearchOrders orders = orders(args.object("search"));
-        Material item = args.item("item");
+        String itemWords = args.text("item", "");
+        ItemSet goals = ItemSet.resolve(itemWords)
+            .orElseThrow(() -> new Args.Refused("there is no item called " + itemWords));
         Long carrying = mission.pending().map(Mission.Line::task).orElse(null);
         long taskId = carrying != null ? carrying : foreman.post(new Request(mission.owner(), mission.ownerName(),
-            mission.home(), item, count, orders, mission.id()));
+            mission.home(), goals.storageKey(), count, orders, mission.id()));
         if (carrying == null) {
             missions.fetching(mission.id(), taskId);
         }
         Task task = foreman.fetch(taskId);
         String status = task.status().name().toLowerCase(Locale.ROOT);
         String observed = (task.reason() == null ? status : status + ": " + task.reason()) + ". Holding "
-            + inspector.have(ItemSet.of(item)) + " " + ItemSet.key(item) + "."
+            + inspector.have(goals) + " " + goals.name() + "."
             + (task.deaths() == 0 ? "" : " Died " + task.deaths() + " times on the way.");
         return new Receipt("get_items", task.status() == Task.Status.DONE, observed);
     }
@@ -266,18 +281,59 @@ public final class MissionTools {
             thing it has to find, where that is and how it is looked for. Does none of them.""", ITEM_AND_COUNT,
             (args, mission) -> {
                 int count = args.count("count");
-                Material item = args.item("item");
+                String itemWords = args.text("item", "");
+                if (ItemSet.resolve(itemWords).isEmpty()) {
+                    throw new Args.Refused("unknown item " + itemWords);
+                }
                 try {
-                    List<Step> steps = foreman.preview(item, count);
-                    return Receipt.confirmed("plan_preview", IntStream.range(0, steps.size())
+                    List<Step> steps = foreman.preview(itemWords, count);
+                    String preview = IntStream.range(0, steps.size())
                         .mapToObj(i -> {
                             String where = crew.prospector().where(steps.get(i));
                             return (i + 1) + ". " + steps.get(i).describe() + (where == null ? "" : " [" + where + "]");
                         })
-                        .collect(Collectors.joining("; ")) + ".");
+                        .collect(Collectors.joining("; ")) + ".";
+                    ItemSet goals = ItemSet.resolve(itemWords).orElseThrow();
+                    return Receipt.confirmed("plan_preview", preview + routePlans.forGoal(goals, count)
+                        .map(RoutePlans.Route::previewSuffix).orElse(""));
                 } catch (Planner.Unplannable none) {
                     return Receipt.refused("plan_preview", "No plan: " + none.getMessage() + ".");
                 }
+            });
+    }
+
+    private Tool<Mission> markPlace() {
+        return Tool.of("mark_place", """
+            Saves the helper's current spot under a name, so it can be found later from anywhere in this world.""",
+            """
+            {"type": "object", "properties": {
+              "name": {"type": "string", "description": "A short name, such as camp, iron_cave, or home_portal"},
+              "kind": {"type": "string", "enum": ["base", "camp", "portal", "village", "resource", "structure", "other"],
+                       "description": "What kind of place this is"},
+              "note": {"type": "string", "description": "Optional detail, such as iron on the east wall"}
+            }, "required": ["name"]}""", (args, mission) -> {
+                if (!helper.online()) {
+                    throw new Args.Refused("not in the world");
+                }
+                var player = helper.player();
+                var world = player.getWorld();
+                Landmark.Kind kind = Landmark.Kind.parse(args.text("kind", "other"));
+                String name = args.text("name");
+                notebook.remember(new Landmark(name, kind, world.getName(), player.getX(), player.getY(),
+                    player.getZ(), args.text("note", ""), "agent", System.currentTimeMillis()));
+                return Receipt.confirmed("mark_place", "Saved " + name + ".");
+            });
+    }
+
+    private Tool<Mission> pinNote() {
+        return Tool.of("pin_note", """
+            Adds a short note that stays in every briefing until the mission ends, for facts the helper must not forget.""",
+            """
+            {"type": "object", "properties": {
+              "text": {"type": "string", "description": "One or two sentences"}
+            }, "required": ["text"]}""", (args, mission) -> {
+                notebook.pin(args.text("text"));
+                return Receipt.confirmed("pin_note", "Pinned.");
             });
     }
 

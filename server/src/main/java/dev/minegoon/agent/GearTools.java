@@ -151,7 +151,11 @@ public final class GearTools {
 
     /** The player the work is for, in the helper's world. Main thread. */
     private Player owner(Decision decision) {
-        Player player = Bukkit.getPlayer(decision.proposal().task().owner());
+        UUID id = decision.proposal().task().owner();
+        if (id == null) {
+            throw new Args.Refused("the request came from the console, so name a player");
+        }
+        Player player = Bukkit.getPlayer(id);
         if (player == null || !player.getWorld().equals(body.world())) {
             throw new Args.Refused("the player is not in this world");
         }

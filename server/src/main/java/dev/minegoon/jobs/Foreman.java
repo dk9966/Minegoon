@@ -10,6 +10,7 @@ import dev.minegoon.actions.Hands;
 import dev.minegoon.jobs.Gate.Option;
 import dev.minegoon.jobs.Gate.Proposal;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
+import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Notices;
 import dev.minegoon.models.Advisor;
 import dev.minegoon.planner.Cookbook;
@@ -28,7 +29,10 @@ import dev.minegoon.trips.Lender;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.harness.SnapshotExporter;
+import dev.minegoon.memory.Notebook;
 import dev.minegoon.world.Pos;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -124,12 +128,14 @@ public final class Foreman {
     private final MissionBoard missions;
     private final Inspector inspector;
     private final Planner planner;
+    private final RoutePlans routePlans;
     private final Crew crew;
     private final Gate gate;
     private final Tutor tutor;
     private final Zones zones;
     private final Results results;
     private final Database db;
+    private final Notebook notebook;
     private final Logger log;
     private final Set<Long> supplied = new HashSet<>();
     private final Set<Long> upgraded = new HashSet<>();
@@ -155,19 +161,22 @@ public final class Foreman {
     /** What the last kit check found missing, and whether it was night. */
     private String lastKit;
 
-    public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner, Crew crew,
-                   Gate gate, Tutor tutor, Zones zones, Results results, Database db, Logger log) {
+    public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner,
+                   RoutePlans routePlans, Crew crew, Gate gate, Tutor tutor, Zones zones, Results results, Database db,
+                   Notebook notebook, Logger log) {
         this.body = body;
         this.board = board;
         this.missions = missions;
         this.inspector = inspector;
         this.planner = planner;
+        this.routePlans = routePlans;
         this.crew = crew;
         this.gate = gate;
         this.tutor = tutor;
         this.zones = zones;
         this.results = results;
         this.db = db;
+        this.notebook = notebook;
         this.log = log;
     }
 
@@ -361,7 +370,9 @@ public final class Foreman {
     public synchronized void come(UUID player) {
         pauseActive("called over by a player");
         launch("come", () -> {
-            crew.homecoming().comeTo(player);
+            Location fallback = board.current().map(Task::home).or(() -> board.latest().map(Task::home))
+                .orElseGet(() -> body.main().call(() -> body.player().getLocation()));
+            crew.homecoming().goBack(player, player == null ? fallback : null);
             say("Here.");
         });
     }
@@ -505,8 +516,10 @@ public final class Foreman {
     }
 
     /** What the helper would do for this request, given what it holds now. */
-    public List<Step> preview(Material goal, int count) throws Planner.Unplannable {
-        return planner.plan(ItemSet.of(goal), count, body.main().call(this::inventory), Set.of());
+    public List<Step> preview(String itemWords, int count) throws Planner.Unplannable {
+        ItemSet goals = ItemSet.resolve(itemWords)
+            .orElseThrow(() -> Planner.Unplannable.unknown("unknown item " + itemWords));
+        return planner.plan(goals, count, body.main().call(this::inventory), Set.of());
     }
 
     /** Stops the worker without changing any task, so an active task resumes after a restart. */
@@ -877,6 +890,9 @@ public final class Foreman {
      * does not have to come back up for more halfway.
      */
     private boolean supply(Task task, Job job) {
+        if (job.step() instanceof Step.Craft || job.step() instanceof Step.Smelt) {
+            return false;
+        }
         if (!inTheWorld(job.step()) || !supplied.add(job.id())) {
             return false;
         }
@@ -1006,7 +1022,12 @@ public final class Foreman {
             }
             Optional<Job> next = board.next(taskId);
             if (next.isEmpty()) {
-                finish(taskId, Task.Status.DONE, null);
+                if (inspector.have(task.goalItems()) >= task.count()) {
+                    finish(taskId, Task.Status.DONE, null);
+                } else {
+                    finish(taskId, Task.Status.BLOCKED, "finished the plan but only have "
+                        + inspector.have(task.goalItems()) + " of " + task.describe());
+                }
                 return;
             }
             Job job = next.get();
@@ -1286,6 +1307,9 @@ public final class Foreman {
         }
         int attempts = board.fail(job, problem);
         db.log(task.id(), "failed", job.step().describe() + ": " + problem);
+        if (notebook != null) {
+            notebook.recordFailure(job.step().describe(), task.describe(), failureClass(problem), lessonFor(problem));
+        }
         if (job.step() instanceof Step.Recover) {
             board.complete(job);
             db.log(task.id(), "retry", "left the dropped items");
@@ -1368,13 +1392,17 @@ public final class Foreman {
     private List<Step> steps(long taskId, Set<String> avoid) throws Planner.Unplannable {
         Task task = board.task(taskId).orElseThrow();
         List<Step> steps = planner.plan(task.goalItems(), task.count(), body.main().call(this::inventory), avoid);
-        return task.missionId() == null ? steps : steps.stream().filter(step -> !(step instanceof Step.Deliver)).toList();
+        boolean skipHandover = task.missionId() != null || task.owner() == null;
+        return skipHandover ? steps.stream().filter(step -> !(step instanceof Step.Deliver)).toList() : steps;
     }
 
     private void adopt(long taskId, Set<String> avoid, List<Step> steps) {
         board.setAvoid(taskId, avoid);
         board.replaceUnfinished(taskId, steps);
         db.log(taskId, "plan", steps.stream().map(Step::describe).collect(Collectors.joining("; ")));
+        board.task(taskId)
+            .flatMap(task -> routePlans.forGoal(task.goalItems(), task.count()))
+            .ifPresent(route -> db.log(taskId, "route", route.logLine()));
     }
 
     private void comeBack(Task task, String reason) {
@@ -1527,5 +1555,38 @@ public final class Foreman {
 
     private void say(String text) {
         body.helper().say(text);
+    }
+
+    private static String failureClass(String problem) {
+        String lower = problem.toLowerCase();
+        if (lower.contains("drown")) {
+            return "drowning";
+        }
+        if (lower.contains("lava") || lower.contains("magma")) {
+            return "lava";
+        }
+        if (lower.contains("stuck") || lower.contains("way out")) {
+            return "stuck";
+        }
+        if (lower.contains("dry") || lower.contains("nothing")) {
+            return "empty_search";
+        }
+        return "failed";
+    }
+
+    /** Lab harness: a JSON snapshot of the helper, terrain, mobs, and current job. */
+    public void writeHarnessSnapshot(Path file) {
+        body.main().run(() -> SnapshotExporter.write(body.helper(), board, inspector, file));
+    }
+
+    private static String lessonFor(String problem) {
+        String lower = problem.toLowerCase();
+        if (lower.contains("way out")) {
+            return "try another route or a remembered place";
+        }
+        if (lower.contains("dry")) {
+            return "another search move or biome";
+        }
+        return "";
     }
 }

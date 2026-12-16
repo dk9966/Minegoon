@@ -10,7 +10,9 @@ import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.jobs.Mission.Line;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Task;
+import dev.minegoon.memory.Notebook;
 import dev.minegoon.models.ModelClient;
+import dev.minegoon.world.Pos;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelFires;
 import java.io.IOException;
@@ -18,10 +20,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.Optional;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import org.bukkit.Location;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -67,9 +71,10 @@ public final class MissionRunner {
         health, a tool wearing out, creepers, skeletons and crowds of monsters, endermen (never look at them),
         lava and water underground, no way down found, getting lost, and dying with items on the ground.
         Survival facts to plan with: wood, then a crafting table and wooden pickaxe; stone for stone tools and a
-        furnace; iron (best near y=14, in caves and cliffs) smelted for an iron pickaxe, which diamond needs;
-        diamonds near y=-59, reached through big caves and deep ravines, which mountains have most of; coal or
-        wood for fuel; cooked meat for food; the helper does not dig tunnels or stairs unless the player asked;
+        furnace; iron (best near y=16, exposed in shallow cave walls) smelted for an iron pickaxe, which diamond needs;
+        diamonds near y=-59 in small exposed ore in narrow bottom tunnels: walk toward mountains, enter a large cave
+        on their base or sides, follow it down to about y=-58, then scan those tunnels (never strip or branch mine
+        for ore); coal or wood for fuel; cooked meat for food; the helper does not dig tunnels or stairs for ore;
         it never breaks or hunts anything in a player's base, their builds and about 12 blocks around them, so
         plan to gather beyond it;
         the helper runs from monsters and fights only one that keeps up, so plan around them, not to kill them.
@@ -81,8 +86,7 @@ public final class MissionRunner {
         not for the parts, with one exception: when several items need the same material from a long trip, such
         as diamonds for a set of diamond armor, first ask for all of that material in one call, so the helper
         goes down once, then ask for each item.
-        Give get_items a search only when the player said how or where to look, and use the dig way only when
-        they asked for strip or branch mining.
+        Give get_items a search only when the player said how or where to look. Never strip or branch mine for ores.
         The helper should never die. Every turn, before anything else, read its health, food, the food points it
         carries, and Body in Now. Health only comes back while food is 18 or more, so food is what keeps it
         alive; a full stock is 20 food points, about three cooked meats. On its own the helper eats whenever it
@@ -107,6 +111,9 @@ public final class MissionRunner {
     private final LongSupplier clock;
     private final Supplier<String> helperName;
     private final ModelFires fires;
+    private final Notebook notebook;
+    private final Supervisor supervisor;
+    private final Supplier<Optional<Location>> here;
 
     /**
      * {@code tools} are what the helper can do; the runner adds write_plan,
@@ -115,6 +122,14 @@ public final class MissionRunner {
     public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
                          LongSupplier clock, Supplier<String> helperName, ModelFires fires) {
+        this(model, agent, missions, tools, state, met, say, clock, helperName, fires, null, null,
+            Optional::empty);
+    }
+
+    public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
+                         Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
+                         LongSupplier clock, Supplier<String> helperName, ModelFires fires, Notebook notebook,
+                         Supervisor supervisor, Supplier<Optional<Location>> here) {
         this.model = model;
         this.agent = agent;
         this.missions = missions;
@@ -126,6 +141,9 @@ public final class MissionRunner {
         this.clock = clock;
         this.helperName = helperName;
         this.fires = fires;
+        this.notebook = notebook;
+        this.supervisor = supervisor;
+        this.here = here == null ? Optional::empty : here;
     }
 
     /** Runs a mission until it ends, pauses, or the worker is interrupted. */
@@ -276,13 +294,38 @@ public final class MissionRunner {
                 : mission.plan().doneWhen().stream().map(Check::describe).collect(Collectors.joining("; ")))
                 .append('\n');
         }
-        if (!mission.log().isEmpty()) {
-            text.append("So far:\n").append(mission.log().stream().map(Line::describe)
-                .collect(Collectors.joining("\n"))).append('\n');
-        }
+        appendMemory(text, mission);
         text.append("Now ").append(toolbox.state()).append(".\n");
         text.append("Turn ").append(mission.turns() + 1).append(" of ").append(agent.maxTurns()).append('.');
         return text.toString();
+    }
+
+    private void appendMemory(StringBuilder text, Mission mission) {
+        String upcoming = mission.log().stream().filter(Line::isCall).reduce((a, b) -> b).map(Line::tool).orElse("");
+        if (notebook != null) {
+            here.get().ifPresent(location -> {
+                if (location.getWorld() != null) {
+                    String section = notebook.briefingSection(mission, Pos.of(location), location.getWorld().getName(),
+                        upcoming);
+                    if (!section.isBlank()) {
+                        text.append(section);
+                    }
+                }
+            });
+            List<Mission.Line> notes = mission.log().stream().filter(line -> !line.isCall()).toList();
+            for (int i = Math.max(0, notes.size() - 5); i < notes.size(); i++) {
+                text.append("note: ").append(notes.get(i).note()).append('\n');
+            }
+        } else if (!mission.log().isEmpty()) {
+            text.append("So far:\n").append(mission.log().stream().map(Line::describe)
+                .collect(Collectors.joining("\n"))).append('\n');
+        }
+        if (supervisor != null) {
+            String advisories = supervisor.advisoryBlock();
+            if (!advisories.isBlank()) {
+                text.append(advisories);
+            }
+        }
     }
 
     private Tool<Mission> writePlan() {

@@ -31,8 +31,8 @@ public final class DoneWhen {
     public boolean met(Check check, Mission mission) {
         return switch (check.kind()) {
             case HAVE -> {
-                Material item = ItemSet.parse(check.item());
-                yield item != null && inspector.have(ItemSet.of(item)) >= check.count();
+                ItemSet items = ItemSet.resolve(check.item()).orElse(null);
+                yield items != null && inspector.have(items) >= check.count();
             }
             case NEAR -> main.call(() -> {
                 Player self = helper.player();
