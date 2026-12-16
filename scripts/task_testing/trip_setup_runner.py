@@ -8,6 +8,16 @@ from typing import Any
 from .setup import normalize_trip_setup, read_setup_result, write_trip_setup
 
 
+def _surface_y(lt, lane, x: int, z: int) -> float:
+    """Best-effort surface height; if the column is bad, try neighbours before giving up."""
+    for dx, dz in ((0, 0), (16, 0), (-16, 0), (0, 16), (0, -16), (32, 32), (-32, 32)):
+        try:
+            return float(lt.ground(lane, x + dx, 64, z + dz))
+        except RuntimeError:
+            continue
+    return float(lt.ground(lane, x, 64, z))
+
+
 def apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -> tuple[bool, str]:
     """Reset lane, place helper, apply plan setup via plugin; verify before the trip clock."""
     lt.prepare_lane(lane)
@@ -22,12 +32,12 @@ def apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -
         spec["dimension"] = other_world
     return_home = (isolate.get("done_spec") or {}).get("kind") == "home_with"
     if isinstance(position, dict) and position.pop("placeholder_xz", False) and return_home and not other_world:
-        # Return-home steps start at the 0,0 placeholder (about 57 blocks from spawn).
-        # Moving them to spawn made the goal true before the trip began (fix-loop-3
-        # diamond_return__0 done in 0s). Start at the route's own x,z on the surface.
+        # Return-home steps start at the route's 0,0 placeholder, not lane spawn (fixes
+        # instant pass). If that column has no ground, trip-setup spirals to a nearby surface.
         position.pop("route_y", None)
         x, z = float(position["x"]), float(position["z"])
-        spec["position"] = {"x": x + 0.5, "y": float(lt.ground(lane, int(x), 64, int(z))), "z": z + 0.5}
+        y = _surface_y(lt, lane, int(x), int(z))
+        spec["position"] = {"x": x + 0.5, "y": y, "z": z + 0.5}
     elif isinstance(position, dict) and position.pop("placeholder_xz", False):
         route_y = position.pop("route_y", None)
         x, z = spot
@@ -37,11 +47,16 @@ def apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -
             lt.move_to(lane, spot)
             # Deep starts (negative route y) keep their depth; otherwise stand on the surface.
             y = float(route_y) if route_y is not None and float(route_y) < 0 else float(lt.ground(lane, x, 64, z))
-        spec["position"] = {"x": x + 0.5, "y": y, "z": z + 0.5}
+        pos = {"x": x + 0.5, "y": y, "z": z + 0.5}
+        if route_y is not None and float(route_y) < 0:
+            pos["route_y"] = float(route_y)
+        elif float(y) < 0:
+            pos["route_y"] = float(y)
+        spec["position"] = pos
     elif not spec.get("position"):
         x, z = spot
         if other_world:
-            y = 70.0 if other_world == "the_nether" else 64.0
+            y = 70.0 if other_world == "world_nether" else 64.0
         else:
             lt.move_to(lane, spot)
             y = lt.ground(lane, x, 64, z)

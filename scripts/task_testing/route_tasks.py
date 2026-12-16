@@ -70,7 +70,14 @@ def parse_done_spec(done: str) -> dict[str, Any]:
         return {"kind": "dimension", "dimension": m.group(1)}
     if text.startswith("stone_pickaxe,"):
         # "stone_pickaxe, stone_axe, 2 stone_pickaxes, furnace placed or held": the goal is the kit.
-        return {"kind": "items", "needs": [{"item": "stone_pickaxe", "count": 1}, {"item": "stone_axe", "count": 1}, {"item": "furnace", "count": 1}]}
+        return {
+            "kind": "items",
+            "needs": [
+                {"item": "stone_pickaxe", "count": 2},
+                {"item": "stone_axe", "count": 1},
+                {"item": "furnace", "count": 1},
+            ],
+        }
     if "diamond" in text and "spawn" in text:
         m = re.search(r"(\d+)\s+diamond", text)
         return {"kind": "home_with", "item": "diamond", "count": int(m.group(1)) if m else 1, "radius": 8}
@@ -234,6 +241,7 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
                 done_spec = parse_done_spec(done_text)
                 if done_spec.get("kind") == "items":
                     item, count = done_spec["needs"][0]["item"], done_spec["needs"][0]["count"]
+                    ask_step = True
                 elif done_spec.get("kind") == "home_with":
                     item, count = done_spec["item"], done_spec["count"]
                 else:
