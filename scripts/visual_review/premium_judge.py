@@ -47,7 +47,7 @@ def api_key(data_dir: Path | None = None) -> tuple[str | None, str]:
     return override, url
 
 
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
 
 
 def cache_path(root: Path | None = None) -> Path:
@@ -192,11 +192,26 @@ def _parse_judgment(text: str) -> dict[str, Any]:
             pass
     return {
         "quality_pass": "pass" in text.lower() and "fail" not in text.lower(),
+        "research_notes": "",
+        "sources": [],
         "root_cause": text[:400],
         "fix_proposal": "",
         "confidence": "low",
         "raw": text[:2000],
     }
+
+
+RESEARCH_BEFORE_DECIDE = """
+RESEARCH (required before root_cause or fix_proposal):
+Recall or look up how skilled survival players and speedrunners complete this kind of task.
+Use Minecraft Wiki mechanics (spawn rules, structures, mob AI, items), speedrun guides
+(stronghold eye triangulation; nether fortress pie-ray / block-entity profiler tricks;
+piglin barter in full gold; blaze spawner rooms), and reference bot strats when relevant
+(e.g. RSG-style fortress finding: rotate/move while watching a spawner signal, default
+travel on nether X). Cite what you used in research_notes and sources (titles or URLs).
+Base root_cause and fix_proposal on that research plus the evidence below — do not guess.
+You may propose changes to route-plans, estimates, caps, harness tasks, or code when justified.
+"""
 
 
 def call_premium_judge(
@@ -213,10 +228,17 @@ def call_premium_judge(
     text_block = (
         "You are the premium judge on a Minecraft helper-bot test harness. "
         "Cheap detectors and a small vision model already reviewed this trip. "
-        "You only see their condensed evidence, not the full video.\n\n"
+        "You only see their condensed evidence, not the full video. "
+        "Owner rules are guidance; you may recommend revising tests, splits, estimates, caps, "
+        "route-plans, or code when evidence supports it — no need to ask the owner.\n"
+        f"{RESEARCH_BEFORE_DECIDE}\n"
         "Reply with JSON only:\n"
-        '{"quality_pass": boolean, "root_cause": "first thing that went wrong", '
-        '"fix_proposal": "one concrete code/plan/world change", "confidence": "low|medium|high"}\n\n'
+        '{"quality_pass": boolean, '
+        '"research_notes": "how players/speedrunners do this; what you relied on", '
+        '"sources": ["Minecraft Wiki …", "https://…", "…"], '
+        '"root_cause": "first thing that went wrong (tied to research + evidence)", '
+        '"fix_proposal": "concrete harness/plan/code change", '
+        '"confidence": "low|medium|high"}\n\n'
         f"TRIP: {packet.get('task')} repeat {packet.get('repeat')} outcome {packet.get('outcome')} "
         f"success={packet.get('success')} seconds={packet.get('seconds')}\n"
         f"CHEAP VISION NOTE: {packet.get('cheap_summary')}\n"
@@ -238,7 +260,7 @@ def call_premium_judge(
     body = {
         "model": model,
         "messages": [{"role": "user", "content": content}],
-        "max_tokens": 500,
+        "max_tokens": 900,
         "temperature": 0.2,
     }
     request = urllib.request.Request(
@@ -384,6 +406,8 @@ def build_pass_summary(judgments: list[dict]) -> dict[str, Any]:
                 "count": 0,
                 "trips": [],
                 "fixes": [],
+                "research_notes": [],
+                "sources": [],
                 "quality_failures": 0,
             },
         )
@@ -392,6 +416,13 @@ def build_pass_summary(judgments: list[dict]) -> dict[str, Any]:
         fix = (premium.get("fix_proposal") or "").strip()
         if fix and fix not in bucket["fixes"]:
             bucket["fixes"].append(fix)
+        note = (premium.get("research_notes") or "").strip()
+        if note and note not in bucket["research_notes"]:
+            bucket["research_notes"].append(note)
+        for src in premium.get("sources") or []:
+            s = str(src).strip()
+            if s and s not in bucket["sources"]:
+                bucket["sources"].append(s)
         if premium.get("quality_pass") is False:
             bucket["quality_failures"] += 1
     ranked = sorted(
@@ -414,6 +445,10 @@ def render_summary_md(summary: dict[str, Any], cost: dict[str, Any]) -> str:
     ]
     for index, bucket in enumerate(summary.get("recurring_issues") or [], start=1):
         lines.append(f"{index}. **{bucket.get('root_cause')}** — {bucket['count']} trip(s)")
+        for note in bucket.get("research_notes") or []:
+            lines.append(f"   - Research: {note}")
+        for src in bucket.get("sources") or []:
+            lines.append(f"   - Source: {src}")
         for fix in bucket.get("fixes") or []:
             lines.append(f"   - Fix: {fix}")
         lines.append("")

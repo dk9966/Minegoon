@@ -51,6 +51,8 @@ def diagnosed_problems(pass_dir: Path, records: list[dict]) -> list[dict]:
                 {
                     "trip": row.get("trip_key"),
                     "root_cause": premium.get("root_cause"),
+                    "research_notes": premium.get("research_notes"),
+                    "sources": premium.get("sources") or [],
                     "fix_proposal": premium.get("fix_proposal"),
                     "quality_pass": premium.get("quality_pass"),
                     "cheap_summary": row.get("cheap_summary"),
@@ -107,6 +109,10 @@ def render_pass_section(
     else:
         for index, problem in enumerate(problems, start=1):
             lines.append(f"{index}. **{problem.get('trip')}** — {problem.get('root_cause')}")
+            if problem.get("research_notes"):
+                lines.append(f"   - Research: {problem.get('research_notes')}")
+            for src in problem.get("sources") or []:
+                lines.append(f"   - Source: {src}")
             lines.append(f"   - Cheap layer: {problem.get('cheap_summary')}")
             lines.append(f"   - Proposed fix: {problem.get('fix_proposal')}")
             lines.append(f"   - Evidence: {problem.get('evidence')}")
@@ -125,7 +131,10 @@ def ensure_fix_loop_doc() -> None:
         """# Task test fix loop
 
 Autonomous loop: **short step tests** (hard caps, no full Ender Dragon E2E) → cheap vision/detectors →
-**premium judge** (condensed evidence, budget cap) → **this log** → code/plan/harness fixes → retest.
+**premium judge** (research-first, condensed evidence, budget cap) → **this log** → code/plan/harness fixes → retest.
+
+Judge and fixer: **research before deciding** (wiki, speedrun strats, reference bots); cite in diagnosis.
+See `harness/task-plans/FIX-LOOP-AGENT.md`. Owner rules are guidance — no babysitting.
 
 Runs belong on **agents-1** when reachable (`infra/agents/run-task-pass.sh`). Each section below is one pass.
 

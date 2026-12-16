@@ -13,6 +13,8 @@ infra/agents/run-task-pass.sh loop-2 stone-pick,iron
 
 One pass at a time, `nice 10`, ~6 GB memory cap. Premium judge and fix-loop doc update run automatically when enabled.
 
+Fix-loop agents: read `harness/task-plans/FIX-LOOP-AGENT.md` — research wiki/speedrun strats before diagnoses and fixes; premium judge may revise plans/caps/code without owner approval.
+
 **Do not run** until `harness/task-plans/catalog.yaml` has `plans_status.ready: true` (plans agent merged) unless `TASK_TEST_LOOP_ALLOWED=1` for an owner-waived run.
 
 Cloud agents without Tailscale/SSH to agents-1 cannot reach this host; they should commit harness changes and document **Pass … (pending agents-1)** in `docs/08-task-test-fix-loop.md`.

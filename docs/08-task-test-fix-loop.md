@@ -1,7 +1,9 @@
 # Task test fix loop
 
 Autonomous loop: **short step tests** (hard caps, no full Ender Dragon E2E) → cheap vision/detectors →
-**premium judge** (condensed evidence, budget cap) → **this log** → code/plan/harness fixes → retest.
+**premium judge** (research-first, condensed evidence, budget cap) → **this log** → code/plan/harness fixes → retest.
+
+Judge and fixer **research before deciding** (wiki, speedrun strats, reference bots); cite in diagnosis. Agent playbook: `harness/task-plans/FIX-LOOP-AGENT.md`.
 
 Runs belong on **agents-1** when reachable (`infra/agents/run-task-pass.sh`). Cloud agents without SSH/Tailscale to that host commit harness changes here and mark passes **pending agents-1**.
 

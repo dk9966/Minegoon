@@ -5,6 +5,8 @@ smelting ride along with the test that gathered materials — never a separate c
 **`ACTIVITY-SUITE.md`** for the full task list, estimates, and caps. Another workstream can own
 canonical narrative in `route-plans.yml`; this repo loads harness plans from `catalog.yaml`.
 
+Autonomous test/fix loop (agents-1): **`FIX-LOOP-AGENT.md`** — judge + fixer research before deciding.
+
 ## Version
 
 `catalog.version` must be `1`. Bump only when fields change in an incompatible way.
