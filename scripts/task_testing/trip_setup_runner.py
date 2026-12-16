@@ -31,14 +31,20 @@ def apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -
         # overworld (run_a); honour the route dimension so the step tests its activity.
         spec["dimension"] = other_world
     return_home = (isolate.get("done_spec") or {}).get("kind") == "home_with"
-    if isinstance(position, dict) and position.pop("placeholder_xz", False) and return_home and not other_world:
+    placeholder = isinstance(position, dict) and bool(position.pop("placeholder_xz", False))
+    if placeholder and return_home and not other_world:
         # Return-home steps start at the route's 0,0 placeholder, not lane spawn (fixes
-        # instant pass). If that column has no ground, trip-setup spirals to a nearby surface.
-        position.pop("route_y", None)
+        # instant pass). A deep route y (diamond_return: 0,-59,0) is kept so the helper
+        # starts at depth, as the route plan says; trip-setup finds a deep stand there.
+        # Otherwise stand on the surface (neighbours tried if the column is bad).
+        route_y = position.pop("route_y", None)
         x, z = float(position["x"]), float(position["z"])
-        y = _surface_y(lt, lane, int(x), int(z))
-        spec["position"] = {"x": x + 0.5, "y": y, "z": z + 0.5}
-    elif isinstance(position, dict) and position.pop("placeholder_xz", False):
+        if route_y is not None and float(route_y) < 0:
+            spec["position"] = {"x": x + 0.5, "y": float(route_y), "z": z + 0.5, "route_y": float(route_y)}
+        else:
+            y = _surface_y(lt, lane, int(x), int(z))
+            spec["position"] = {"x": x + 0.5, "y": y, "z": z + 0.5}
+    elif placeholder:
         route_y = position.pop("route_y", None)
         x, z = spot
         if other_world:
