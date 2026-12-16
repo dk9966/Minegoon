@@ -22,7 +22,16 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "minimal_snapshot.json"
 
 
 def main() -> None:
-    config = ReviewConfig(enabled=True, snapshots_only=True, model="", frame_seconds=1, clip_seconds=4)
+    config = ReviewConfig(
+        enabled=True,
+        snapshots_only=True,
+        model="",
+        frame_seconds=1,
+        clip_seconds=4,
+        sample_seconds=30,
+        max_moments=10,
+        max_vision_moments=2,
+    )
     with tempfile.TemporaryDirectory() as tmp:
         data_dir = Path(tmp) / "lane"
         lane = "run_a"
@@ -60,8 +69,9 @@ def main() -> None:
         }
         events = [{"at": 45, "kind": "failed", "detail": "could not reach ore"}]
         review = finish_trip(recorder, trip_dir=trip_dir, record=record, events_with_time=events, data_dir=data_dir)
-        assert review["failures"], review
-        assert (trip_dir / "review" / "moment-00-stood_still" / "map.png").exists()
+        assert review["issues"], review
+        maps = list((trip_dir / "review").glob("moment-*/map.png"))
+        assert maps, "expected at least one moment map"
         assert (trip_dir / "review.json").exists()
         print("dry pipeline ok", len(review["failures"]), "moments")
 

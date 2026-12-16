@@ -1,0 +1,318 @@
+version: 1
+# Step isolate timeouts are capped at a few minutes for fast passes. Full E2E runs are not enabled yet.
+profiles:
+  overworld_flat:
+    level_type: minecraft:flat
+    allow_nether: false
+    allow_end: false
+  full_dimensions:
+    level_type: minecraft:normal
+    allow_nether: true
+    allow_end: true
+
+tasks:
+  stone-pick:
+    profile: overworld_flat
+    full: {count: 1, item: stone_pickaxe, timeout: 480}
+    steps:
+      - id: logs
+        label: Punch logs
+        expected_sec: 45
+        done_match: log
+        isolate: {count: 4, item: oak_log, timeout: 120, kit: [], spot: skills}
+      - id: cobble
+        label: Mine cobblestone
+        expected_sec: 90
+        done_match: cobblestone
+        isolate: {count: 16, item: cobblestone, timeout: 180, kit: [wooden_pickaxe:1], spot: skills}
+
+  iron:
+    profile: overworld_flat
+    full: {count: 3, item: iron_ingot, timeout: 720}
+    steps:
+      - id: fuel
+        label: Gather fuel
+        expected_sec: 60
+        done_match: coal
+        isolate: {count: 8, item: coal, timeout: 180, kit: [stone_pickaxe:1], spot: skills}
+      - id: smelt
+        label: Smelt iron
+        expected_sec: 180
+        done_match: iron_ingot
+        isolate: {count: 3, item: raw_iron, timeout: 180, kit: [stone_pickaxe:1, furnace:1, coal:16], spot: skills}
+
+  bucket:
+    profile: overworld_flat
+    full: {count: 1, item: bucket, timeout: 720}
+    steps:
+      - id: ingots
+        label: Smelt iron for bucket
+        expected_sec: 200
+        done_match: iron_ingot
+        isolate: {count: 3, item: iron_ingot, timeout: 180, kit: [stone_pickaxe:1, furnace:1, coal:16], spot: skills}
+
+  shield:
+    profile: overworld_flat
+    full: {count: 1, item: shield, timeout: 720}
+    steps:
+      - id: planks
+        label: Planks for shield
+        expected_sec: 60
+        done_match: plank
+        isolate: {count: 8, item: oak_planks, timeout: 180, kit: [stone_axe:1], spot: skills}
+
+  torches:
+    profile: overworld_flat
+    full: {count: 32, item: torch, timeout: 720}
+    steps:
+      - id: coal
+        label: Mine coal
+        expected_sec: 90
+        done_match: coal
+        isolate: {count: 8, item: coal, timeout: 180, kit: [stone_pickaxe:1], spot: skills}
+
+  water:
+    profile: overworld_flat
+    full: {count: 1, item: water_bucket, timeout: 900}
+    steps:
+      - id: bucket
+        label: Craft bucket
+        expected_sec: 240
+        done_match: bucket
+        isolate: {count: 1, item: bucket, timeout: 180, kit: [stone_pickaxe:1, furnace:1, coal:16], spot: skills}
+
+  beef:
+    profile: overworld_flat
+    full: {count: 4, item: cooked_beef, timeout: 900}
+    steps:
+      - id: hunt
+        label: Hunt beef
+        expected_sec: 120
+        done_match: beef
+        isolate: {count: 3, item: beef, timeout: 180, kit: [stone_sword:1], spot: skills}
+
+  bread:
+    profile: overworld_flat
+    full: {count: 3, item: bread, timeout: 1080}
+    steps:
+      - id: wheat
+        label: Harvest wheat
+        expected_sec: 180
+        done_match: wheat
+        isolate: {count: 3, item: wheat, timeout: 180, kit: [stone_hoe:1, wheat_seeds:16], spot: skills}
+
+  bed:
+    profile: overworld_flat
+    full: {count: 1, item: white_bed, timeout: 900}
+    steps:
+      - id: wool
+        label: Gather wool
+        expected_sec: 120
+        done_match: wool
+        isolate: {count: 2, item: white_wool, timeout: 180, kit: [stone_sword:1], spot: skills}
+
+  string:
+    profile: overworld_flat
+    full: {count: 4, item: string, timeout: 900}
+    steps:
+      - id: spiders
+        label: Fight spiders
+        expected_sec: 180
+        done_match: string
+        isolate: {count: 4, item: string, timeout: 180, kit: [stone_sword:1, shield:1], spot: skills}
+
+  diamonds:
+    profile: overworld_flat
+    full: {count: 3, item: diamond, timeout: 1200, long_full: true}
+    steps:
+      - id: deepslate
+        label: Mine deepslate underground (depth check)
+        expected_sec: 120
+        done_match: deepslate
+        isolate:
+          count: 8
+          item: deepslate
+          timeout: 180
+          kit:
+            - iron_pickaxe:1
+            - stone_axe:1
+            - shield:1
+            - cooked_beef:12
+            - cobblestone:64
+          spot: skills
+      - id: ore
+        label: Mine one diamond
+        expected_sec: 120
+        done_match: diamond
+        isolate:
+          count: 1
+          item: diamond
+          timeout: 180
+          kit:
+            - iron_pickaxe:1
+            - stone_axe:1
+            - shield:1
+            - cooked_beef:12
+            - cobblestone:64
+          spot: skills
+
+  skill-stone:
+    profile: overworld_flat
+    full: {count: 16, item: cobblestone, timeout: 180, kit: [wooden_pickaxe:1], spot: skills}
+    steps:
+      - id: mine
+        label: Mine cobblestone with wooden pick
+        expected_sec: 60
+        done_match: cobblestone
+        isolate: {count: 16, item: cobblestone, timeout: 180, kit: [wooden_pickaxe:1], spot: skills}
+
+  skill-bedrock:
+    profile: overworld_flat
+    full: {count: 1, item: bedrock, timeout: 120, impossible: true, spot: skills}
+    steps:
+      - id: refuse
+        label: Refuse bedrock quickly
+        expected_sec: 20
+        isolate: {count: 1, item: bedrock, timeout: 120, impossible: true, spot: skills}
+
+  # --- Ender Dragon milestones (standalone tasks; plans agent owns copy / done_match) ---
+  nether-portal:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: portal
+        label: Build and light a nether portal
+        expected_sec: 120
+        done_match: portal
+        isolate:
+          count: 10
+          item: obsidian
+          timeout: 180
+          kit: [iron_pickaxe:1, bucket:1, water_bucket:1, lava_bucket:1, cobblestone:32]
+          spot: spawn
+
+  nether-fortress:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: fortress
+        label: Reach a nether fortress
+        expected_sec: 150
+        done_match: fortress
+        isolate:
+          count: 1
+          item: nether_bricks
+          timeout: 180
+          kit: [iron_sword:1, shield:1, cooked_beef:8, torch:32]
+          spot: spawn
+
+  blaze-rods:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: rods
+        label: Collect blaze rods
+        expected_sec: 120
+        done_match: blaze_rod
+        isolate:
+          count: 3
+          item: blaze_rod
+          timeout: 180
+          kit: [iron_sword:1, shield:1, cooked_beef:12]
+          spot: spawn
+
+  piglin-pearls:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: barter
+        label: Barter with piglins for ender pearls
+        expected_sec: 120
+        done_match: ender_pearl
+        isolate:
+          count: 1
+          item: ender_pearl
+          timeout: 180
+          spot: spawn
+          setup:
+            vitals: {health: 20, food: 20, saturation: 5}
+            world: {time: 1000, weather: clear}
+            held_slot: 0
+            armor:
+              head: golden_helmet
+              chest: golden_chestplate
+              legs: golden_leggings
+              boots: golden_boots
+            hotbar:
+              - {slot: 0, item: gold_ingot, count: 16}
+              - {slot: 1, item: iron_sword, count: 1}
+              - {slot: 2, item: shield, count: 1}
+              - {slot: 3, item: cooked_beef, count: 8}
+
+  eyes-of-ender:
+    group: dragon
+    profile: overworld_flat
+    enabled: false
+    steps:
+      - id: craft
+        label: Craft eyes of ender
+        expected_sec: 60
+        done_match: eye_of_ender
+        isolate:
+          count: 1
+          item: eye_of_ender
+          timeout: 180
+          kit: [blaze_powder:1, ender_pearl:1]
+          spot: skills
+
+  stronghold:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: locate
+        label: Find the stronghold
+        expected_sec: 150
+        done_match: stronghold
+        isolate:
+          count: 1
+          item: end_stone_bricks
+          timeout: 180
+          kit: [eye_of_ender:3, iron_pickaxe:1, torch:32, cooked_beef:8]
+          spot: spawn
+
+  end-portal:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: activate
+        label: Fill and activate the end portal
+        expected_sec: 120
+        done_match: end_portal
+        isolate:
+          count: 12
+          item: eye_of_ender
+          timeout: 180
+          kit: [eye_of_ender:12, iron_pickaxe:1, torch:16]
+          spot: spawn
+
+  dragon-fight:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: kill
+        label: Defeat the Ender Dragon
+        expected_sec: 180
+        done_match: dragon
+        isolate:
+          count: 1
+          item: dragon_breath
+          timeout: 180
+          kit: [diamond_sword:1, bow:1, arrow:64, iron_pickaxe:1, cooked_beef:16, golden_apple:2]
+          spot: spawn

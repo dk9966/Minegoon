@@ -56,7 +56,9 @@ Each trip records the result line (done or not, seconds, deaths, why it stopped)
 
 ### Visual review (optional)
 
-With `VISUAL_REVIEW=1`, the harness records a **spectator-style top-down view** headlessly (no game client): every two seconds it polls position and health, every ten seconds it asks the server for a block snapshot and renders a map PNG. On failure signals (stood still, failed job steps, health drops, timeouts, slow no-progress) it saves a 16-block snapshot (map + compact text), a short clip (MP4 via ffmpeg, else GIF), and optionally asks a cheap vision model for a one-line “first thing that went wrong.”
+With `VISUAL_REVIEW=1`, the harness records a **spectator-style top-down view** headlessly (no game client): every two seconds it polls position, health, and goal inventory; on a timer it asks the server for a block snapshot and renders map PNGs for the whole trip, including **successful** runs. Moments include hard failures (stood still, failed steps, deaths, timeouts) and **inefficiency** while still alive: walking a lot with little net progress, repeating the same retry, replan loops, detours, wasted crafting stations or dropped items, steps slower than ~3× their usual time (baselines in `scripts/results/visual-review-baselines.json`), and slow finishes vs past runs. Each moment gets a 16-block snapshot (map + compact text) and a short clip (MP4 via ffmpeg, else GIF). Vision review (optional) runs on the highest-impact moments per trip; the pass ends with `time-wasters.md` ranking the biggest wastes of time across all trips.
+
+With `PREMIUM_JUDGE=1`, a **premium model** (see `docs/07-task-testing.md` for env vars) judges only flagged failures and top time-wasters using the condensed evidence packet—not every frame. Output: `premium-judge/summary.md` plus per-trip judgments; spend is merged into `review-cost.json`.
 
 ```bash
 pip install -r scripts/requirements-visual.txt
@@ -70,7 +72,7 @@ VISUAL_REVIEW=1 VISUAL_REVIEW_MODEL=google/gemini-3.8-flash \
   scripts/long-tasks.sh 1 skills bedrock
 ```
 
-Outputs live under `scripts/results/<suite>/iter-N/<task>-rN/` (`review/`, `failure-summaries.md`, `review-cost.json`). Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` to skip model calls. A short skills pass with vision review is typically well under $0.05 on a flash model if only failed trips get reviewed.
+Outputs live under `scripts/results/<suite>/iter-N/<task>-rN/review/` plus suite-level `failure-summaries.md`, `time-wasters.md`, and `review-cost.json`. Env: `VISUAL_REVIEW_SAMPLE_SECONDS` (default 60), `VISUAL_REVIEW_MAX_VISION_MOMENTS` (default 4). Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` to skip model calls. A short skills pass with vision is typically well under **$0.10** on a flash model (capped vision calls per trip, not every moment).
 
 ---
 
