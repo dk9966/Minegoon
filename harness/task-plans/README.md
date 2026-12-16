@@ -1,7 +1,9 @@
 # Task plans (harness catalog)
 
-Stable format for **per-task** and **per-step** lab runs. Another workstream can own the canonical
-step text and done-checks; this repo loads plans from `catalog.yaml`.
+Stable format for **per-task** lab runs (usually **one step = one activity type**). Crafting and
+smelting ride along with the test that gathered materials — never a separate catalog task. See
+**`ACTIVITY-SUITE.md`** for the full task list, estimates, and caps. Another workstream can own
+canonical narrative in `route-plans.yml`; this repo loads harness plans from `catalog.yaml`.
 
 ## Version
 
@@ -19,9 +21,10 @@ step text and done-checks; this repo loads plans from `catalog.yaml`.
 
 | Field | Meaning |
 |--------|---------|
-| `id` | Stable slug (e.g. `cobble`). Used on the CLI: `--step cobble`. |
+| `id` | Stable slug (most tasks use `run`). CLI: `--step run`. |
+| `activity` | Activity type for reporting: `explore_navigate`, `mining`, `combat`, … |
 | `label` | Human title. |
-| `expected_sec` | Budget for dashboards (not a hard timeout). |
+| `expected_sec` | Per-step estimate; harness kill timeout ≈ **2×** this (max 180s) — see `caps.py`. |
 | `done_match` | Case-insensitive substring matched against Foreman `done` event details on **full** runs. |
 | `isolate` | Mini skill run: `count`, `item`, `timeout`, `spot` (`spawn` or `skills`), and **`setup`** (preferred) or legacy `kit`. |
 
@@ -60,18 +63,17 @@ Each milestone is a **separate catalog task** (not steps under `ender-dragon`). 
 one isolated step per task: its own `isolate.kit`, `isolate.spot`, **180s cap**, results under
 `scripts/results/task-tests/pass-<id>/<task-id>/`, and history keys `task_id:step_id`.
 
-Stable task ids (plans agent should edit labels / `done_match` / kits in place):
+Stable task ids (edit labels / `done_match` / kits in place; one `run` step each):
 
-| Task id | Step id | Intent |
-|---------|---------|--------|
-| `nether-portal` | `portal` | Build and light a portal |
-| `nether-fortress` | `fortress` | Reach a fortress |
-| `blaze-rods` | `rods` | Collect blaze rods |
-| `piglin-pearls` | `barter` | Piglin barter for pearls |
-| `eyes-of-ender` | `craft` | Craft eyes of ender |
-| `stronghold` | `locate` | Find the stronghold |
-| `end-portal` | `activate` | Activate the end portal |
-| `dragon-fight` | `kill` | Defeat the dragon |
+| Task id | Activity | Intent |
+|---------|----------|--------|
+| `nether-portal` | building_placing | Build and light a portal |
+| `nether-fortress` | explore_navigate | Reach a fortress |
+| `blaze-rods` | combat | Collect blaze rods |
+| `pearls-and-eyes` | trading_bartering | Piglin barter + craft eyes |
+| `stronghold` | explore_navigate | Find the stronghold |
+| `end-enter` | building_placing | Fill and use the end portal |
+| `dragon-fight` | combat | Defeat the dragon |
 
 Set `enabled: true` on a task when its plan and lab setup are ready. List them with
 `task-tests.sh list --group dragon --all`. Run the suite with
@@ -79,7 +81,7 @@ Set `enabled: true` on a task when its plan and lab setup are ready. List them w
 
 ## Default run mode
 
-`task-tests.sh` defaults to **`--mode step`**: every catalog step runs on its own with the head-start `isolate` kit/spot. **Hard cap: 180s** per step test (`TASK_TEST_STEP_CAP_SECONDS`); the harness kills and records `timeout` if hit. Catalog `isolate.timeout` must not exceed the cap — `validate` fails otherwise (split long work into more steps).
+`task-tests.sh` defaults to **`--mode step`**: each enabled task runs its single isolated step with the head-start `isolate` kit/spot. Kill timeout is **`min(2 × expected_sec, 180s)`** (`TASK_TEST_TIMEOUT_MULTIPLIER`, `TASK_TEST_MAX_STEP_SECONDS`). Optional catalog `isolate.timeout` must not exceed that cap — `validate` fails otherwise.
 
 ## Future: full end-to-end runs
 

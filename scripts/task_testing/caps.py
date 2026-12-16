@@ -1,26 +1,49 @@
 from __future__ import annotations
 
+import math
 import os
 
-from .plans import TaskPlan
+from .plans import StepPlan, TaskPlan
 
-# Hard ceilings — the harness always kills at these, regardless of catalog values.
-STEP_HARD_CAP = int(os.environ.get("TASK_TEST_STEP_CAP_SECONDS", "180"))
 FULL_HARD_CAP = int(os.environ.get("TASK_TEST_FULL_CAP_SECONDS", "900"))
+TIMEOUT_MULTIPLIER = float(os.environ.get("TASK_TEST_TIMEOUT_MULTIPLIER", "2"))
+ABSOLUTE_MAX_STEP_SEC = int(os.environ.get("TASK_TEST_MAX_STEP_SECONDS", "180"))
+MIN_STEP_SEC = int(os.environ.get("TASK_TEST_MIN_STEP_SECONDS", "45"))
+
+# Legacy alias for tests/docs that referenced a single global step cap.
+STEP_HARD_CAP = ABSOLUTE_MAX_STEP_SEC
 
 
-def cap_for_mode(mode: str) -> int:
-    return FULL_HARD_CAP if mode == "full" else STEP_HARD_CAP
+def step_hard_cap(expected_sec: float) -> int:
+    """Kill timeout for a step: ~multiplier × estimate, clamped to keep steps short."""
+    raw = int(math.ceil(max(1.0, expected_sec) * TIMEOUT_MULTIPLIER))
+    return max(MIN_STEP_SEC, min(raw, ABSOLUTE_MAX_STEP_SEC))
 
 
-def bounded_timeout(plan_seconds: int, mode: str) -> tuple[int, int]:
-    """Return (enforced_timeout, plan_seconds). plan_seconds may exceed cap (flagged in validate)."""
-    cap = cap_for_mode(mode)
+def isolate_timeout_seconds(step: StepPlan, isolate: dict) -> tuple[int, int, int]:
+    """Return (enforced_timeout, expected_sec, hard_cap_sec)."""
+    expected = int(step.expected_sec)
+    hard = step_hard_cap(step.expected_sec)
+    catalog = int(isolate["timeout"]) if isolate.get("timeout") is not None else hard
+    enforced = min(catalog, hard)
+    return enforced, expected, hard
+
+
+def cap_for_mode(mode: str, *, expected_sec: float | None = None) -> int:
+    if mode == "full":
+        return FULL_HARD_CAP
+    if expected_sec is not None:
+        return step_hard_cap(expected_sec)
+    return ABSOLUTE_MAX_STEP_SEC
+
+
+def bounded_timeout(plan_seconds: int, mode: str, *, expected_sec: float | None = None) -> tuple[int, int]:
+    cap = cap_for_mode(mode, expected_sec=expected_sec)
     return min(plan_seconds, cap), plan_seconds
 
 
 def catalog_violations(plans: dict[str, TaskPlan]) -> list[str]:
-    """Step isolates whose catalog timeout exceeds the hard cap (split the step in YAML)."""
+    """Step isolates whose catalog timeout exceeds the per-step hard cap."""
     issues: list[str] = []
     for task_id, plan in plans.items():
         if not plan.enabled:
@@ -29,13 +52,33 @@ def catalog_violations(plans: dict[str, TaskPlan]) -> list[str]:
             iso = step.isolate or {}
             if not iso:
                 continue
-            step_timeout = int(iso.get("timeout", 0))
-            if step_timeout > STEP_HARD_CAP:
+            hard = step_hard_cap(step.expected_sec)
+            if iso.get("timeout") is None:
+                continue
+            step_timeout = int(iso["timeout"])
+            if step_timeout > hard:
                 issues.append(
                     f"{task_id} step '{step.id}' isolate timeout {step_timeout}s > "
-                    f"STEP_HARD_CAP {STEP_HARD_CAP}s — split into smaller steps"
+                    f"hard cap {hard}s (expected_sec {step.expected_sec} × {TIMEOUT_MULTIPLIER})"
                 )
     return issues
+
+
+def catalog_estimate_notes(plans: dict[str, TaskPlan]) -> list[str]:
+    """Steps whose estimate implies a higher cap than we allow (split or lower expected_sec)."""
+    notes: list[str] = []
+    for task_id, plan in plans.items():
+        if not plan.enabled:
+            continue
+        for step in plan.steps:
+            raw = step.expected_sec * TIMEOUT_MULTIPLIER
+            if raw > ABSOLUTE_MAX_STEP_SEC + 0.01:
+                notes.append(
+                    f"{task_id} step '{step.id}' expected_sec {step.expected_sec} × {TIMEOUT_MULTIPLIER} "
+                    f"= {raw:.0f}s exceeds TASK_TEST_MAX_STEP_SECONDS {ABSOLUTE_MAX_STEP_SEC} "
+                    f"— split step or reduce estimate"
+                )
+    return notes
 
 
 def catalog_full_cap_notes(plans: dict[str, TaskPlan]) -> list[str]:

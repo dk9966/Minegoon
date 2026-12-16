@@ -32,9 +32,11 @@ Each step trip starts from **`isolate.setup`** in the catalog (or legacy `kit`, 
 
 **Only isolated plan steps run today** — no full start-to-finish passes (diamonds whole-task, Ender Dragon, etc.). Catalog `full` sections are for future E2E; see `harness/task-plans/README.md`.
 
-**Hard cap per step** (enforced kill + `timeout` outcome): **180s** (`TASK_TEST_STEP_CAP_SECONDS`). `task-tests.sh validate` **fails** if any step `isolate.timeout` exceeds the cap (split the step in YAML). Validate may **note** full-block catalog timeouts that exceed the future full cap (`TASK_TEST_FULL_CAP_SECONDS`, 900s) — those runs are not executed yet.
+**Per-step kill timeout**: `min(expected_sec × 2, 180s)` (`TASK_TEST_TIMEOUT_MULTIPLIER`, `TASK_TEST_MAX_STEP_SECONDS`). `validate` fails if a catalog `isolate.timeout` exceeds that cap. It may **note** enabled steps whose raw 2× estimate exceeds 180s (cap is still 180; tighten `expected_sec` or split only when activity type changes).
 
-Plans live in `harness/task-plans/catalog.yaml`. Another agent can replace step text and `done_match` strings there; keep stable `id` fields when possible (see `harness/task-plans/README.md`).
+**Activity boundaries**: one catalog task ≈ one distinct activity (explore/navigate, mining, combat, trading, farming, build/place, return home). Crafting and smelting are never standalone tests. Full task list with estimates and caps: **`harness/task-plans/ACTIVITY-SUITE.md`**.
+
+Plans live in `harness/task-plans/catalog.yaml`. Keep stable task `id`s when possible (see `harness/task-plans/README.md`).
 
 ## Commands
 
@@ -48,10 +50,10 @@ scripts/task-tests.sh validate
 OPENROUTER_API_KEY=... scripts/task-tests.sh 1
 
 # Subset of tasks (steps only)
-scripts/task-tests.sh 2 stone-pick,iron
+scripts/task-tests.sh 2 wooden-pick,iron-ingots
 
-# One step only
-scripts/task-tests.sh 3 stone-pick --step cobble
+# One step only (most tasks use step id `run`)
+scripts/task-tests.sh 3 iron-ingots --step run
 
 # Fast smoke (skill steps, 1 repeat)
 scripts/task-tests.sh quick

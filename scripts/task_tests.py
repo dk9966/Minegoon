@@ -24,7 +24,16 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import long_tasks as lt
-from task_testing.caps import FULL_HARD_CAP, STEP_HARD_CAP, catalog_full_cap_notes, catalog_violations
+from task_testing.caps import (
+    ABSOLUTE_MAX_STEP_SEC,
+    FULL_HARD_CAP,
+    TIMEOUT_MULTIPLIER,
+    catalog_estimate_notes,
+    catalog_full_cap_notes,
+    catalog_violations,
+)
+from task_testing.estimate_drift import calibration_notes
+from task_testing.caps import step_hard_cap
 from task_testing.plans import list_task_ids, load_catalog
 from task_testing.runner import REPEATS, run_pass
 from task_testing.progress_store import export_dashboard, rebuild_sqlite_from_jsonl, write_committed_summary
@@ -95,8 +104,10 @@ def main() -> None:
                 continue
             steps = ", ".join(step.id for step in plan.steps) or "-"
             cap = ""
-            if plan.steps and plan.steps[0].isolate:
-                cap = f"  cap={plan.steps[0].isolate.get('timeout')}s"
+            if plan.steps:
+                step0 = plan.steps[0]
+                act = f" activity={step0.activity}" if step0.activity else ""
+                cap = f"  est={step0.expected_sec}s cap={step_hard_cap(step0.expected_sec)}s{act}"
             enabled = "" if plan.enabled else "  (disabled)"
             group = f"  group={plan.group}" if plan.group else ""
             print(f"{task_id}{enabled}{group}  profile={plan.profile.name}{cap}  steps=[{steps}]")
@@ -106,13 +117,20 @@ def main() -> None:
         list_task_ids(plans, None)
         violations = catalog_violations(plans)
         if violations:
-            print(f"Catalog timeouts exceed hard caps (step={STEP_HARD_CAP}s full={FULL_HARD_CAP}s):", file=sys.stderr)
+            print("Catalog timeouts exceed per-step hard caps:", file=sys.stderr)
             for line in violations:
                 print(f"  - {line}", file=sys.stderr)
             sys.exit(1)
+        for note in catalog_estimate_notes(plans):
+            print(f"note: {note}")
         for note in catalog_full_cap_notes(plans):
             print(f"note: {note}")
-        print(f"Catalog OK ({len(plans)} tasks). Caps: step={STEP_HARD_CAP}s full={FULL_HARD_CAP}s")
+        for note in calibration_notes():
+            print(f"estimate: {note}")
+        print(
+            f"Catalog OK ({len(plans)} tasks). Step caps: expected_sec × {TIMEOUT_MULTIPLIER}, "
+            f"max {ABSOLUTE_MAX_STEP_SEC}s; full max {FULL_HARD_CAP}s"
+        )
         return
 
     if command == "export":
@@ -149,7 +167,7 @@ def main() -> None:
 
     violations = catalog_violations(plans)
     if violations and command in ("run", "quick"):
-        print(f"Catalog timeouts exceed hard caps (step={STEP_HARD_CAP}s full={FULL_HARD_CAP}s):", file=sys.stderr)
+        print("Catalog timeouts exceed per-step hard caps:", file=sys.stderr)
         for line in violations:
             print(f"  - {line}", file=sys.stderr)
         sys.exit(1)
@@ -158,7 +176,7 @@ def main() -> None:
         pass_id = "quick"
         apply_full_stack_defaults()
         os.environ["TASK_TEST_REPEATS"] = "1"
-        task_ids = ["skill-stone", "skill-bedrock"]
+        task_ids = ["wooden-pick", "skill-bedrock"]
         mode = "step"
         step_id = None
     else:

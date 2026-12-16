@@ -24,18 +24,28 @@ def write_pass_report(
         step_rows[key].append(record)
 
     lines = [f"# Task test pass {pass_id}", ""]
-    lines.extend(["## Per step (default runs)", "", "| Task | Step | Pass | Avg s | Expected | Slow (>3×) |", "|---|---|---:|---:|---:|---:|"])
+    lines.extend([
+        "## Per step (default runs)",
+        "",
+        "| Task | Step | Activity | Pass | Avg s | Est s | Avg/Est | Cap s | Slow |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|",
+    ])
     for (task_id, step_id) in sorted(step_rows):
         if step_id == "__full__":
             continue
         rows = step_rows[(task_id, step_id)]
         passed = sum(1 for row in rows if row.get("success"))
         times = [row["seconds"] for row in rows]
-        expected = rows[0].get("expected_sec")
+        expected = rows[0].get("expected_sec") or rows[0].get("estimated_sec")
+        activity = rows[0].get("activity") or "-"
+        cap = rows[0].get("timeout_enforced_sec") or rows[0].get("hard_cap_sec")
+        ratios = [row.get("duration_vs_estimate") for row in rows if row.get("duration_vs_estimate")]
+        avg_ratio = statistics.mean(ratios) if ratios else None
         slow = sum(1 for row in rows if row.get("step_slow"))
+        ratio_cell = f"{avg_ratio:.2f}" if avg_ratio is not None else "-"
         lines.append(
-            f"| {task_id} | {step_id} | {passed}/{len(rows)} | {statistics.mean(times):.0f} | "
-            f"{expected or '-'} | {slow}/{len(rows)} |"
+            f"| {task_id} | {step_id} | {activity} | {passed}/{len(rows)} | {statistics.mean(times):.0f} | "
+            f"{expected or '-'} | {ratio_cell} | {cap or '-'} | {slow}/{len(rows)} |"
         )
 
     lines.extend(["", "## Per task (full E2E — reserved)", "", "| Task | Pass | Avg s | Expected | First wrong (worst trip) | Top time-waster |", "|---|---:|---:|---:|---|---|"])

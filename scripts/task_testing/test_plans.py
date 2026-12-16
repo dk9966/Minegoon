@@ -6,7 +6,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from task_testing.analyze import match_step_durations
-from task_testing.caps import STEP_HARD_CAP, catalog_violations
+from task_testing.caps import catalog_violations, step_hard_cap
 from task_testing.failure_memory import ensure_harness_db, export_counts, record_from_trip
 from task_testing.progress_store import append_trip, build_trip_record
 from task_testing.plans import load_catalog
@@ -14,12 +14,18 @@ from task_testing.plans import load_catalog
 
 def test_catalog_loads():
     _profiles, tasks = load_catalog()
-    assert "stone-pick" in tasks
-    assert tasks["skill-stone"].enabled
+    assert "wooden-pick" in tasks
+    assert tasks["skill-bedrock"].enabled
+    assert tasks["stone-pick"].steps[0].activity == "mining"
     dragon = [task_id for task_id, plan in tasks.items() if plan.group == "dragon"]
-    assert len(dragon) == 8
+    assert len(dragon) == 7
     assert all(not tasks[task_id].enabled for task_id in dragon)
     assert not catalog_violations(tasks), catalog_violations(tasks)
+    for task_id, plan in tasks.items():
+        if not plan.enabled or task_id == "skill-bedrock":
+            continue
+        assert len(plan.steps) == 1, task_id
+        assert plan.steps[0].activity, task_id
 
 
 def test_dragon_tasks_are_standalone_steps():
@@ -28,7 +34,9 @@ def test_dragon_tasks_are_standalone_steps():
         plan = tasks[task_id]
         assert plan.group == "dragon"
         assert len(plan.steps) == 1
-        assert plan.steps[0].isolate.get("timeout", 999) <= STEP_HARD_CAP
+        iso = plan.steps[0].isolate or {}
+        hard = step_hard_cap(plan.steps[0].expected_sec)
+        assert int(iso.get("timeout", hard)) <= hard
 
 
 def test_full_e2e_cli_rejected():
@@ -47,9 +55,9 @@ def test_full_e2e_cli_rejected():
 def test_catalog_flags_over_cap():
     _profiles, tasks = load_catalog()
     over = dict(tasks)
-    plan = over["stone-pick"]
+    plan = over["wooden-pick"]
     bad_step = plan.steps[0]
-    over["stone-pick"] = plan.__class__(
+    over["wooden-pick"] = plan.__class__(
         plan.id,
         plan.profile,
         plan.full,
@@ -59,34 +67,35 @@ def test_catalog_flags_over_cap():
                 bad_step.label,
                 bad_step.expected_sec,
                 bad_step.done_match,
-                {**bad_step.isolate, "timeout": STEP_HARD_CAP + 60},
+                {**bad_step.isolate, "timeout": step_hard_cap(bad_step.expected_sec) + 60},
+                bad_step.activity,
             ),
-            *plan.steps[1:],
         ),
         plan.enabled,
+        plan.group,
     )
     assert catalog_violations(over)
 
 
 def test_match_steps():
     _profiles, tasks = load_catalog()
+    if "stone-pick" not in tasks:
+        return
     plan = tasks["stone-pick"]
     events = [
         {"kind": "plan", "detail": "...", "at": 0},
-        {"kind": "done", "detail": "mine oak log", "at": 40},
-        {"kind": "done", "detail": "mine cobblestone", "at": 120},
+        {"kind": "done", "detail": "crafted stone_pickaxe", "at": 40},
     ]
     rows = match_step_durations(events, plan)
-    assert rows[0]["step_id"] == "logs"
-    assert rows[1]["step_id"] == "cobble"
+    assert rows[0]["step_id"] == "run"
 
 
 def test_progress_record_shape():
     import tempfile
 
     enriched = {
-        "task_id": "skill-stone",
-        "task": "skill-stone",
+        "task_id": "skill-bedrock",
+        "task": "skill-bedrock",
         "mode": "full",
         "repeat": 1,
         "iteration_rev": "abc",
@@ -103,7 +112,7 @@ def test_progress_record_shape():
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         record = build_trip_record(enriched=enriched, out=out, pass_id="test")
-        assert record["trip_key"] == "test:skill-stone:full:full:r1"
+        assert record["trip_key"] == "test:skill-bedrock:full:full:r1"
         assert record["deaths"] == 1
 
 
@@ -118,7 +127,7 @@ def test_failure_memory_learns():
             "first_wrong": "drowned",
             "top_waster": "walked in circles",
         },
-        task_id="skill-stone",
+        task_id="wooden-pick",
         step_id=None,
     )
     assert export_counts() >= 1

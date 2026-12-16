@@ -35,6 +35,7 @@ class StepPlan:
     expected_sec: float
     done_match: str
     isolate: dict[str, Any]
+    activity: str | None = None
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ def load_catalog(path: Path | None = None) -> tuple[dict[str, WorldProfile], dic
                 expected_sec=float(step.get("expected_sec", 60)),
                 done_match=step.get("done_match", ""),
                 isolate=step.get("isolate") or {},
+                activity=step.get("activity"),
             )
             for step in body.get("steps", [])
         )

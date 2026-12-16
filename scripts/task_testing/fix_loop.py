@@ -21,14 +21,23 @@ def pass_rates_markdown(records: list[dict]) -> str:
     for row in records:
         key = f"{row.get('task_id')}:{row.get('step_id') or '?'}"
         buckets[key].append(row)
-    lines = ["| Task:step | Pass | Avg s | Outcomes |", "|---|---:|---:|---|"]
+    lines = [
+        "| Task:step | Pass | Avg s | Est s | Avg/Est | Cap s | Outcomes |",
+        "|---|---:|---:|---:|---:|---:|---|",
+    ]
     for key in sorted(buckets):
         rows = buckets[key]
         passed = sum(1 for row in rows if row.get("success"))
         times = [int(row.get("seconds") or 0) for row in rows]
         avg = statistics.mean(times) if times else 0
+        est = rows[0].get("expected_sec") or rows[0].get("estimated_sec")
+        cap = rows[0].get("timeout_enforced_sec") or rows[0].get("hard_cap_sec")
+        ratios = [row.get("duration_vs_estimate") for row in rows if row.get("duration_vs_estimate")]
+        ratio_cell = f"{statistics.mean(ratios):.2f}" if ratios else "-"
         outcomes = ", ".join(sorted({str(row.get("outcome") or "?") for row in rows}))
-        lines.append(f"| {key} | {passed}/{len(rows)} | {avg:.0f} | {outcomes} |")
+        lines.append(
+            f"| {key} | {passed}/{len(rows)} | {avg:.0f} | {est or '-'} | {ratio_cell} | {cap or '-'} | {outcomes} |"
+        )
     return "\n".join(lines)
 
 
