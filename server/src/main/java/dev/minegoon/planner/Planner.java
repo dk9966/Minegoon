@@ -150,7 +150,8 @@ public final class Planner {
                 throw new Unplannable("making " + items.name() + " would need " + items.name() + " first");
             }
             try {
-                List<Way> ways = withoutRipeWheatIfCanGrow(book.ways(items, avoid), items);
+                List<Way> ways = preferCraftFromStock(
+                    withoutRipeWheatIfCanGrow(book.ways(items, avoid), items), items, amount);
                 if (ways.isEmpty()) {
                     throw new Unplannable(items);
                 }
@@ -275,6 +276,25 @@ public final class Planner {
             return stock.count(ItemSet.of(Material.WHEAT_SEEDS)) > 0
                 && stock.count(HOES) > 0
                 && stock.count(ItemSet.of(Material.BONE_MEAL)) > 0;
+        }
+
+        private List<Way> preferCraftFromStock(List<Way> ways, ItemSet items, int amount) {
+            if (ways.isEmpty()) {
+                return ways;
+            }
+            if (items.contains(Material.BREAD) && stock.count(ItemSet.of(Material.WHEAT)) >= amount * 3) {
+                return craftFirst(ways);
+            }
+            if (items.contains(Material.ENDER_EYE) && stock.count(ItemSet.of(Material.ENDER_PEARL)) >= amount
+                    && stock.count(ItemSet.of(Material.BLAZE_POWDER)) >= amount) {
+                return craftFirst(ways);
+            }
+            return ways;
+        }
+
+        private List<Way> craftFirst(List<Way> ways) {
+            List<Way> crafts = ways.stream().filter(Craft.class::isInstance).toList();
+            return crafts.isEmpty() ? ways : crafts;
         }
     }
 

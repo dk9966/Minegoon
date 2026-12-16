@@ -2,6 +2,7 @@ package dev.minegoon.jobs;
 
 import dev.minegoon.Database;
 import dev.minegoon.ItemSet;
+import dev.minegoon.harness.HarnessMissions;
 import dev.minegoon.MainThread.Cancelled;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
@@ -160,10 +161,11 @@ public final class Foreman {
     private boolean axeDecided;
     /** What the last kit check found missing, and whether it was night. */
     private String lastKit;
+    private final boolean lab;
 
     public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner,
                    RoutePlans routePlans, Crew crew, Gate gate, Tutor tutor, Zones zones, Results results, Database db,
-                   Notebook notebook, Logger log) {
+                   Notebook notebook, Logger log, boolean lab) {
         this.body = body;
         this.board = board;
         this.missions = missions;
@@ -178,6 +180,7 @@ public final class Foreman {
         this.db = db;
         this.notebook = notebook;
         this.log = log;
+        this.lab = lab;
     }
 
     /** How a mission runs on the worker thread, until it ends or the worker is interrupted. */
@@ -196,6 +199,9 @@ public final class Foreman {
         endMission(Task.Status.CANCELLED, "replaced by a new request");
         board.current().ifPresent(old -> finish(old.id(), Task.Status.CANCELLED, "replaced by a new request"));
         long id = missions.create(owner, ownerName, home, request);
+        if (lab) {
+            HarnessMissions.seed(missions, id, request);
+        }
         launch("mission-" + id, () -> missionRunner.accept(id));
         return id;
     }
@@ -222,6 +228,10 @@ public final class Foreman {
         }
         resetSupplies();
         if (board.jobs(taskId).isEmpty()) {
+            if (craftGoalFromStock(taskId)) {
+                work(taskId);
+                return board.task(taskId).orElseThrow();
+            }
             say("On it: " + task.describe() + ".");
             if (!feasible(taskId) || !replan(taskId, Set.of())) {
                 return board.task(taskId).orElseThrow();
@@ -582,7 +592,7 @@ public final class Foreman {
         if (!crew.retreat().needsMeal()) {
             feeding = false;
         } else if (!feeding && !task.goal().isEdible()) {
-            if (body.main().call(this::shortOfFood)) {
+            if (body.main().call(this::shortOfFood) && !body.main().call(this::carriesMealKit)) {
                 feeding = true;
                 board.addFront(task.id(), new Step.Meal());
                 say("I need food, so I'll eat before I carry on.");
@@ -892,6 +902,10 @@ public final class Foreman {
         if (job.step() instanceof Step.Craft || job.step() instanceof Step.Smelt) {
             return false;
         }
+        if (ItemSet.key(task.goal()).equals("diamond")
+            && body.main().call(() -> body.player().getLocation().getY() < 32)) {
+            return false;
+        }
         if (!inTheWorld(job.step()) || !supplied.add(job.id())) {
             return false;
         }
@@ -1195,6 +1209,62 @@ public final class Foreman {
             needs.add("food");
         }
         return needs;
+    }
+
+    /**
+     * When the goal is already craftable from what the kit handed over, plan crafts
+     * only (bread from wheat, ender eyes from pearls and blaze powder).
+     */
+    private boolean craftGoalFromStock(long taskId) {
+        Task task = board.task(taskId).orElseThrow();
+        Material goal = task.goal();
+        int have = inspector.have(task.goalItems());
+        if (have >= task.count()) {
+            finish(taskId, Task.Status.DONE, null);
+            return true;
+        }
+        if (goal == Material.BREAD) {
+            int wheat = held(Material.WHEAT);
+            if (wheat >= task.count() * 3) {
+                String recipe = body.main().call(this::breadRecipe);
+                if (recipe != null) {
+                    int times = task.count() - have;
+                    List<Step> steps = List.of(new Step.Craft(ItemSet.of(Material.BREAD), List.of(recipe), times, 1));
+                    adopt(taskId, Set.of(), steps);
+                    return false;
+                }
+            }
+        }
+        if (goal == Material.ENDER_EYE) {
+            int pearls = held(Material.ENDER_PEARL);
+            int powder = held(Material.BLAZE_POWDER);
+            int missing = task.count() - have;
+            if (pearls >= missing && powder >= missing) {
+                try {
+                    adopt(taskId, Set.of(), planner.plan(task.goalItems(), missing,
+                        body.main().call(this::inventory), Set.of()));
+                    return false;
+                } catch (Planner.Unplannable ignored) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Enough cooked food on the bar and in the pack to skip a pre-meal hunt on a kit step. Main thread. */
+    private boolean carriesMealKit() {
+        Player player = body.player();
+        if (player == null) {
+            return false;
+        }
+        int edible = 0;
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack != null && Food.edible(stack.getType())) {
+                edible += stack.getAmount();
+            }
+        }
+        return edible >= 6 && player.getFoodLevel() >= 14;
     }
 
     /** Under six things to eat, or a bar under 14 with under sixteen. Main thread. */

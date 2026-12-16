@@ -64,6 +64,7 @@ import dev.minegoon.trips.Reflexes;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
 import dev.minegoon.trips.Tunneler;
+import dev.minegoon.trips.WorldTravel;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Names;
 import dev.minegoon.world.Pos;
@@ -301,6 +302,20 @@ public final class Session {
         sender.sendMessage("Wrote " + file.getFileName() + " for " + helper.name() + ".");
     }
 
+    /** Starts a mission directly (lab harness), bypassing the front desk. */
+    public void mission(CommandSender sender, String request) {
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        if (request == null || request.isBlank()) {
+            sender.sendMessage("Usage: /minegoon mission <request>");
+            return;
+        }
+        foreman.undertake(null, "Console", helper.player().getLocation(), request.trim());
+        sender.sendMessage("Mission: " + request.trim());
+    }
+
     /** Lab harness: apply trip-setup.json in this lane folder and verify; writes trip-setup-result.json. */
     public void tripSetup(CommandSender sender) {
         if (!settings.lab()) {
@@ -525,14 +540,15 @@ public final class Session {
             }
         }, worldName);
         foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
-            shared.routePlans(), crew, steward, tutor, zones, results, db, notebook, log);
+            shared.routePlans(), crew, steward, tutor, zones, results, db, notebook, log, settings.lab());
         gatherer.whenIdle(foreman::glance);
         questions = new Questions(new Choices(helper)::show);
         supervisor = new Supervisor(helper, notebook, board, fighter::engaged, fighter::running,
             System::currentTimeMillis);
+        WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
-                reactions, Names::biome, notebook).all(),
+                reactions, Names::biome, notebook, worldTravel).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
             helper::name, fires, notebook, supervisor,
             () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());

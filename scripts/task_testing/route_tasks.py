@@ -73,7 +73,7 @@ def parse_done_spec(done: str) -> dict[str, Any]:
         return {
             "kind": "items",
             "needs": [
-                {"item": "stone_pickaxe", "count": 2},
+                {"item": "stone_pickaxe", "count": 1},
                 {"item": "stone_axe", "count": 1},
                 {"item": "furnace", "count": 1},
             ],

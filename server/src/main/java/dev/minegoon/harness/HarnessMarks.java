@@ -27,6 +27,10 @@ public final class HarnessMarks {
     }
 
     /** @see #milestone(Helper, String) */
+    public static boolean emitted(String id) {
+        return id != null && !id.isBlank() && EMITTED.contains(id.toLowerCase(Locale.ROOT));
+    }
+
     public static void advancement(Helper helper, String advancementKey) {
         if (advancementKey == null || advancementKey.isBlank()) {
             return;

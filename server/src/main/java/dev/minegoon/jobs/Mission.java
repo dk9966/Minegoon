@@ -22,25 +22,44 @@ public record Mission(long id, UUID owner, String ownerName, String request, Tas
     public record Plan(List<String> steps, List<Check> doneWhen) {
     }
 
-    /** Something the game can check: the helper holds so many of an item, or stands near a player. */
-    public record Check(Kind kind, String item, int count, String player, int within) {
+    /** Something the game can check: items held, depth, dimension, or nearness to a player. */
+    public record Check(Kind kind, String item, int count, String player, int within, Integer yMax, String dimension) {
+
+        public Check(Kind kind, String item, int count, String player, int within) {
+            this(kind, item, count, player, within, null, null);
+        }
 
         public enum Kind {
-            HAVE, NEAR
+            HAVE, NEAR, Y_AT_MOST, IN_DIMENSION, MILESTONE
         }
 
         public static Check have(String item, int count) {
-            return new Check(Kind.HAVE, item, count, null, 0);
+            return new Check(Kind.HAVE, item, count, "", 0, null, null);
         }
 
         public static Check near(String player, int within) {
-            return new Check(Kind.NEAR, null, 0, player, within);
+            return new Check(Kind.NEAR, "", 0, player, within, null, null);
+        }
+
+        public static Check yAtMost(int y) {
+            return new Check(Kind.Y_AT_MOST, "", 0, "", 0, y, null);
+        }
+
+        public static Check inDimension(String dimension) {
+            return new Check(Kind.IN_DIMENSION, "", 0, "", 0, null, dimension);
+        }
+
+        public static Check milestone(String id) {
+            return new Check(Kind.MILESTONE, id, 1, "", 0, null, null);
         }
 
         public String describe() {
             return switch (kind) {
                 case HAVE -> "have " + count + " " + item;
                 case NEAR -> "within " + within + " blocks of " + player;
+                case Y_AT_MOST -> "feet at y <= " + yMax;
+                case IN_DIMENSION -> "in dimension " + dimension;
+                case MILESTONE -> "milestone " + item;
             };
         }
     }

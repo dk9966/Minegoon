@@ -86,6 +86,8 @@ public final class MissionRunner {
         not for the parts, with one exception: when several items need the same material from a long trip, such
         as diamonds for a set of diamond armor, first ask for all of that material in one call, so the helper
         goes down once, then ask for each item.
+        For nether portals use build_nether_portal when carrying obsidian and flint and steel. For strongholds
+        use follow_ender_eye with the eyes you hold. For the End use activate_end_portal when standing at the portal.
         Give get_items a search only when the player said how or where to look. Never strip or branch mine for ores.
         The helper should never die. Every turn, before anything else, read its health, food, the food points it
         carries, and Body in Now. Health only comes back while food is 18 or more, so food is what keeps it
@@ -346,12 +348,14 @@ public final class MissionRunner {
               "if_then": {"type": "array", "items": {"type": "string"},
                           "description": "If this happens on the way, do that"},
               "done_when": {"type": "array", "items": {"type": "object", "properties": {
-                "kind": {"type": "string", "enum": ["have", "near"],
-                         "description": "have: the helper holds count of item. near: it is within blocks of player."},
-                "item": {"type": "string", "description": "For have: an item id"},
+                "kind": {"type": "string", "enum": ["have", "near", "y_at_most", "in_dimension", "milestone"],
+                         "description": "have=item+count; near=player+within; y_at_most=y; in_dimension=dimension; milestone=item as id"},
+                "item": {"type": "string", "description": "For have or milestone: an item or milestone id"},
                 "count": {"type": "integer", "minimum": 1},
                 "player": {"type": "string", "description": "For near: leave empty for the player who asked"},
-                "within": {"type": "integer", "minimum": 1, "maximum": %d}
+                "within": {"type": "integer", "minimum": 1, "maximum": %d},
+                "y": {"type": "integer", "description": "For y_at_most: maximum feet y"},
+                "dimension": {"type": "string", "description": "For in_dimension"}
               }, "required": ["kind"]}}
             }, "required": ["stages", "if_then", "done_when"]}""".formatted(MAX_NEAR), (args, mission) -> {
                 List<String> steps = new ArrayList<>();
@@ -373,7 +377,10 @@ public final class MissionRunner {
                         case "have" -> Check.have(ItemSet.key(check.item("item")), check.count("count"));
                         case "near" -> Check.near(check.text("player", mission.ownerName()),
                             check.number("within", 1, MAX_NEAR, NEAR_BY_DEFAULT));
-                        default -> throw new Args.Refused("a check is have or near");
+                        case "y_at_most" -> Check.yAtMost(check.number("y", -64, 320, -54));
+                        case "in_dimension" -> Check.inDimension(check.text("dimension", "nether"));
+                        case "milestone" -> Check.milestone(check.text("item", "stronghold"));
+                        default -> throw new Args.Refused("a check is have, near, y_at_most, in_dimension, or milestone");
                     });
                 }
                 missions.setPlan(mission.id(), new Mission.Plan(steps, checks));

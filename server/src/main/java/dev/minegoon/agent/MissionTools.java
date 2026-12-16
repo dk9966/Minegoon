@@ -21,6 +21,7 @@ import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.FarmBuilder;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.MobFarm;
+import dev.minegoon.trips.WorldTravel;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import io.papermc.paper.registry.RegistryAccess;
@@ -80,10 +81,12 @@ public final class MissionTools {
     private final Reactions reactions;
     private final Predicate<String> knownBiome;
     private final Notebook notebook;
+    private final WorldTravel worldTravel;
 
     public MissionTools(Foreman foreman, RoutePlans routePlans, Foreman.Crew crew, MissionBoard missions,
                         Inspector inspector, Vision vision, Senses senses, Helper helper, Questions questions,
-                        Reactions reactions, Predicate<String> knownBiome, Notebook notebook) {
+                        Reactions reactions, Predicate<String> knownBiome, Notebook notebook,
+                        WorldTravel worldTravel) {
         this.foreman = foreman;
         this.routePlans = routePlans;
         this.crew = crew;
@@ -96,12 +99,14 @@ public final class MissionTools {
         this.reactions = reactions;
         this.knownBiome = knownBiome;
         this.notebook = notebook;
+        this.worldTravel = worldTravel;
     }
 
     public List<Tool<Mission>> all() {
         List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
-            fight(), buildMobFarm(), planPreview(), senses.lookAroundTool(), senses.inventoryTool(),
-            senses.spawnerProfilerTool(), say(), askPlayer(questions, reactions, Questions.WAIT)));
+            fight(), buildMobFarm(), planPreview(), buildNetherPortal(), followEnderEye(), activateEndPortal(),
+            senses.lookAroundTool(), senses.inventoryTool(), senses.spawnerProfilerTool(), say(),
+            askPlayer(questions, reactions, Questions.WAIT)));
         if (notebook != null) {
             tools.add(markPlace());
             tools.add(pinNote());
@@ -272,6 +277,53 @@ public final class MissionTools {
                 Pos wait = crew.farmBuilder().build();
                 return Receipt.confirmed("build_mob_farm", "Built the mob farm. It runs while a player waits at "
                     + wait + ", by its chest.");
+            });
+    }
+
+    private Tool<Mission> buildNetherPortal() {
+        return Tool.of("build_nether_portal", """
+            Builds a nether portal from obsidian in the inventory, lights it with flint and steel, and walks through \
+            until the helper stands in the Nether.""", (args, mission) -> {
+                try {
+                    worldTravel.buildNetherPortal();
+                    return Receipt.confirmed("build_nether_portal", "Standing in the Nether.");
+                } catch (RuntimeException failed) {
+                    return Receipt.refused("build_nether_portal", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> followEnderEye() {
+        return Tool.of("follow_ender_eye", """
+            Throws eyes of ender, walks toward where they point, picks up dropped eyes, and repeats until a stronghold \
+            is recognised or the budget of eyes runs out.""", """
+            {"type": "object", "properties": {
+              "eyes": {"type": "integer", "minimum": 1, "maximum": 64,
+                       "description": "How many throws to budget; default 12"}
+            }}""", (args, mission) -> {
+                int eyes = args.number("eyes", 1, 64, 12);
+                try {
+                    worldTravel.locateStronghold(eyes);
+                    return Receipt.confirmed("follow_ender_eye", "Stronghold located.");
+                } catch (RuntimeException failed) {
+                    return Receipt.refused("follow_ender_eye", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> activateEndPortal() {
+        return Tool.of("activate_end_portal", """
+            Places eyes of ender in empty end portal frames nearby and steps into the portal to reach the End.""", """
+            {"type": "object", "properties": {
+              "eyes": {"type": "integer", "minimum": 1, "maximum": 64, "description": "Max eyes to place; default 12"}
+            }}""", (args, mission) -> {
+                int eyes = args.number("eyes", 1, 64, 12);
+                try {
+                    worldTravel.enterEnd(eyes);
+                    return Receipt.confirmed("activate_end_portal", "Standing in the End.");
+                } catch (RuntimeException failed) {
+                    return Receipt.refused("activate_end_portal", failed.getMessage());
+                }
             });
     }
 
