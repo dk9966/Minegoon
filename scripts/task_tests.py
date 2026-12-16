@@ -97,6 +97,13 @@ def main() -> None:
         print(f"Rebuilt progress.sqlite from {count} JSONL rows")
         return
 
+    violations = catalog_violations(plans)
+    if violations and command in ("run", "quick"):
+        print(f"Catalog timeouts exceed hard caps (step={STEP_HARD_CAP}s full={FULL_HARD_CAP}s):", file=sys.stderr)
+        for line in violations:
+            print(f"  - {line}", file=sys.stderr)
+        sys.exit(1)
+
     if command == "quick":
         pass_id = "quick"
         apply_full_stack_defaults()
