@@ -53,7 +53,7 @@ def _count(record: dict[str, Any], name: str) -> int:
         matches = _is_log
     else:
         matches = lambda n: n == name  # noqa: E731
-    have = sum(int(n) for n, c in ((k, v) for k, v in inventory.items()) if matches(n))
+    have = sum(int(c) for n, c in inventory.items() if matches(n))
     return have + _delivered(record, matches)
 
 
@@ -64,8 +64,17 @@ def _last_block(record: dict[str, Any]):
     return None
 
 
+def _normalize_dimension(name: str) -> str:
+    low = name.lower()
+    if "nether" in low:
+        return "nether"
+    if "end" in low:
+        return "the_end"
+    return "overworld"  # lane worlds such as run_a
+
+
 def _dimensions(record: dict[str, Any]) -> list[str]:
-    return [str(p.get("dimension")) for p in record.get("samples") or [] if p.get("dimension")]
+    return [_normalize_dimension(str(p.get("dimension"))) for p in record.get("samples") or [] if p.get("dimension")]
 
 
 _MILESTONE = re.compile(r"\[harness\] milestone:([a-z0-9_]+)")
@@ -123,5 +132,14 @@ def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:
         if not block:
             return "no position samples"
         dist = max(abs(block[0] - SPAWN_BLOCK[0]), abs(block[2] - SPAWN_BLOCK[1]))
-        return "" if dist <= int(spec.get("radius", 8)) else f"ended {dist} blocks from spawn"
+        if dist > int(spec.get("radius", 8)):
+            return f"ended {dist} blocks from spawn"
+        blocks = [p["block"] for p in record.get("samples") or [] if p.get("block")]
+        first = blocks[0]
+        start = max(abs(first[0] - SPAWN_BLOCK[0]), abs(first[2] - SPAWN_BLOCK[1]))
+        if start <= int(spec.get("radius", 8)) and float(record.get("seconds") or 0) <= 1:
+            # fix-loop-3 diamond_return__0: setup put it at spawn holding the 3 diamonds,
+            # so the goal was already met before the helper did anything.
+            return f"start state already met goal (at spawn with {have} {spec['item']}, 0s): setup artifact"
+        return ""
     return f"unknown done spec {kind}"
