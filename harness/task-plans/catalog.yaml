@@ -175,7 +175,131 @@ tasks:
         expected_sec: 20
         isolate: {count: 1, item: bedrock, timeout: 120, impossible: true, spot: skills}
 
-  ender-dragon:
+  # --- Ender Dragon milestones (standalone tasks; plans agent owns copy / done_match) ---
+  nether-portal:
+    group: dragon
     profile: full_dimensions
     enabled: false
-  # Placeholder: add steps first; no full dragon run until steps pass (see README future E2E section).
+    steps:
+      - id: portal
+        label: Build and light a nether portal
+        expected_sec: 120
+        done_match: portal
+        isolate:
+          count: 10
+          item: obsidian
+          timeout: 180
+          kit: [iron_pickaxe:1, bucket:1, water_bucket:1, lava_bucket:1, cobblestone:32]
+          spot: spawn
+
+  nether-fortress:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: fortress
+        label: Reach a nether fortress
+        expected_sec: 150
+        done_match: fortress
+        isolate:
+          count: 1
+          item: nether_bricks
+          timeout: 180
+          kit: [iron_sword:1, shield:1, cooked_beef:8, torch:32]
+          spot: spawn
+
+  blaze-rods:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: rods
+        label: Collect blaze rods
+        expected_sec: 120
+        done_match: blaze_rod
+        isolate:
+          count: 3
+          item: blaze_rod
+          timeout: 180
+          kit: [iron_sword:1, shield:1, cooked_beef:12]
+          spot: spawn
+
+  piglin-pearls:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: barter
+        label: Barter with piglins for ender pearls
+        expected_sec: 120
+        done_match: ender_pearl
+        isolate:
+          count: 1
+          item: ender_pearl
+          timeout: 180
+          kit: [gold_ingot:16, iron_sword:1, shield:1, cooked_beef:8]
+          spot: spawn
+
+  eyes-of-ender:
+    group: dragon
+    profile: overworld_flat
+    enabled: false
+    steps:
+      - id: craft
+        label: Craft eyes of ender
+        expected_sec: 60
+        done_match: eye_of_ender
+        isolate:
+          count: 1
+          item: eye_of_ender
+          timeout: 180
+          kit: [blaze_powder:1, ender_pearl:1]
+          spot: skills
+
+  stronghold:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: locate
+        label: Find the stronghold
+        expected_sec: 150
+        done_match: stronghold
+        isolate:
+          count: 1
+          item: end_stone_bricks
+          timeout: 180
+          kit: [eye_of_ender:3, iron_pickaxe:1, torch:32, cooked_beef:8]
+          spot: spawn
+
+  end-portal:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: activate
+        label: Fill and activate the end portal
+        expected_sec: 120
+        done_match: end_portal
+        isolate:
+          count: 12
+          item: eye_of_ender
+          timeout: 180
+          kit: [eye_of_ender:12, iron_pickaxe:1, torch:16]
+          spot: spawn
+
+  dragon-fight:
+    group: dragon
+    profile: full_dimensions
+    enabled: false
+    steps:
+      - id: kill
+        label: Defeat the Ender Dragon
+        expected_sec: 180
+        done_match: dragon
+        isolate:
+          count: 1
+          item: dragon_breath
+          timeout: 180
+          kit: [diamond_sword:1, bow:1, arrow:64, iron_pickaxe:1, cooked_beef:16, golden_apple:2]
+          spot: spawn

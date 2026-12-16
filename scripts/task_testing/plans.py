@@ -44,6 +44,7 @@ class TaskPlan:
     full: dict[str, Any]
     steps: tuple[StepPlan, ...]
     enabled: bool = True
+    group: str | None = None
 
 
 def load_catalog(path: Path | None = None) -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
@@ -81,12 +82,22 @@ def load_catalog(path: Path | None = None) -> tuple[dict[str, WorldProfile], dic
             full=body.get("full") or {},
             steps=steps,
             enabled=enabled,
+            group=body.get("group"),
         )
     return profiles, tasks
 
 
-def list_task_ids(tasks: dict[str, TaskPlan], only: set[str] | None) -> list[str]:
-    ids = [task_id for task_id, plan in tasks.items() if plan.enabled]
+def list_task_ids(
+    tasks: dict[str, TaskPlan],
+    only: set[str] | None,
+    *,
+    group: str | None = None,
+) -> list[str]:
+    ids = [
+        task_id
+        for task_id, plan in tasks.items()
+        if plan.enabled and (group is None or plan.group == group)
+    ]
     ids.sort()
     if only is None:
         return ids

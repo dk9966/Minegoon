@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .history import HISTORY, RESULTS_ROOT, load_history
+from .plans import load_catalog
 
 SCHEMA_VERSION = 1
 SQLITE_PATH = RESULTS_ROOT / "progress.sqlite"
@@ -303,6 +304,8 @@ def rebuild_sqlite_from_jsonl() -> int:
 
 
 def write_committed_summary() -> Path:
+    _profiles, plans = load_catalog()
+    del _profiles
     rows = load_history()
     by_task: dict[str, dict[str, Any]] = {}
     by_step: dict[str, dict[str, Any]] = {}
@@ -331,17 +334,26 @@ def write_committed_summary() -> Path:
         out = {}
         for key, bucket in sorted(buckets.items()):
             times = bucket["seconds"]
-            out[key] = {
+            task_id = key.split(":", 1)[0] if ":" in key else key
+            plan = plans.get(task_id)
+            entry: dict[str, Any] = {
                 "runs": bucket["runs"],
                 "passes": bucket["passes"],
                 "pass_rate": round(bucket["passes"] / bucket["runs"], 3) if bucket["runs"] else 0,
                 "median_seconds": int(sorted(times)[len(times) // 2]) if times else None,
                 "last_pass_id": bucket.get("last_pass_id"),
             }
+            if plan and plan.group:
+                entry["group"] = plan.group
+            out[key] = entry
         return out
 
     tasks_out = rollup(by_task)
     steps_out = rollup(by_step)
+    catalog_groups: dict[str, list[str]] = {}
+    for task_id, plan in sorted(plans.items()):
+        if plan.group:
+            catalog_groups.setdefault(plan.group, []).append(task_id)
     recurring = sorted(
         (
             {"task_id": key.split("|", 1)[0], "signature": key.split("|", 1)[1], "count": count}
@@ -357,6 +369,7 @@ def write_committed_summary() -> Path:
         "tasks_full": tasks_out,
         "steps": steps_out,
         "tasks": tasks_out,
+        "catalog_groups": catalog_groups,
         "recurring_failures": recurring,
     }
     COMMITTED_SUMMARY.parent.mkdir(parents=True, exist_ok=True)

@@ -33,6 +33,29 @@ When a generated plan lands (e.g. sequential long-task + dragon write-ups):
 2. Prefer **`done_match`** strings that match real `done` log lines from the plugin.
 3. Put dragon / nether / end tasks on **`full_dimensions`** so the harness enables those dimensions.
 
+### Ender Dragon milestones (`group: dragon`)
+
+Each milestone is a **separate catalog task** (not steps under `ender-dragon`). The harness runs
+one isolated step per task: its own `isolate.kit`, `isolate.spot`, **180s cap**, results under
+`scripts/results/task-tests/pass-<id>/<task-id>/`, and history keys `task_id:step_id`.
+
+Stable task ids (plans agent should edit labels / `done_match` / kits in place):
+
+| Task id | Step id | Intent |
+|---------|---------|--------|
+| `nether-portal` | `portal` | Build and light a portal |
+| `nether-fortress` | `fortress` | Reach a fortress |
+| `blaze-rods` | `rods` | Collect blaze rods |
+| `piglin-pearls` | `barter` | Piglin barter for pearls |
+| `eyes-of-ender` | `craft` | Craft eyes of ender |
+| `stronghold` | `locate` | Find the stronghold |
+| `end-portal` | `activate` | Activate the end portal |
+| `dragon-fight` | `kill` | Defeat the dragon |
+
+Set `enabled: true` on a task when its plan and lab setup are ready. List them with
+`task-tests.sh list --group dragon --all`. Run the suite with
+`task-tests.sh <pass> --group dragon` (only enabled tasks).
+
 ## Default run mode
 
 `task-tests.sh` defaults to **`--mode step`**: every catalog step runs on its own with the head-start `isolate` kit/spot. **Hard cap: 180s** per step test (`TASK_TEST_STEP_CAP_SECONDS`); the harness kills and records `timeout` if hit. Catalog `isolate.timeout` must not exceed the cap — `validate` fails otherwise (split long work into more steps).

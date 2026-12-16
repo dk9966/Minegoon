@@ -16,8 +16,19 @@ def test_catalog_loads():
     _profiles, tasks = load_catalog()
     assert "stone-pick" in tasks
     assert tasks["skill-stone"].enabled
-    assert not tasks["ender-dragon"].enabled
+    dragon = [task_id for task_id, plan in tasks.items() if plan.group == "dragon"]
+    assert len(dragon) == 8
+    assert all(not tasks[task_id].enabled for task_id in dragon)
     assert not catalog_violations(tasks), catalog_violations(tasks)
+
+
+def test_dragon_tasks_are_standalone_steps():
+    _profiles, tasks = load_catalog()
+    for task_id in ("nether-portal", "dragon-fight"):
+        plan = tasks[task_id]
+        assert plan.group == "dragon"
+        assert len(plan.steps) == 1
+        assert plan.steps[0].isolate.get("timeout", 999) <= STEP_HARD_CAP
 
 
 def test_full_e2e_cli_rejected():
@@ -115,6 +126,7 @@ def test_failure_memory_learns():
 
 if __name__ == "__main__":
     test_catalog_loads()
+    test_dragon_tasks_are_standalone_steps()
     test_full_e2e_cli_rejected()
     test_catalog_flags_over_cap()
     test_match_steps()

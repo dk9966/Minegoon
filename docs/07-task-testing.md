@@ -59,7 +59,9 @@ scripts/task-tests.sh rebuild-index   # rebuild progress.sqlite from history.jso
 ## World profiles
 
 - `overworld_flat` — current long-task defaults (flat, no nether).
-- `full_dimensions` — normal world, nether on, end on (for future multi-step plans such as **ender-dragon**; placeholder is `enabled: false` until steps land — no full dragon E2E).
+- `full_dimensions` — normal world, nether on, end on (dragon milestones that need structures or dimensions).
+
+**Dragon milestones** are eight standalone tasks in `group: dragon` (`nether-portal`, `nether-fortress`, `blaze-rods`, `piglin-pearls`, `eyes-of-ender`, `stronghold`, `end-portal`, `dragon-fight`). Each has one short step with its own kit, spot, and cap. They start `enabled: false` until the plans workstream fills in real `done_match` lines and lab setup; list with `task-tests.sh list --group dragon --all`, run enabled ones with `task-tests.sh <pass> --group dragon`.
 
 ## Cost and time
 

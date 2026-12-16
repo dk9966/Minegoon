@@ -58,6 +58,12 @@ def _parse_flags(argv: list[str]) -> tuple[list[str], dict]:
         elif token == "--repeats" and index + 1 < len(argv):
             flags["repeats"] = int(argv[index + 1])
             index += 2
+        elif token == "--group" and index + 1 < len(argv):
+            flags["group"] = argv[index + 1]
+            index += 2
+        elif token == "--all":
+            flags["all"] = True
+            index += 1
         elif token == "--full":
             flags["mode"] = "full"
             index += 1
@@ -79,10 +85,21 @@ def main() -> None:
     del profiles
 
     if command == "list":
-        for task_id in list_task_ids(plans, None):
+        group_filter = flags.get("group")
+        show_all = flags.get("all", False)
+        for task_id in sorted(plans):
             plan = plans[task_id]
+            if not plan.enabled and not show_all:
+                continue
+            if group_filter and plan.group != group_filter:
+                continue
             steps = ", ".join(step.id for step in plan.steps) or "-"
-            print(f"{task_id}  profile={plan.profile.name}  steps=[{steps}]")
+            cap = ""
+            if plan.steps and plan.steps[0].isolate:
+                cap = f"  cap={plan.steps[0].isolate.get('timeout')}s"
+            enabled = "" if plan.enabled else "  (disabled)"
+            group = f"  group={plan.group}" if plan.group else ""
+            print(f"{task_id}{enabled}{group}  profile={plan.profile.name}{cap}  steps=[{steps}]")
         return
 
     if command == "validate":
@@ -128,7 +145,10 @@ def main() -> None:
     else:
         pass_id = bare[0] if bare else "1"
         only = set(bare[1].split(",")) if len(bare) > 1 else None
-        task_ids = list_task_ids(plans, only)
+        group = flags.get("group")
+        task_ids = list_task_ids(plans, only, group=group)
+        if group and not task_ids:
+            sys.exit(f"No enabled tasks in group {group!r} (enable in catalog.yaml or drop --group)")
         mode = flags.get("mode", "step")
         _reject_full_e2e(mode)
         step_id = flags.get("step_id")
