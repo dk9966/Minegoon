@@ -284,6 +284,21 @@ public final class Session {
      * Practice reset for one lane: empty hands, spawn, morning, and optionally
      * no mobs already standing around. The world itself is replaced separately.
      */
+    /** Lab harness: writes harness-snapshot.json in this lane's plugin folder. */
+    public void harnessSnapshot(CommandSender sender) {
+        if (!settings.lab()) {
+            sender.sendMessage("Snapshots only work on the practice server (lab: true in config.yml).");
+            return;
+        }
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        Path file = folder.resolve("harness-snapshot.json");
+        foreman.writeHarnessSnapshot(file);
+        sender.sendMessage("Wrote " + file.getFileName() + " for " + helper.name() + ".");
+    }
+
     public void prepare(CommandSender sender, boolean clearMobs) {
         if (!settings.lab()) {
             sender.sendMessage("Reset only works on the practice server (lab: true in config.yml).");
