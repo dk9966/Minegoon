@@ -137,9 +137,11 @@ def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:
         blocks = [p["block"] for p in record.get("samples") or [] if p.get("block")]
         first = blocks[0]
         start = max(abs(first[0] - SPAWN_BLOCK[0]), abs(first[2] - SPAWN_BLOCK[1]))
-        if start <= int(spec.get("radius", 8)) and float(record.get("seconds") or 0) <= 1:
+        if start <= int(spec.get("radius", 8)):
             # fix-loop-3 diamond_return__0: setup put it at spawn holding the 3 diamonds,
-            # so the goal was already met before the helper did anything.
-            return f"start state already met goal (at spawn with {have} {spec['item']}, 0s): setup artifact"
+            # so the goal was already met before the helper did anything. Trip-setup can
+            # also spiral a bad 0,0 column toward spawn, so any start inside the radius
+            # is a setup artifact, however long the trip ran.
+            return f"start state already met goal (started {start} blocks from spawn with {have} {spec['item']}): setup artifact"
         return ""
     return f"unknown done spec {kind}"
