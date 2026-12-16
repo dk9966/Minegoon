@@ -125,14 +125,29 @@ tasks:
     profile: overworld_flat
     full: {count: 3, item: diamond, timeout: 1200, long_full: true}
     steps:
-      - id: deep
-        label: Mine one diamond (deep kit)
-        expected_sec: 300
+      - id: deepslate
+        label: Mine deepslate underground (depth check)
+        expected_sec: 120
+        done_match: deepslate
+        isolate:
+          count: 8
+          item: deepslate
+          timeout: 180
+          kit:
+            - iron_pickaxe:1
+            - stone_axe:1
+            - shield:1
+            - cooked_beef:12
+            - cobblestone:64
+          spot: skills
+      - id: ore
+        label: Mine one diamond
+        expected_sec: 120
         done_match: diamond
         isolate:
           count: 1
           item: diamond
-          timeout: 240
+          timeout: 180
           kit:
             - iron_pickaxe:1
             - stone_axe:1

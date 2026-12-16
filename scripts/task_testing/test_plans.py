@@ -6,6 +6,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from task_testing.analyze import match_step_durations
+from task_testing.caps import STEP_HARD_CAP, catalog_violations
 from task_testing.failure_memory import ensure_harness_db, export_counts, record_from_trip
 from task_testing.progress_store import append_trip, build_trip_record
 from task_testing.plans import load_catalog
@@ -16,6 +17,31 @@ def test_catalog_loads():
     assert "stone-pick" in tasks
     assert tasks["skill-stone"].enabled
     assert not tasks["ender-dragon"].enabled
+    assert not catalog_violations(tasks), catalog_violations(tasks)
+
+
+def test_catalog_flags_over_cap():
+    _profiles, tasks = load_catalog()
+    over = dict(tasks)
+    plan = over["stone-pick"]
+    bad_step = plan.steps[0]
+    over["stone-pick"] = plan.__class__(
+        plan.id,
+        plan.profile,
+        plan.full,
+        (
+            bad_step.__class__(
+                bad_step.id,
+                bad_step.label,
+                bad_step.expected_sec,
+                bad_step.done_match,
+                {**bad_step.isolate, "timeout": STEP_HARD_CAP + 60},
+            ),
+            *plan.steps[1:],
+        ),
+        plan.enabled,
+    )
+    assert catalog_violations(over)
 
 
 def test_match_steps():

@@ -12,6 +12,7 @@ if str(SCRIPTS) not in sys.path:
 
 import long_tasks as lt
 from task_testing.analyze import first_wrong, match_step_durations, top_waster
+from task_testing.caps import STEP_HARD_CAP, bounded_timeout, cap_for_mode
 from task_testing.failure_memory import ensure_harness_db, export_counts, merge_harness_into_lane, record_from_trip
 from task_testing.history import pass_dir
 from task_testing.plans import StepPlan, TaskPlan, WorldProfile
@@ -28,12 +29,20 @@ def _spot(iso_spot: str, repeat: int) -> tuple[int, int]:
     return lt.SPAWN
 
 
-def task_from_spec(task_id: str, spec: dict[str, Any]) -> lt.Task:
+def task_from_spec(task_id: str, spec: dict[str, Any], *, mode: str) -> lt.Task:
+    plan_timeout = int(spec["timeout"])
+    timeout, _ = bounded_timeout(plan_timeout, mode)
+    cap = cap_for_mode(mode)
+    if plan_timeout > cap:
+        lt.say(
+            f"[task-tests] {task_id}: plan timeout {plan_timeout}s exceeds cap {cap}s — "
+            f"running {timeout}s then recording timeout"
+        )
     return lt.Task(
         id=task_id,
         count=int(spec["count"]),
         item=str(spec["item"]),
-        timeout=int(spec["timeout"]),
+        timeout=timeout,
         kit=tuple(spec.get("kit") or ()),
         impossible=bool(spec.get("impossible")),
         said=spec.get("said"),
@@ -90,6 +99,10 @@ def run_trip(
     record = lt.run_one(lane, task, repeat, spot, out, revision)
     events = lt.timed_events(lane.data, lane.name, started)
     step_timing = match_step_durations(events, plan) if mode == "full" and plan.steps else []
+    plan_timeout = int(
+        (step.isolate.get("timeout") if step and step.isolate else plan.full.get("timeout")) or 0
+    )
+    enforced, _ = bounded_timeout(plan_timeout, mode) if plan_timeout else (record.get("seconds", 0), 0)
     enriched = {
         **record,
         "task_id": plan.id,
@@ -102,6 +115,10 @@ def run_trip(
         "first_wrong": first_wrong(record),
         "top_waster": top_waster(record),
         "step_slow": any(row.get("slow") for row in step_timing),
+        "hard_cap_sec": cap_for_mode(mode),
+        "plan_timeout_sec": plan_timeout,
+        "timeout_enforced_sec": enforced,
+        "plan_exceeds_cap": plan_timeout > cap_for_mode(mode),
     }
     record_from_trip(enriched, task_id=plan.id, step_id=step.id if step else None)
     merge_harness_into_lane(lt.state_dir(lane.data, lane.name))
@@ -141,7 +158,7 @@ def run_pass(
                 lt.say(f"[task-tests] {task_id}: skipping long full run in --mode both (use --mode full)")
                 run_full = False
             if run_full:
-                task = task_from_spec(task_id, plan.full)
+                task = task_from_spec(task_id, plan.full, mode="full")
                 for repeat in range(1, REPEATS + 1):
                     lt.say(f"[task-tests] {task_id} full r{repeat}/{REPEATS}")
                     if repeat > 1:
@@ -167,7 +184,7 @@ def run_pass(
                     iso = step.isolate
                     if not iso:
                         continue
-                    step_task = task_from_spec(f"{task_id}:{step.id}", iso)
+                    step_task = task_from_spec(f"{task_id}:{step.id}", iso, mode="step")
                     for repeat in range(1, REPEATS + 1):
                         lt.say(f"[task-tests] {task_id} step {step.id} r{repeat}/{REPEATS}")
                         if repeat > 1:

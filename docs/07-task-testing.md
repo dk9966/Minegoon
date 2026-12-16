@@ -8,7 +8,7 @@ The **task-tests** harness defaults to **plan steps** (head-start kit, short tim
 
 Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` only when you deliberately want maps/clips without API cost.
 
-You can also run **one plan step** in isolation with a head-start kit and spot (like the skills suite).
+Use **`--full`** for occasional start-to-finish runs (diamonds, dragon). **Hard caps** (enforced kill + timeout outcome): **180s per step** (`TASK_TEST_STEP_CAP_SECONDS`), **900s per full run** (`TASK_TEST_FULL_CAP_SECONDS`). `task-tests.sh validate` fails if any catalog step timeout exceeds the step cap — split the step in YAML instead.
 
 Plans live in `harness/task-plans/catalog.yaml`. Another agent can replace step text and `done_match` strings there; keep stable `id` fields when possible (see `harness/task-plans/README.md`).
 

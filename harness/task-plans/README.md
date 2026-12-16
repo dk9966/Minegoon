@@ -35,7 +35,7 @@ When a generated plan lands (e.g. sequential long-task + dragon write-ups):
 
 ## Default run mode
 
-`task-tests.sh` defaults to **`--mode step`**: every catalog step runs on its own with the head-start `isolate` kit/spot and a **short timeout** (about 2–4 minutes). That keeps a full pass quick.
+`task-tests.sh` defaults to **`--mode step`**: every catalog step runs on its own with the head-start `isolate` kit/spot. **Hard cap: 180s** per step test (`TASK_TEST_STEP_CAP_SECONDS`); the harness kills and records `timeout` if hit. Catalog `isolate.timeout` must not exceed the cap — `validate` fails otherwise (split long work into more steps).
 
 Use **`--full`** or **`--mode full`** for occasional end-to-end runs (e.g. diamonds, Ender Dragon). Tasks may set `long_full: true` on `full` so `--mode both` skips the long full run.
 
