@@ -235,6 +235,7 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
             item = alias_item(item)
             done_spec = None
             ask_step = False
+            return_home_said = None
             low = done_text.lower()
             plain_item = re.search(r"(?:≥|>=)?\s*\d+\s+[a-z]", low) and "," not in low and "spawn" not in low
             if not plain_item and " in hotbar" not in low:
@@ -244,6 +245,9 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
                     ask_step = True
                 elif done_spec.get("kind") == "home_with":
                     item, count = done_spec["item"], done_spec["count"]
+                    # "get 3 diamond" finishes at once when the kit already holds them
+                    # (fix-loop-4 diamond_return__0 done in 0s). Ask for the walk home.
+                    return_home_said = f"bring the {count} {done_spec['item']} back to spawn"
                 else:
                     # Not an inventory goal: never fall back to the route goal or oak_log.
                     item, count = "oak_log", 0
@@ -261,7 +265,9 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
             if done_spec is not None:
                 isolate["done_spec"] = done_spec
                 isolate["done_text"] = done_text
-            if ask_step:
+            if return_home_said:
+                isolate["said"] = return_home_said
+            elif ask_step:
                 # Ask for the named activity; use done_text for multi-item kit steps (fix-loop-2b iron kit).
                 isolate["said"] = done_text if done_spec and done_spec.get("kind") == "items" else title
 
