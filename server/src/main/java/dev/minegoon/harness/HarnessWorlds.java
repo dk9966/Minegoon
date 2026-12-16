@@ -183,9 +183,6 @@ final class HarnessWorlds {
 
     /** Stand below the bedrock roof (y &lt; 120), not on the ceiling. */
     private static Location netherColumn(World world, int x, int z) {
-        if (onNetherRoof(world, x, z)) {
-            return null;
-        }
         for (int y = 90; y >= 16; y--) {
             if (roofAbove(world, x, y, z)) {
                 continue;
@@ -195,15 +192,6 @@ final class HarnessWorlds {
             }
         }
         return null;
-    }
-
-    private static boolean onNetherRoof(World world, int x, int z) {
-        for (int y = 120; y <= world.getMaxHeight() - 1; y++) {
-            if (world.getBlockAt(x, y, z).getType() == Material.BEDROCK) {
-                return true;
-            }
-        }
-        return world.getHighestBlockYAt(x, z) >= 120;
     }
 
     private static boolean roofAbove(World world, int x, int feetY, int z) {

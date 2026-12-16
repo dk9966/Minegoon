@@ -234,8 +234,13 @@ public final class Bestiary {
      * least a third of what it can take to spare.
      */
     public static boolean wins(Strength self, List<Foe> foes, boolean shield) {
+        return wins(self, foes, shield, false);
+    }
+
+    public static boolean wins(Strength self, List<Foe> foes, boolean shield, boolean easy) {
         double clock = 0;
         double taken = 0;
+        double damageScale = easy ? 0.5 : 1.0;
         for (Foe foe : foes) {
             Kind kind = foe.kind();
             if (kind.tactic() == Tactic.FLEE) {
@@ -243,12 +248,13 @@ public final class Bestiary {
             }
             clock += foe.health() / Math.max(0.5, self.dps()) + 1;
             taken += switch (kind.tactic()) {
-                case EXPLODES -> kind.damage() * (shield ? 0.1 : foes.size() == 1 ? LONE_CREEPER : 0.35);
-                case RANGED -> kind.dps() * clock;
-                default -> kind.dps() * KNOCKED_BACK * clock;
+                case EXPLODES -> kind.damage() * damageScale * (shield ? 0.1 : foes.size() == 1 ? LONE_CREEPER : 0.35);
+                case RANGED -> kind.dps() * damageScale * clock;
+                default -> kind.dps() * damageScale * KNOCKED_BACK * clock;
             };
         }
-        return taken <= self.toughness() * 2 / 3;
+        double spare = easy ? 0.85 : 2.0 / 3.0;
+        return taken <= self.toughness() * spare;
     }
 
     /** One mob in a fight: what kind it is and the health it has left. */

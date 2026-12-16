@@ -30,8 +30,10 @@ import org.bukkit.World.Environment;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.EndPortalFrame;
+import org.bukkit.entity.Boat;
 import org.bukkit.entity.EnderSignal;
 import org.bukkit.entity.Player;
+import dev.minegoon.world.Structures.Sighting;
 import org.bukkit.util.Vector;
 
 /**
@@ -72,6 +74,10 @@ public final class WorldTravel {
 
     /** Clears space, places a minimum 10-obsidian frame, lights it, and walks in until the helper is in the Nether. */
     public void buildNetherPortal() {
+        if (body.main().call(() -> body.player().getWorld().getEnvironment() == Environment.NETHER)) {
+            HarnessMarks.milestone(helper, "nether");
+            return;
+        }
         int need = OBSIDIAN_FRAME.length;
         if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.OBSIDIAN))) < need) {
             throw new ActionFailed("needs " + need + " obsidian in inventory");
@@ -100,6 +106,7 @@ public final class WorldTravel {
     /** Throws eyes of ender, walks toward where they fly, and keeps going until a stronghold is recognised. */
     public void locateStronghold(int eyesBudget) {
         int budget = Math.max(1, Math.min(eyesBudget, MAX_EYE_THROWS));
+        dismountBoat();
         for (int attempt = 0; attempt < budget; attempt++) {
             if (body.main().call(this::strongholdInSight)) {
                 HarnessMarks.milestone(helper, "stronghold");
@@ -120,8 +127,9 @@ public final class WorldTravel {
         throw new ActionFailed("used " + budget + " eyes without finding a stronghold");
     }
 
-    /** Fills empty end portal frames with eyes and walks into the portal. */
+    /** Walks to the portal room, fills empty end portal frames with eyes, and walks into the portal. */
     public void enterEnd(int eyesToSpend) {
+        navigateToEndPortal();
         body.main().run(() -> {
             Player player = body.player();
             int placed = fillPortalFrames(player, eyesToSpend);
@@ -202,24 +210,53 @@ public final class WorldTravel {
     }
 
     private void walkToward(Vector direction, int blocks) {
+        dismountBoat();
         float yaw = (float) Math.toDegrees(Math.atan2(-direction.getX(), direction.getZ()));
         body.main().run(() -> FakePlayer.face(body.player(), yaw, 0));
-        int stepX = (int) Math.signum(direction.getX());
-        int stepZ = (int) Math.signum(direction.getZ());
-        if (stepX == 0 && stepZ == 0) {
-            stepZ = 1;
+        Pos here = body.main().call(() -> Pos.of(body.player().getLocation()));
+        int dx = (int) Math.round(direction.getX() * blocks);
+        int dz = (int) Math.round(direction.getZ() * blocks);
+        if (dx == 0 && dz == 0) {
+            dz = Math.min(blocks, 48);
         }
-        for (int i = 0; i < blocks; i++) {
-            int dx = stepX;
-            int dz = stepZ;
-            Pos target = body.main().call(() -> {
-                Pos feet = Pos.of(body.player().getLocation());
-                return feet.offset(dx, 0, dz);
-            });
-            if (!mover.walk(Goal.near(target, 1.2), Checkpoint.NONE)) {
-                break;
+        Pos target = here.offset(dx, 0, dz);
+        mover.walk(Goal.near(target, 2.5), Checkpoint.NONE);
+    }
+
+    private void dismountBoat() {
+        body.main().run(() -> {
+            Player player = body.player();
+            if (player.getVehicle() instanceof Boat) {
+                player.leaveVehicle();
             }
+        });
+    }
+
+    /** Paths toward end portal frames, or the stronghold, until frames are in reach. */
+    private void navigateToEndPortal() {
+        Set<Material> frames = EnumSet.of(Material.END_PORTAL_FRAME);
+        for (int round = 0; round < 240; round++) {
+            List<Pos> nearby = body.main().call(() -> vision.blocks(frames, 10, candidate -> true));
+            if (!nearby.isEmpty()) {
+                return;
+            }
+            List<Pos> seen = body.main().call(() -> vision.blocks(frames, 64, candidate -> true));
+            if (!seen.isEmpty()) {
+                Pos target = seen.getFirst();
+                if (mover.walk(Goal.near(target, 3), Checkpoint.NONE)) {
+                    continue;
+                }
+            }
+            List<Sighting> strongholds = body.main().call(() -> structures.inSight(Set.of("stronghold")));
+            if (!strongholds.isEmpty()) {
+                Pos toward = strongholds.getFirst().at();
+                if (mover.walk(Goal.near(toward, 6), Checkpoint.NONE)) {
+                    continue;
+                }
+            }
+            body.main().sleep(20);
         }
+        throw new ActionFailed("could not reach the end portal room");
     }
 
     private void waitForDimension(Environment environment, int maxTicks) {

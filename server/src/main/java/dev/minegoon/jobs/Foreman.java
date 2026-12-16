@@ -27,6 +27,7 @@ import dev.minegoon.trips.Gatherer;
 import dev.minegoon.trips.Homecoming;
 import dev.minegoon.trips.Lender;
 import dev.minegoon.trips.Prospector;
+import dev.minegoon.trips.Reflexes;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
 import dev.minegoon.trips.Vitals;
@@ -230,6 +231,10 @@ public final class Foreman {
         }
         if (board.jobs(taskId).isEmpty()) {
             if (craftGoalFromStock(taskId)) {
+                work(taskId);
+                return board.task(taskId).orElseThrow();
+            }
+            if (!board.jobs(taskId).isEmpty()) {
                 work(taskId);
                 return board.task(taskId).orElseThrow();
             }
@@ -825,6 +830,14 @@ public final class Foreman {
         if (!inTheWorld(job.step()) || !upgraded.add(job.id())) {
             return false;
         }
+        if (task.goal() == Material.STONE_PICKAXE) {
+            return false;
+        }
+        if (inspector.have(task.goalItems()) < task.count()
+            && unfinished(task.id()).stream().anyMatch(other -> other.step() instanceof Step.Craft craft
+                && craft.output().members().stream().anyMatch(task.goalItems()::contains))) {
+            return false;
+        }
         if (task.goal() == Material.IRON_PICKAXE || task.goal() == Material.IRON_INGOT
                 || task.goal() == Material.DIAMOND || task.goal() == Material.SHIELD) {
             Map<Material, Integer> held = body.main().call(this::inventory);
@@ -943,6 +956,21 @@ public final class Foreman {
         for (Tutor.Shortfall shortfall : tutor.missingSupplies(trip(job.step()), later, packing,
                 body.main().call(this::inventory))) {
             ItemSet items = ItemSet.of(shortfall.items());
+            if (task.goal() == Material.IRON_INGOT) {
+                if (shortfall.optional()) {
+                    continue;
+                }
+                String key = items.storageKey();
+                if (key.contains("shovel")) {
+                    continue;
+                }
+                if (key.contains("stone_pickaxe") && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1) {
+                    continue;
+                }
+            }
+            if (task.goal() == Material.STONE_PICKAXE && items.members().stream().anyMatch(Tag.ITEMS_AXES::isTagged)) {
+                continue;
+            }
             needs.add(shortfall.count() + " " + items.name());
             gear.addAll(kinds(items.members()));
             List<Step> some = provision(items, shortfall.count());
@@ -1394,7 +1422,8 @@ public final class Foreman {
         return switch (needed.reason()) {
             case HUNGRY -> {
                 if (!body.main().call(() -> shouldHuntForMeal(task))) {
-                    yield false;
+                    body.main().run(() -> Reflexes.eat(body.player(), Vitals.REGENERATES_AT));
+                    yield true;
                 }
                 if (task.owner() != null && decide(new Proposal(task, needed.getMessage() + ".", List.of(
                         new Option("meal", "hunt something to eat", needed.getMessage() + ", so I'll hunt something to eat."),

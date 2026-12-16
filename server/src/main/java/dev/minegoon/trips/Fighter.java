@@ -24,7 +24,10 @@ import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.Creeper;
+import org.bukkit.Difficulty;
+import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
@@ -196,8 +199,9 @@ public final class Fighter {
         List<LivingEntity> ordered = Bestiary.order(self, foes);
         boolean shield = self.getInventory().contains(Material.SHIELD)
             || self.getInventory().getItemInOffHand().getType() == Material.SHIELD;
+        boolean easy = self.getWorld().getDifficulty() == Difficulty.EASY;
         boolean wins = Bestiary.wins(Bestiary.strength(self),
-            ordered.stream().map(Bestiary.Foe::of).toList(), shield);
+            ordered.stream().map(Bestiary.Foe::of).toList(), shield, easy);
         boolean pillar = Placer.throwaways(self) >= 2 && !self.isInWater() && ordered.stream().noneMatch(foe -> {
             Bestiary.Kind kind = Bestiary.of(foe);
             return kind.climbs() || kind.tactic() != Bestiary.Tactic.MELEE;
@@ -464,7 +468,8 @@ public final class Fighter {
             }
             enemyHealth = enemy.getHealth();
             double reach = reach(self, enemy);
-            if (++ticks > MAX_TICKS || reach > LOST) {
+            double lost = enemy instanceof EnderDragon ? 128 : LOST;
+            if (++ticks > MAX_TICKS || reach > lost) {
                 return Beat.OVER;
             }
             if (stalled(reach) && !canShoot(self, enemy)) {
@@ -532,7 +537,8 @@ public final class Fighter {
          */
         private boolean shoot(Player self, LivingEntity enemy, double reach) {
             boolean ranged = canShoot(self, enemy)
-                && (reach >= BOW_MIN && (enemy instanceof AbstractSkeleton || enemy instanceof Creeper)
+                && (enemy.getType() == EntityType.ENDER_DRAGON && reach >= BOW_MIN
+                    || reach >= BOW_MIN && (enemy instanceof AbstractSkeleton || enemy instanceof Creeper)
                     || reach > REACH && sinceCloser > OUT_OF_REACH_TICKS);
             if (!ranged) {
                 if (self.getInventory().getItemInMainHand().getType() == Material.BOW) {

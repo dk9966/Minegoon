@@ -156,7 +156,7 @@ public final class Reflexes {
     }
 
     /** Starts a bite when the food bar is under {@code below}. False when there is nothing to eat. */
-    static boolean eat(Player player, int below) {
+    public static boolean eat(Player player, int below) {
         if (player.hasActiveItem() || player.getFoodLevel() >= below) {
             return true;
         }

@@ -142,6 +142,12 @@ public final class MissionTools {
         if (holding >= count) {
             return Receipt.confirmed("get_items", "Already holding " + holding + " " + goals.name() + ".");
         }
+        if (mission.plan() != null && mission.plan().doneWhen().stream()
+                .anyMatch(check -> check.kind() == Mission.Check.Kind.Y_AT_MOST)
+            && goals.members().stream().anyMatch(member -> member.name().contains("DIAMOND"))) {
+            throw new Args.Refused("this request is about reaching mining depth; use get_items with search cave and peak, "
+                + "not diamond ore");
+        }
         Long carrying = mission.pending().map(Mission.Line::task).orElse(null);
         long taskId = carrying != null ? carrying : foreman.post(new Request(mission.owner(), mission.ownerName(),
             mission.home(), goals.storageKey(), count, orders, mission.id()));
@@ -250,7 +256,9 @@ public final class MissionTools {
                 if (kind == null || !kind.isAlive()) {
                     throw new Args.Refused("there is no creature called " + name);
                 }
-                List<UUID> seen = vision.creatures(Set.of(kind), creature -> true, 1);
+                List<UUID> seen = kind == EntityType.ENDER_DRAGON
+                    ? vision.creaturesWithin(kind, 128, creature -> true, 1)
+                    : vision.creatures(Set.of(kind), creature -> true, 1);
                 if (seen.isEmpty()) {
                     return Receipt.refused("fight", "No " + name + " in sight.");
                 }
@@ -317,7 +325,8 @@ public final class MissionTools {
 
     private Tool<Mission> activateEndPortal() {
         return Tool.of("activate_end_portal", """
-            Places eyes of ender in empty end portal frames nearby and steps into the portal to reach the End.""", """
+            Walks to the stronghold portal room, places eyes of ender in empty end portal frames, and steps into the \
+            portal to reach the End.""", """
             {"type": "object", "properties": {
               "eyes": {"type": "integer", "minimum": 1, "maximum": 64, "description": "Max eyes to place; default 12"}
             }}""", (args, mission) -> {
