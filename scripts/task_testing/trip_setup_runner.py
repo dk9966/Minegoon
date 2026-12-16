@@ -13,7 +13,15 @@ def apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -
     lt.prepare_lane(lane)
     dimension = str(isolate.get("dimension") or lane.name)
     spec = normalize_trip_setup(isolate, dimension=dimension)
-    if not spec.get("position"):
+    position = spec.get("position")
+    if isinstance(position, dict) and position.pop("placeholder_xz", False):
+        route_y = position.pop("route_y", None)
+        lt.move_to(lane, spot)
+        x, z = spot
+        # Deep starts (negative route y) keep their depth; otherwise stand on the surface.
+        y = float(route_y) if route_y is not None and float(route_y) < 0 else float(lt.ground(lane, x, 64, z))
+        spec["position"] = {"x": x + 0.5, "y": y, "z": z + 0.5}
+    elif not spec.get("position"):
         lt.move_to(lane, spot)
         x, z = spot
         y = lt.ground(lane, x, 64, z)

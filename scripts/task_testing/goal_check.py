@@ -40,3 +40,70 @@ def inventory_goal_problem(*, item: str, count: int, impossible: bool, record: d
     if have + delivered < count:
         return f"have {have}/{count} {item}" + (f" (delivered {delivered})" if delivered else "")
     return ""
+
+
+SPAWN_BLOCK = (-32, -48)
+
+
+def _count(record: dict[str, Any], name: str) -> int:
+    inventory = record.get("inventory") or {}
+    if name == "any_sword":
+        matches = lambda n: n.endswith("_sword")  # noqa: E731
+    elif name == "log":
+        matches = _is_log
+    else:
+        matches = lambda n: n == name  # noqa: E731
+    have = sum(int(n) for n, c in ((k, v) for k, v in inventory.items()) if matches(n))
+    return have + _delivered(record, matches)
+
+
+def _last_block(record: dict[str, Any]):
+    for point in reversed(record.get("samples") or []):
+        if point.get("block"):
+            return point["block"]
+    return None
+
+
+def _dimensions(record: dict[str, Any]) -> list[str]:
+    return [str(p.get("dimension")) for p in record.get("samples") or [] if p.get("dimension")]
+
+
+def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:
+    """Check a route-plan done condition that is not a plain inventory count."""
+    outcome = str(record.get("outcome") or "").lower()
+    kind = spec.get("kind")
+    if kind == "unsupported":
+        return f"goal not verifiable by harness ({spec.get('why')}); outcome {outcome}"
+    if kind == "items":
+        if outcome != "done":
+            missing = [n for n in spec["needs"] if _count(record, n["item"]) < n["count"]]
+            if missing:
+                return f"outcome {outcome}"
+        missing = [
+            f"{n['item']} {_count(record, n['item'])}/{n['count']}"
+            for n in spec["needs"]
+            if _count(record, n["item"]) < n["count"]
+        ]
+        return ("missing " + ", ".join(missing)) if missing else ""
+    if kind == "y_at_most":
+        blocks = [p["block"] for p in record.get("samples") or [] if p.get("block")]
+        if not blocks:
+            return "no position samples"
+        low = min(b[1] for b in blocks)
+        return "" if low <= int(spec["y"]) else f"lowest y {low}, need <= {spec['y']}"
+    if kind == "dimension":
+        dims = _dimensions(record)
+        want = str(spec["dimension"])
+        if not dims:
+            return "dimension unknown"
+        return "" if want in dims else f"never in {want} (saw {', '.join(sorted(set(dims)))})"
+    if kind == "home_with":
+        have = _count(record, spec["item"])
+        if have < int(spec["count"]):
+            return f"have {have}/{spec['count']} {spec['item']}"
+        block = _last_block(record)
+        if not block:
+            return "no position samples"
+        dist = max(abs(block[0] - SPAWN_BLOCK[0]), abs(block[2] - SPAWN_BLOCK[1]))
+        return "" if dist <= int(spec.get("radius", 8)) else f"ended {dist} blocks from spawn"
+    return f"unknown done spec {kind}"

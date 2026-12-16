@@ -43,6 +43,58 @@ def _slug(title: str) -> str:
     return s or "step"
 
 
+# Route-plan item ids that are not Minecraft ids.
+ITEM_ALIASES = {
+    "raw_beef": "beef",
+    "gold_helmet": "golden_helmet",
+    "gold_chestplate": "golden_chestplate",
+    "gold_leggings": "golden_leggings",
+    "gold_boots": "golden_boots",
+    "stone_pickaxes": "stone_pickaxe",
+}
+
+
+def alias_item(item: str) -> str:
+    return ITEM_ALIASES.get(item, item)
+
+
+def parse_done_spec(done: str) -> dict[str, Any]:
+    """Describe a non-inventory done condition so the goal check can verify it."""
+    text = done.replace("minecraft:", "").lower().strip()
+    m = re.search(r"feet at y\s*(?:≤|<=)\s*(-?\d+)", text)
+    if m:
+        return {"kind": "y_at_most", "y": int(m.group(1))}
+    m = re.search(r"helper in dimension (\w+)", text)
+    if m:
+        return {"kind": "dimension", "dimension": m.group(1)}
+    if text.startswith("stone_pickaxe,"):
+        # "stone_pickaxe, stone_axe, 2 stone_pickaxes, furnace placed or held": the goal is the kit.
+        return {"kind": "items", "needs": [{"item": "stone_pickaxe", "count": 1}, {"item": "stone_axe", "count": 1}, {"item": "furnace", "count": 1}]}
+    if "diamond" in text and "spawn" in text:
+        m = re.search(r"(\d+)\s+diamond", text)
+        return {"kind": "home_with", "item": "diamond", "count": int(m.group(1)) if m else 1, "radius": 8}
+    if "portal room" in text:
+        return {"kind": "unsupported", "why": "stronghold portal room located"}
+    if "structure seen" in text:
+        return {"kind": "unsupported", "why": "fortress structure seen or marked"}
+    if "kill_dragon" in text or "advancement" in text:
+        return {"kind": "unsupported", "why": "ender dragon killed"}
+    if "," in text:
+        needs = []
+        for part in text.split(","):
+            part = part.strip().strip('"')
+            m = re.match(r"(?:≥|>=)?\s*(\d+)?\s*([a-z][a-z0-9_]*)", part)
+            if not m or "placed" in part and False:
+                continue
+            name = alias_item(m.group(2))
+            if name in ("sword",):
+                name = "any_sword"
+            needs.append({"item": name, "count": int(m.group(1) or 1)})
+        if needs:
+            return {"kind": "items", "needs": needs}
+    return {"kind": "unsupported", "why": done}
+
+
 def _parse_done(done: str, fallback_item: str | None, fallback_count: int) -> tuple[str, int]:
     text = done.replace("minecraft:", "").lower()
     for pat in (DONE_ITEM, DONE_ONE):
@@ -62,7 +114,7 @@ def route_state_to_setup(state: dict[str, Any], *, lane_dimension: str) -> dict[
     inventory: dict[str, Any] = {"slots": []}
     armor: dict[str, Any] = {}
     for entry in state.get("items") or []:
-        item_id = str(entry["id"]).replace("minecraft:", "")
+        item_id = alias_item(str(entry["id"]).replace("minecraft:", ""))
         count = int(entry.get("count", 1))
         slot_key = str(entry.get("slot", "hotbar.0"))
         damage = None
@@ -108,6 +160,11 @@ def route_state_to_setup(state: dict[str, Any], *, lane_dimension: str) -> dict[
             "y": float(pos["y"]),
             "z": float(pos["z"]),
         }
+        if float(pos["x"]) == 0 and float(pos["z"]) == 0:
+            # 0,0 is a placeholder in route-plans; the column at 0,0 has no safe surface
+            # (bad_setup "no safe surface at 0 0"). Use the lane spawn column and keep y.
+            setup["position"]["route_y"] = float(pos["y"])
+            setup["position"]["placeholder_xz"] = True
     # spawn / spread: harness supplies coords after prepare_lane
 
     return setup
@@ -164,7 +221,23 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
             state = step.get("state") or {}
             lane_dim = "run_a"  # overwritten per lane in trip_setup_runner
             setup = route_state_to_setup(state, lane_dimension=lane_dim)
-            item, count = _parse_done(str(step.get("done", "")), goal_item, goal_count)
+            done_text = str(step.get("done", ""))
+            item, count = _parse_done(done_text, goal_item, goal_count)
+            item = alias_item(item)
+            done_spec = None
+            ask_step = False
+            low = done_text.lower()
+            plain_item = re.search(r"(?:≥|>=)?\s*\d+\s+[a-z]", low) and "," not in low and "spawn" not in low
+            if not plain_item and " in hotbar" not in low:
+                done_spec = parse_done_spec(done_text)
+                if done_spec.get("kind") == "items":
+                    item, count = done_spec["needs"][0]["item"], done_spec["needs"][0]["count"]
+                elif done_spec.get("kind") == "home_with":
+                    item, count = done_spec["item"], done_spec["count"]
+                else:
+                    # Not an inventory goal: never fall back to the route goal or oak_log.
+                    item, count = "oak_log", 0
+                    ask_step = True
             est = float(step.get("estimate_seconds", 60))
             profile_name = _profile_for(route_id, state)
             profile = profiles.get(profile_name) or profiles["full_dimensions"]
@@ -175,6 +248,12 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
                 "spot": "spawn",
                 "setup": setup,
             }
+            if done_spec is not None:
+                isolate["done_spec"] = done_spec
+                isolate["done_text"] = done_text
+            if ask_step:
+                # Ask for the named activity; "get 1 oak_log" tested nothing (fix-loop-2b false passes).
+                isolate["said"] = title
 
             tasks[task_id] = TaskPlan(
                 id=task_id,

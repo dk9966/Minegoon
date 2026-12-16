@@ -521,6 +521,8 @@ def sample(helper: str, started: float) -> dict:
     health = rcon(CONTAINER, "data", "get", "entity", helper, "Health")
     food = rcon(CONTAINER, "data", "get", "entity", helper, "foodLevel")
     tps = rcon(CONTAINER, "tps")
+    dim = clean(rcon(CONTAINER, "data", "get", "entity", helper, "Dimension").stdout)
+    dim_match = re.search(r"minecraft:(\w+)", dim)
     numbers = parse_numbers(pos.stdout)
     block = [int(number) for number in numbers[:3]] if len(numbers) >= 3 else None
     health_numbers = parse_numbers(health.stdout)
@@ -528,6 +530,7 @@ def sample(helper: str, started: float) -> dict:
     return {
         "at": round(time.time() - started),
         "block": block,
+        "dimension": dim_match.group(1) if dim_match else None,
         "health": health_numbers[0] if health_numbers else None,
         "food": food_numbers[0] if food_numbers else None,
         "tps": clean(tps.stdout).replace("\n", " "),
@@ -1038,6 +1041,11 @@ def run_one(
             recorder.tick(now)
         time.sleep(5)
 
+    try:
+        # Always record where the helper ended, so position/dimension goals can be checked.
+        samples.append(sample(lane.helper, started))
+    except Exception:  # noqa: BLE001 - sampling must never lose the trip record
+        pass
     try:
         lines = new_results(lane.data, lane.name, before)
     except OSError:
