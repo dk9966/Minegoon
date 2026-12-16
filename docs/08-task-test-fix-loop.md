@@ -7,12 +7,46 @@ Runs belong on **agents-1** when reachable (`infra/agents/run-task-pass.sh`). Cl
 
 ## Sequencing (owner)
 
-1. **Plans agent first** — final task list, route narratives, and **`expected_sec`** per step land in `harness/task-plans/catalog.yaml` (and related route docs). Merge that work into the testing branch.
-2. **Harness / judge tooling** may continue in parallel (`validate`, unit tests, premium judge, trip-setup, caps).
-3. **Do not start the fix loop** (no `quick`, no pass ids, no agents-1 runs) until plans are merged. Then set `plans_status.ready: true` in `catalog.yaml` or run with `TASK_TEST_LOOP_ALLOWED=1` after owner sign-off.
-4. **Loop runs** use the merged tasks, per-step estimates, and **generous caps** that tighten from `history.jsonl`.
+1. **Plans agent first** — merged **PR #53** → `route-plans.yml` + `plans_status.source: route-plans` + `ready: true`.
+2. Harness loads **30 step tasks** (27 enabled); **`suite_diamond`** full trip skipped; peaceful defer on `suite_string`, `ender_blaze_rods`, `ender_piglin_pearls`.
+3. **Trip-setup** applies each step `state` before the clock; caps **max(2× estimate, estimate + 60s)** then tighten from history (not YAML 1.3× caps).
+4. **Fix-loop lab runs** on agents-1 when reachable; cloud VM has no Docker.
 
 Gate: `scripts/task_testing/plans_gate.py` (also invoked from `run-task-pass.sh`).
+
+## Pass fix-loop-1 (route-plans harness)
+
+- **When:** 2026-12-16 (harness merged; lab pending)
+- **Revision:** `5f01626` on `cursor/per-task-testing-8d44` (PR #53 + trip-setup/caps wiring)
+- **Runner:** **pending agents-1** — cloud VM has no Docker; `agents-1` hostname does not resolve here (needs Tailscale/SSH from owner network)
+- **Trips:** 0 live | **Result:** validate OK (30 tasks, 27 enabled); quick smoke not run without Docker
+
+### Harness delta this pass
+
+- Tasks sourced from `route-plans.yml` via `route_tasks.py` (`plans_status.source: route-plans`, `ready: true`).
+- **Skipped:** `suite_diamond` full trip (1800s); diamond chain uses `diamond_kit` / `diamond_descend` / `diamond_mine_three` / `diamond_return`.
+- **Deferred:** `suite_string__0`, `ender_blaze_rods__0`, `ender_piglin_pearls__0` (peaceful).
+- **Trip-setup:** each step `state` → `isolate.setup`; plugin verifies before `run_one` clock.
+- **Caps at runtime:** `step_enforced_cap` = generous `max(2×est, est+60s)` until 6 successes, then p90×1.35 (YAML `timeout_seconds` is planning only).
+
+### Pass rates / timing
+
+_Not run — start on agents-1:_
+
+```bash
+export OPENROUTER_API_KEY=...
+export FIX_LOOP_CHANGES="Route-plans harness: skip suite_diamond; 2x caps; trip-setup from step state"
+cd /srv/agents/repos/Minegoon && git fetch && git checkout cursor/per-task-testing-8d44 && git pull
+PREMIUM_JUDGE=1 infra/agents/run-task-pass.sh fix-loop-1 quick
+```
+
+Quick runs `suite_stone_pickaxe__0` and `suite_bread__0` only. Full step loop: `fix-loop-1 full-steps` or pass id + comma task list.
+
+### Fixes applied this pass
+
+- Merged PR #53 (`route-plans.yml`, `RoutePlans.java`, docs).
+- Wired `load_task_plans()` → route steps; smoke task ids updated.
+- Apex deploy still on older jar until next plugin deploy after verification.
 
 ## Pass fix-loop-0
 
@@ -39,10 +73,7 @@ _None (no lab run)._
 
 ### Next
 
-1. **Blocked on plans agent** — merge final catalog/tasks/estimates; set `plans_status.ready: true`.
-2. Then agents-1: `OPENROUTER_API_KEY=… PREMIUM_JUDGE=1 infra/agents/run-task-pass.sh fix-loop-1 quick`
-3. Read premium judge + this doc → patch → `FIX_LOOP_CHANGES` → `fix-loop-2` retest.
-4. Deploy plugin jar to Apex after Java changes (`AGENTS.md`). **Done:** deploy `5d6fe7a` — **restart Apex** to load trip-setup jar.
+Superseded by route-plans merge (below).
 
 ## Pass fix-loop-0b (activity-type catalog)
 
@@ -70,4 +101,4 @@ Dragon (`group: dragon`, disabled): `nether-portal` (build), `nether-fortress` /
 
 ### Next
 
-Wait for plans merge + `plans_status.ready`, then fix-loop-1 on agents-1 (not started).
+Superseded by **Pass fix-loop-1** (route harness).

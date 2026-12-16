@@ -122,12 +122,8 @@ def route_state_to_setup(state: dict[str, Any], *, lane_dimension: str) -> dict[
 
 
 def _profile_for(route_id: str, state: dict[str, Any]) -> str:
-    dim = str(state.get("dimension", "overworld")).lower()
-    if route_id.startswith("ender_") or dim in ("nether", "the_nether", "end", "the_end"):
-        return "full_dimensions"
-    if route_id.startswith("diamond_") or "diamond" in route_id:
-        return "full_dimensions"
-    return "full_dimensions" if dim != "overworld" else "overworld_flat"
+    del route_id, state
+    return "full_dimensions"
 
 
 def _activity(route_id: str, title: str) -> str:

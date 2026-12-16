@@ -33,7 +33,7 @@ from task_testing.caps import (
     catalog_violations,
 )
 from task_testing.estimate_drift import calibration_notes
-from task_testing.caps import step_hard_cap
+from task_testing.caps import step_enforced_cap, step_generous_cap
 from task_testing.plans import list_task_ids
 from task_testing.route_tasks import load_task_plans
 from task_testing.plans_gate import require_fix_loop_allowed, validate_note
@@ -109,7 +109,9 @@ def main() -> None:
             if plan.steps:
                 step0 = plan.steps[0]
                 act = f" activity={step0.activity}" if step0.activity else ""
-                cap = f"  est={step0.expected_sec}s cap={step_hard_cap(step0.expected_sec)}s{act}"
+                gen = step_generous_cap(step0.expected_sec)
+                enf = step_enforced_cap(step0.expected_sec, task_id=task_id, step_id=step0.id)
+                cap = f"  est={step0.expected_sec}s cap={enf}s (gen={gen}s){act}"
             enabled = "" if plan.enabled else "  (disabled)"
             defer = f"  defer={plan.defer}" if plan.defer else ""
             group = f"  group={plan.group}" if plan.group else ""

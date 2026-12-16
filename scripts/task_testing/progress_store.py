@@ -304,7 +304,7 @@ def rebuild_sqlite_from_jsonl() -> int:
 
 
 def write_committed_summary() -> Path:
-    _profiles, plans = load_catalog()
+    _profiles, plans = load_task_plans()
     del _profiles
     rows = load_history()
     by_task: dict[str, dict[str, Any]] = {}

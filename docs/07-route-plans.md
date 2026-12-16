@@ -14,7 +14,7 @@ Each step has a `state` with:
 - `time`, `clear_weather`, `health`, `food`, `saturation`, `effects`
 - `items`: `{id, count, slot, durability_pct?}` — slots `hotbar.0–8`, `inventory.9–35`, `armor.*`, `off_hand`
 
-The plugin logs a matching route on `get` plan (`route` job line). Missions see it on `plan_preview`. Applying state in the lab is `scripts/route_plans.py` (list/table/show); full RCON apply is next harness work.
+The plugin logs a matching route on `get` plan (`route` job line). Missions see it on `plan_preview`. Applying state in the lab: `task-tests.sh` writes `trip-setup.json` from each step's `state` (see `scripts/task_testing/route_tasks.py`) and runs `lane trip-setup` before the clock. Harness caps use **max(2× `estimate_seconds`, estimate + 60s)** early, then tighten from trip history — not the YAML `timeout_seconds` (~1.3×). Skip **`suite_diamond`** (full 1800s E2E); run `diamond_*` steps instead.
 
 ## How this relates to the helper today
 
