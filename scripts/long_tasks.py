@@ -1002,7 +1002,7 @@ def run_one(
     elif task.spar:
         command = ["spar", task.spar, str(task.count)]
     elif task.said:
-        command = ["mission", task.said] if task.check else ["ask", f"{lane.helper}, {task.said}"]
+        command = ["ask", f"{lane.helper}, {task.said}"]
     else:
         # "log" is a route-plan family name, not an item id; jungle_log, the tree type beside spawn in this world.
         command = ["get", str(task.count), "jungle_log" if task.item == "log" else task.item]

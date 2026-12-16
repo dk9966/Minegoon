@@ -18,7 +18,12 @@ public final class HarnessMarks {
     private HarnessMarks() {
     }
 
-    /** Emits once per JVM for {@code id} (e.g. nether_fortress, stronghold, ender_dragon). */
+    /** Clears harness milestones at the start of each lab trip so later steps cannot inherit them. */
+    public static void beginTrip() {
+        EMITTED.clear();
+    }
+
+    /** Emits once per trip for {@code id} (e.g. nether_fortress, stronghold, ender_dragon). */
     public static void milestone(Helper helper, String id) {
         if (id == null || id.isBlank() || !EMITTED.add(id.toLowerCase(Locale.ROOT))) {
             return;

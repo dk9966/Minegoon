@@ -2,7 +2,6 @@ package dev.minegoon.jobs;
 
 import dev.minegoon.Database;
 import dev.minegoon.ItemSet;
-import dev.minegoon.harness.HarnessMissions;
 import dev.minegoon.MainThread.Cancelled;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
@@ -199,9 +198,6 @@ public final class Foreman {
         endMission(Task.Status.CANCELLED, "replaced by a new request");
         board.current().ifPresent(old -> finish(old.id(), Task.Status.CANCELLED, "replaced by a new request"));
         long id = missions.create(owner, ownerName, home, request);
-        if (lab) {
-            HarnessMissions.seed(missions, id, request);
-        }
         launch("mission-" + id, () -> missionRunner.accept(id));
         return id;
     }

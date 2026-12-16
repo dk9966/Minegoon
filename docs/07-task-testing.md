@@ -52,7 +52,7 @@ Some dragon / explore steps are not plain inventory goals. When the helper compl
 | `[harness] milestone:stronghold` | Stronghold structure marks are recognised in sight (portal frames / stone bricks / iron bars). |
 | `[harness] milestone:ender_dragon` | The helper earns advancement `minecraft:end/kill_dragon`. |
 
-Each id is emitted **once per JVM**. `scripts/task_testing/goal_check.py` treats route-plan `done` lines for fortress / stronghold / dragon as `done_spec.kind: milestone` and passes when the matching line appears in trip `chat`. Plugin constant: `dev.minegoon.harness.HarnessMarks.PREFIX`.
+Each id is emitted **once per lab trip** (`HarnessMarks.beginTrip()` at trip-setup). `scripts/task_testing/goal_check.py` treats route-plan `done` lines for fortress / stronghold / dragon as `done_spec.kind: milestone` and passes when the matching line appears in trip `chat`. Plugin constant: `dev.minegoon.harness.HarnessMarks.PREFIX`.
 
 ## Commands
 

@@ -45,6 +45,7 @@ public final class TripSetup {
         JsonObject spec = readJson(specFile);
         return main.call(() -> {
             foreman.stop();
+            HarnessMarks.beginTrip();
             helper.reset();
             helper.morning();
             helper.clearMobs();

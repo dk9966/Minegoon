@@ -545,7 +545,7 @@ public final class Session {
         questions = new Questions(new Choices(helper)::show);
         supervisor = new Supervisor(helper, notebook, board, fighter::engaged, fighter::running,
             System::currentTimeMillis);
-        WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper);
+        WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper, miner);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
                 reactions, Names::biome, notebook, worldTravel).all(),
