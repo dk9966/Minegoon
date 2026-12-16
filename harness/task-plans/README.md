@@ -33,6 +33,12 @@ When a generated plan lands (e.g. sequential long-task + dragon write-ups):
 2. Prefer **`done_match`** strings that match real `done` log lines from the plugin.
 3. Put dragon / nether / end tasks on **`full_dimensions`** so the harness enables those dimensions.
 
+## Default run mode
+
+`task-tests.sh` defaults to **`--mode step`**: every catalog step runs on its own with the head-start `isolate` kit/spot and a **short timeout** (about 2–4 minutes). That keeps a full pass quick.
+
+Use **`--full`** or **`--mode full`** for occasional end-to-end runs (e.g. diamonds, Ender Dragon). Tasks may set `long_full: true` on `full` so `--mode both` skips the long full run.
+
 ## Harness stack (default for `task-tests.sh`)
 
 Each run enables visual review (maps, clips, inefficiency moments, vision review when an API key is set),

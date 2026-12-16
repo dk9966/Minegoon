@@ -134,7 +134,13 @@ def run_pass(
             plan = plans[task_id]
             task_out = out / task_id
             task_out.mkdir(parents=True, exist_ok=True)
-            if mode in ("full", "both"):
+            if mode in ("step", "both") and not plan.steps:
+                lt.say(f"[task-tests] {task_id}: no plan steps — skip (use --mode full for end-to-end)")
+            run_full = mode in ("full", "both") and bool(plan.full)
+            if run_full and mode == "both" and plan.full.get("long_full"):
+                lt.say(f"[task-tests] {task_id}: skipping long full run in --mode both (use --mode full)")
+                run_full = False
+            if run_full:
                 task = task_from_spec(task_id, plan.full)
                 for repeat in range(1, REPEATS + 1):
                     lt.say(f"[task-tests] {task_id} full r{repeat}/{REPEATS}")

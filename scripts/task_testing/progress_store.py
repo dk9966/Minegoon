@@ -301,12 +301,17 @@ def rebuild_sqlite_from_jsonl() -> int:
 def write_committed_summary() -> Path:
     rows = load_history()
     by_task: dict[str, dict[str, Any]] = {}
+    by_step: dict[str, dict[str, Any]] = {}
     failures: dict[str, int] = {}
     for row in rows:
-        if row.get("mode") != "full":
-            continue
         task_id = str(row.get("task_id"))
-        bucket = by_task.setdefault(task_id, {"runs": 0, "passes": 0, "seconds": []})
+        if row.get("mode") == "step" and row.get("step_id"):
+            step_key = f"{task_id}:{row.get('step_id')}"
+            bucket = by_step.setdefault(step_key, {"runs": 0, "passes": 0, "seconds": []})
+        elif row.get("mode") == "full":
+            bucket = by_task.setdefault(task_id, {"runs": 0, "passes": 0, "seconds": []})
+        else:
+            continue
         bucket["runs"] += 1
         if row.get("success"):
             bucket["passes"] += 1
@@ -315,18 +320,24 @@ def write_committed_summary() -> Path:
         bucket["last_pass_id"] = row.get("pass_id")
         if not row.get("success"):
             sig = str(row.get("first_wrong") or row.get("top_waster") or row.get("outcome") or "unknown")
-            failures[f"{task_id}|{sig[:160]}"] = failures.get(f"{task_id}|{sig[:160]}", 0) + 1
+            label = f"{task_id}:{row.get('step_id')}" if row.get("mode") == "step" else task_id
+            failures[f"{label}|{sig[:160]}"] = failures.get(f"{label}|{sig[:160]}", 0) + 1
 
-    tasks_out = {}
-    for task_id, bucket in sorted(by_task.items()):
-        times = bucket["seconds"]
-        tasks_out[task_id] = {
-            "runs": bucket["runs"],
-            "passes": bucket["passes"],
-            "pass_rate": round(bucket["passes"] / bucket["runs"], 3) if bucket["runs"] else 0,
-            "median_seconds": int(sorted(times)[len(times) // 2]) if times else None,
-            "last_pass_id": bucket.get("last_pass_id"),
-        }
+    def rollup(buckets: dict[str, dict]) -> dict[str, Any]:
+        out = {}
+        for key, bucket in sorted(buckets.items()):
+            times = bucket["seconds"]
+            out[key] = {
+                "runs": bucket["runs"],
+                "passes": bucket["passes"],
+                "pass_rate": round(bucket["passes"] / bucket["runs"], 3) if bucket["runs"] else 0,
+                "median_seconds": int(sorted(times)[len(times) // 2]) if times else None,
+                "last_pass_id": bucket.get("last_pass_id"),
+            }
+        return out
+
+    tasks_out = rollup(by_task)
+    steps_out = rollup(by_step)
     recurring = sorted(
         (
             {"task_id": key.split("|", 1)[0], "signature": key.split("|", 1)[1], "count": count}
@@ -339,6 +350,8 @@ def write_committed_summary() -> Path:
         "schema": SCHEMA_VERSION,
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "total_trips": len(rows),
+        "tasks_full": tasks_out,
+        "steps": steps_out,
         "tasks": tasks_out,
         "recurring_failures": recurring,
     }

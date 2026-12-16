@@ -1,6 +1,6 @@
 # Per-task testing
 
-The **task-tests** harness runs any catalog task three times (configurable) with the **full lab stack on by default**:
+The **task-tests** harness defaults to **plan steps** (head-start kit, short timeouts, three repeats per step) with the **full lab stack on**:
 
 - Headless spectator recording, block snapshots, inefficiency / time-waster detection, timed sampling, and **vision-model review** of clips (needs `OPENROUTER_API_KEY` or lab `openrouter.api-key`).
 - Helper **memory** (landmarks, failure index, chapter summaries) and **supervisor** (stall/loop/hazard advisories) — always active in the lab plugin during `get` trips.
@@ -20,16 +20,19 @@ pip install -r scripts/requirements-task-tests.txt
 scripts/task-tests.sh list
 scripts/task-tests.sh validate
 
-# Full pass on all long-suite tasks (3 repeats, full stack; set OPENROUTER_API_KEY for vision)
+# Default: all plan steps, 3 repeats each (~few min cap per step)
 OPENROUTER_API_KEY=... scripts/task-tests.sh 1
 
-# Subset
-scripts/task-tests.sh 2 stone-pick,iron --mode full
+# Subset of tasks (steps only)
+scripts/task-tests.sh 2 stone-pick,iron
 
-# One step only (3 repeats)
-scripts/task-tests.sh 3 stone-pick --mode step --step cobble
+# One step only
+scripts/task-tests.sh 3 stone-pick --step cobble
 
-# Fast smoke (skill-stone + skill-bedrock, 1 repeat, same stack defaults)
+# Occasional end-to-end (long timeouts; diamonds, dragon when enabled)
+scripts/task-tests.sh long-1 diamonds --full
+
+# Fast smoke (skill steps, 1 repeat)
 scripts/task-tests.sh quick
 ```
 

@@ -6,10 +6,10 @@
     task_tests.py quick
     task_tests.py export
     task_tests.py rebuild-index
-    task_tests.py <pass-id> [task,task,...] [--mode full|step|both] [--step STEP_ID] [--repeats N]
+    task_tests.py <pass-id> [task,task,...] [--mode step|full|both] [--full] [--step STEP_ID] [--repeats N]
 
-Default: full stack (visual review + vision + inefficiency sampling + helper memory/supervisor),
-3 repeats. Cross-pass failure index: scripts/results/task-tests/failure-memory.sqlite
+Default: --mode step (every plan step isolated, short timeouts). Use --full or --mode full
+for occasional end-to-end runs (diamonds, dragon). Full lab stack + 3 repeats.
 """
 from __future__ import annotations
 
@@ -45,6 +45,9 @@ def _parse_flags(argv: list[str]) -> tuple[list[str], dict]:
         elif token == "--repeats" and index + 1 < len(argv):
             flags["repeats"] = int(argv[index + 1])
             index += 2
+        elif token == "--full":
+            flags["mode"] = "full"
+            index += 1
         else:
             bare.append(token)
             index += 1
@@ -92,13 +95,13 @@ def main() -> None:
         apply_full_stack_defaults()
         os.environ["TASK_TEST_REPEATS"] = "1"
         task_ids = ["skill-stone", "skill-bedrock"]
-        mode = "full"
+        mode = "step"
         step_id = None
     else:
         pass_id = bare[0] if bare else "1"
         only = set(bare[1].split(",")) if len(bare) > 1 else None
         task_ids = list_task_ids(plans, only)
-        mode = flags.get("mode", "full")
+        mode = flags.get("mode", "step")
         step_id = flags.get("step_id")
         if flags.get("repeats"):
             os.environ["TASK_TEST_REPEATS"] = str(flags["repeats"])
