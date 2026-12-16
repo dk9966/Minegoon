@@ -73,7 +73,7 @@ def review_moment(
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors="replace")[:200]
         return f"vision review failed: {error.code} {detail}", 0.0
-    message = payload["choices"][0]["message"]["content"].strip()
+    message = (payload["choices"][0]["message"].get("content") or "").strip() or "(vision returned no text)"
     usage = payload.get("usage") or {}
     cost = _estimate_cost(model, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
     return message.split("\n")[0][:240], cost
