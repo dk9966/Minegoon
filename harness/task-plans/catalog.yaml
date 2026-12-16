@@ -1,6 +1,11 @@
 version: 1
 # One step per activity type. All harness trips: peaceful difficulty (trip-setup world.difficulty + verify).
 # Tasks with `defer` stay out of runs until the reason is cleared (see ACTIVITY-SUITE.md).
+#
+# Owner sequencing: plans agent merges final tasks + expected_sec first; then fix-loop runs (generous caps).
+plans_status:
+  ready: false
+  waiting_for: "Plans agent branch (route-plans / catalog): final task ids, step labels, expected_sec, defer flags"
 profiles:
   overworld_flat:
     level_type: minecraft:flat

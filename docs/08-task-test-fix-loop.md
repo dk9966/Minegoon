@@ -5,6 +5,15 @@ Autonomous loop: **short step tests** (hard caps, no full Ender Dragon E2E) → 
 
 Runs belong on **agents-1** when reachable (`infra/agents/run-task-pass.sh`). Cloud agents without SSH/Tailscale to that host commit harness changes here and mark passes **pending agents-1**.
 
+## Sequencing (owner)
+
+1. **Plans agent first** — final task list, route narratives, and **`expected_sec`** per step land in `harness/task-plans/catalog.yaml` (and related route docs). Merge that work into the testing branch.
+2. **Harness / judge tooling** may continue in parallel (`validate`, unit tests, premium judge, trip-setup, caps).
+3. **Do not start the fix loop** (no `quick`, no pass ids, no agents-1 runs) until plans are merged. Then set `plans_status.ready: true` in `catalog.yaml` or run with `TASK_TEST_LOOP_ALLOWED=1` after owner sign-off.
+4. **Loop runs** use the merged tasks, per-step estimates, and **generous caps** that tighten from `history.jsonl`.
+
+Gate: `scripts/task_testing/plans_gate.py` (also invoked from `run-task-pass.sh`).
+
 ## Pass fix-loop-0
 
 - **When:** 2026-12-16 (harness only)
@@ -30,9 +39,10 @@ _None (no lab run)._
 
 ### Next
 
-1. On agents-1: `OPENROUTER_API_KEY=… PREMIUM_JUDGE=1 infra/agents/run-task-pass.sh fix-loop-1 quick`
-2. Read premium judge + this doc → patch planner/harness/plans → set `FIX_LOOP_CHANGES` → `fix-loop-2` retest.
-3. Deploy plugin jar to Apex after Java changes (`AGENTS.md`). **Done:** merged branch `apex/live-fix-loop-8d44` deploy `5d6fe7a` (trip-setup + route/live stack) — **restart Apex** from the panel to load the jar.
+1. **Blocked on plans agent** — merge final catalog/tasks/estimates; set `plans_status.ready: true`.
+2. Then agents-1: `OPENROUTER_API_KEY=… PREMIUM_JUDGE=1 infra/agents/run-task-pass.sh fix-loop-1 quick`
+3. Read premium judge + this doc → patch → `FIX_LOOP_CHANGES` → `fix-loop-2` retest.
+4. Deploy plugin jar to Apex after Java changes (`AGENTS.md`). **Done:** deploy `5d6fe7a` — **restart Apex** to load trip-setup jar.
 
 ## Pass fix-loop-0b (activity-type catalog)
 
@@ -60,4 +70,4 @@ Dragon (`group: dragon`, disabled): `nether-portal` (build), `nether-fortress` /
 
 ### Next
 
-Same as fix-loop-0 — run **fix-loop-1** `quick` on agents-1 when SSH works.
+Wait for plans merge + `plans_status.ready`, then fix-loop-1 on agents-1 (not started).

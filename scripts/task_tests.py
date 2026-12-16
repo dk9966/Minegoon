@@ -35,6 +35,7 @@ from task_testing.caps import (
 from task_testing.estimate_drift import calibration_notes
 from task_testing.caps import step_hard_cap
 from task_testing.plans import list_task_ids, load_catalog
+from task_testing.plans_gate import require_fix_loop_allowed, validate_note
 from task_testing.runner import REPEATS, run_pass
 from task_testing.progress_store import export_dashboard, rebuild_sqlite_from_jsonl, write_committed_summary
 from task_testing.stack import apply_full_stack_defaults
@@ -128,6 +129,9 @@ def main() -> None:
             print(f"note: {note}")
         for note in calibration_notes():
             print(f"estimate: {note}")
+        gate = validate_note()
+        if gate:
+            print(f"note: {gate}")
         print(
             f"Catalog OK ({len(plans)} tasks). Step caps: expected_sec × {TIMEOUT_MULTIPLIER}, "
             f"max {ABSOLUTE_MAX_STEP_SEC}s; full max {FULL_HARD_CAP}s"
@@ -165,6 +169,9 @@ def main() -> None:
         )
         print(f"Updated {path}")
         return
+
+    if command in ("run", "quick"):
+        require_fix_loop_allowed()
 
     violations = catalog_violations(plans)
     if violations and command in ("run", "quick"):

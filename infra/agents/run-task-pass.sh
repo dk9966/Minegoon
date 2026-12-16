@@ -31,6 +31,15 @@ LOG="$RUNS/$PASS_ID/task-tests.log"
 exec > >(tee -a "$LOG") 2>&1
 
 echo "=== pass $PASS_ID mode=$MODE $(date -Is) ==="
+
+if [[ "${TASK_TEST_LOOP_ALLOWED:-}" != "1" ]]; then
+  python3 scripts/task_testing/plans_gate.py || {
+    echo "Refusing pass: set plans_status.ready in harness/task-plans/catalog.yaml after plans merge," >&2
+    echo "or TASK_TEST_LOOP_ALLOWED=1 if owner waived the gate for this run." >&2
+    exit 2
+  }
+fi
+
 ulimit -v $((6144 * 1024)) 2>/dev/null || true
 
 run_tests() {

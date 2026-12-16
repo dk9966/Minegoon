@@ -24,9 +24,13 @@ Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` only when you deliberately want maps/clips 
 
 Cache file: `scripts/results/task-tests/premium-judge-cache.json`.
 
+### Plans gate (before any live pass)
+
+Owner sequencing: the **plans agent** merges the final task list and **`expected_sec`** estimates into `catalog.yaml` first. Until `plans_status.ready: true`, `task-tests.sh` / `quick` / agents-1 passes **exit without running trips** (tooling and `validate` still OK). See `docs/08-task-test-fix-loop.md`.
+
 ### Autonomous fix loop
 
-After each pass the harness appends a section to **`docs/08-task-test-fix-loop.md`** (pass rates, diagnosed problems, premium judge, fixes applied). Set `FIX_LOOP_CHANGES` before a run to describe what you fixed since the last pass. On agents-1 use `infra/agents/run-task-pass.sh` (see `infra/agents/README.md`). Re-run until step tasks are reliable or you hit a documented wall.
+After plans are ready, each pass appends a section to **`docs/08-task-test-fix-loop.md`** (pass rates, diagnosed problems, premium judge, fixes applied). Set `FIX_LOOP_CHANGES` before a run to describe what you fixed since the last pass. On agents-1 use `infra/agents/run-task-pass.sh` (see `infra/agents/README.md`). Re-run until step tasks are reliable or you hit a documented wall.
 
 Each step trip starts from **`isolate.setup`** in the catalog (or legacy `kit`, promoted to slots). The lab applies and **verifies** inventory, worn armor, durability, hotbar, vitals, effects, XP, position, dimension, time/weather/**difficulty (peaceful by default)**, clears hostile mobs once, and exploration memory before the clock runs. Catalog tasks with **`defer`** are excluded from runs (see `ACTIVITY-SUITE.md`). Verification failures are **`bad_setup`**, not helper errors. See `harness/task-plans/README.md`.
 
