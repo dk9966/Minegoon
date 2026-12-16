@@ -1,6 +1,14 @@
 # Per-task testing
 
-The **task-tests** harness runs any catalog task three times (configurable) with **visual review always on**, and can run **one plan step** in isolation with a head-start kit and spot (like the skills suite).
+The **task-tests** harness runs any catalog task three times (configurable) with the **full lab stack on by default**:
+
+- Headless spectator recording, block snapshots, inefficiency / time-waster detection, timed sampling, and **vision-model review** of clips (needs `OPENROUTER_API_KEY` or lab `openrouter.api-key`).
+- Helper **memory** (landmarks, failure index, chapter summaries) and **supervisor** (stall/loop/hazard advisories) — always active in the lab plugin during `get` trips.
+- A **harness failure index** (`scripts/results/task-tests/failure-memory.sqlite`) that learns from trip outcomes across passes and is merged into each lane’s `minegoon.db` before every run so later trips see prior lessons.
+
+Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` only when you deliberately want maps/clips without API cost.
+
+You can also run **one plan step** in isolation with a head-start kit and spot (like the skills suite).
 
 Plans live in `harness/task-plans/catalog.yaml`. Another agent can replace step text and `done_match` strings there; keep stable `id` fields when possible (see `harness/task-plans/README.md`).
 
@@ -12,8 +20,8 @@ pip install -r scripts/requirements-task-tests.txt
 scripts/task-tests.sh list
 scripts/task-tests.sh validate
 
-# Full pass on all long-suite tasks (3 repeats each, vision on)
-VISUAL_REVIEW_SNAPSHOTS_ONLY=1 scripts/task-tests.sh 1
+# Full pass on all long-suite tasks (3 repeats, full stack; set OPENROUTER_API_KEY for vision)
+OPENROUTER_API_KEY=... scripts/task-tests.sh 1
 
 # Subset
 scripts/task-tests.sh 2 stone-pick,iron --mode full
@@ -21,7 +29,7 @@ scripts/task-tests.sh 2 stone-pick,iron --mode full
 # One step only (3 repeats)
 scripts/task-tests.sh 3 stone-pick --mode step --step cobble
 
-# Fast smoke (skill-stone + skill-bedrock, snapshots only, 1 repeat)
+# Fast smoke (skill-stone + skill-bedrock, 1 repeat, same stack defaults)
 scripts/task-tests.sh quick
 ```
 
@@ -32,6 +40,7 @@ scripts/task-tests.sh quick
 | `scripts/results/task-tests/pass-<id>/report.md` | This pass: per-task and per-step pass rate, time vs expected, first wrong, top waster |
 | `scripts/results/task-tests/pass-<id>/records.json` | Raw trip records |
 | `scripts/results/task-tests/history.jsonl` | Append-only log across passes |
+| `scripts/results/task-tests/failure-memory.sqlite` | Cross-pass failure index fed into helper memory |
 | `scripts/results/task-tests/dashboard.md` | Rolling pass rates and median times |
 | Per-trip `review/` under each task folder | Visual review artifacts (same as long-tasks) |
 

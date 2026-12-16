@@ -6,7 +6,8 @@
     task_tests.py quick
     task_tests.py <pass-id> [task,task,...] [--mode full|step|both] [--step STEP_ID] [--repeats N]
 
-Default: all enabled catalog tasks, mode=full, 3 repeats, VISUAL_REVIEW=1.
+Default: full stack (visual review + vision + inefficiency sampling + helper memory/supervisor),
+3 repeats. Cross-pass failure index: scripts/results/task-tests/failure-memory.sqlite
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ if str(SCRIPTS) not in sys.path:
 import long_tasks as lt
 from task_testing.plans import list_task_ids, load_catalog
 from task_testing.runner import REPEATS, run_pass
+from task_testing.stack import apply_full_stack_defaults
 
 
 def _parse_flags(argv: list[str]) -> tuple[list[str], dict]:
@@ -71,8 +73,7 @@ def main() -> None:
 
     if command == "quick":
         pass_id = "quick"
-        os.environ.setdefault("VISUAL_REVIEW", "1")
-        os.environ.setdefault("VISUAL_REVIEW_SNAPSHOTS_ONLY", "1")
+        apply_full_stack_defaults()
         os.environ["TASK_TEST_REPEATS"] = "1"
         task_ids = ["skill-stone", "skill-bedrock"]
         mode = "full"
@@ -101,7 +102,7 @@ def main() -> None:
         print("Docker not available; catalog validate only.")
         return
 
-    os.environ.setdefault("VISUAL_REVIEW", "1")
+    apply_full_stack_defaults()
     lt.take_lock()
     atexit.register(lt.release_lock)
     jar = lt.build()

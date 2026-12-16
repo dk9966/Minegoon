@@ -33,6 +33,12 @@ When a generated plan lands (e.g. sequential long-task + dragon write-ups):
 2. Prefer **`done_match`** strings that match real `done` log lines from the plugin.
 3. Put dragon / nether / end tasks on **`full_dimensions`** so the harness enables those dimensions.
 
+## Harness stack (default for `task-tests.sh`)
+
+Each run enables visual review (maps, clips, inefficiency moments, vision review when an API key is set),
+helper memory + supervisor in the plugin, and merges `scripts/results/task-tests/failure-memory.sqlite`
+into the lane database before trips so the failure index learns across passes.
+
 ## Files
 
 - `catalog.yaml` — all tasks.

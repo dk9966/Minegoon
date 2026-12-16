@@ -12,15 +12,13 @@ if str(SCRIPTS) not in sys.path:
 
 import long_tasks as lt
 from task_testing.analyze import first_wrong, match_step_durations, top_waster
+from task_testing.failure_memory import ensure_harness_db, export_counts, merge_harness_into_lane, record_from_trip
 from task_testing.history import append_entry, pass_dir
 from task_testing.plans import StepPlan, TaskPlan, WorldProfile
 from task_testing.report import write_history_dashboard, write_pass_report
+from task_testing.stack import apply_full_stack_defaults, warn_if_vision_unavailable
 
 REPEATS = int(os.environ.get("TASK_TEST_REPEATS", os.environ.get("REPEATS", "3")))
-
-
-def _ensure_visual_review() -> None:
-    os.environ.setdefault("VISUAL_REVIEW", "1")
 
 
 def _spot(iso_spot: str, repeat: int) -> tuple[int, int]:
@@ -66,6 +64,10 @@ def boot_lab(jar: Path, profile: WorldProfile, container: str = lt.CONTAINER) ->
     lt.STARTED.append((container, data, env))
     lt.start_server(container, data, env, recreate=True)
     lt.wait_lanes(300)
+    ensure_harness_db()
+    warn_if_vision_unavailable(data, lt.say)
+    merge_harness_into_lane(lt.state_dir(data, lt.LANES[0]))
+    lt.say(f"Failure index: {export_counts()} harness entries merged into lane memory")
     return data
 
 
@@ -82,6 +84,7 @@ def run_trip(
     step: StepPlan | None,
     pass_id: str,
 ) -> dict:
+    merge_harness_into_lane(lt.state_dir(lane.data, lane.name))
     started = time.time()
     record = lt.run_one(lane, task, repeat, spot, out, revision)
     events = lt.timed_events(lane.data, lane.name, started)
@@ -99,6 +102,8 @@ def run_trip(
         "top_waster": top_waster(record),
         "step_slow": any(row.get("slow") for row in step_timing),
     }
+    record_from_trip(enriched, task_id=plan.id, step_id=step.id if step else None)
+    merge_harness_into_lane(lt.state_dir(lane.data, lane.name))
     append_entry({
         "pass_id": pass_id,
         "task_id": plan.id,
@@ -125,7 +130,7 @@ def run_pass(
     step_filter: str | None,
     jar: Path,
 ) -> list[dict]:
-    _ensure_visual_review()
+    apply_full_stack_defaults()
     out = pass_dir(pass_id)
     revision = lt.git_rev()
     records: list[dict] = []
