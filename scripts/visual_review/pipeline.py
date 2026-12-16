@@ -7,11 +7,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import ReviewConfig
-from .moments import Moment, detect
+from .moments import Moment, detect, update_baselines
 from .render import load_snapshot, render_map, snapshot_text, write_clip
-from .vision import openrouter_settings, review_failure
+from .vision import openrouter_settings, review_moment
 
 _SNAPSHOT_NAME = "harness-snapshot.json"
+_PLACEABLES = ("crafting_table", "furnace", "chest", "barrel")
 
 
 @dataclass
@@ -44,20 +45,28 @@ class TripRecorder:
         self.next_frame = clock + self.config.frame_seconds
         if self.review_dir and clock >= self.next_snapshot:
             self._capture_frame(clock, point)
-            self.next_snapshot = clock + 10
+            self.next_snapshot = clock + self.config.sample_seconds / 2
 
     def _poll(self, clock: float) -> dict:
         point = self.poll_sample(self.helper, self.started)
         point["at"] = round(clock - self.started)
-        if self.goal_item and self.poll_inventory:
+        if self.poll_inventory:
             held = self.poll_inventory(self.helper)
-            point[f"have_{self.goal_item}"] = held.get(self.goal_item, 0)
-            point["have"] = held.get(self.goal_item, 0)
+            if self.goal_item:
+                point[f"have_{self.goal_item}"] = held.get(self.goal_item, 0)
+                point["have"] = held.get(self.goal_item, 0)
+            for item in _PLACEABLES:
+                count = held.get(item)
+                if count is not None:
+                    point[f"inv_{item}"] = count
         return point
 
     def _capture_frame(self, clock: float, point: dict) -> None:
         assert self.review_dir is not None
-        self._pull_snapshot()
+        try:
+            self._pull_snapshot()
+        except RuntimeError:
+            return
         source = self.state_dir(self.data_dir, self.lane_name) / _SNAPSHOT_NAME
         if not source.exists():
             return
@@ -82,6 +91,8 @@ class TripRecorder:
     def set_output(self, trip_dir: Path) -> None:
         self.review_dir = trip_dir / "review"
         self.review_dir.mkdir(parents=True, exist_ok=True)
+        now = time.time()
+        self.next_snapshot = now + 8
 
 
 def start_trip(
@@ -96,12 +107,16 @@ def start_trip(
     state_dir,
     poll_sample,
     poll_inventory=None,
+    trip_dir: Path | None = None,
 ) -> TripRecorder | None:
     if not config.enabled:
         return None
-    return TripRecorder(
+    recorder = TripRecorder(
         lane_name, data_dir, helper, config, goal_item, goal_count, rcon, state_dir, poll_sample, poll_inventory
     )
+    if trip_dir is not None:
+        recorder.set_output(trip_dir)
+    return recorder
 
 
 def finish_trip(
@@ -111,16 +126,24 @@ def finish_trip(
     record: dict,
     events_with_time: list[dict],
     data_dir: Path,
+    baselines_root: Path | None = None,
 ) -> dict:
     if recorder is None:
-        return {"cost_usd": 0.0, "failures": []}
+        return {"cost_usd": 0.0, "issues": [], "failures": []}
     recorder.set_output(trip_dir)
     config = recorder.config
-    # Final frame if none were captured during the trip.
+    trip_seconds = int(record.get("seconds") or 0)
+    task_id = str(record.get("task") or "")
+
     if not recorder.frames:
         recorder.tick()
         if recorder.timeline:
-            recorder._capture_frame(time.time(), recorder.timeline[-1])
+            try:
+                recorder._capture_frame(time.time(), recorder.timeline[-1])
+            except RuntimeError:
+                pass
+
+    update_baselines(baselines_root, task_id, trip_seconds, events_with_time)
 
     moments = detect(
         outcome=record.get("outcome", ""),
@@ -131,8 +154,17 @@ def finish_trip(
         timeline=recorder.timeline,
         goal_item=recorder.goal_item,
         goal_count=recorder.goal_count,
+        task_id=task_id,
+        trip_seconds=trip_seconds,
+        baselines_root=baselines_root,
+        sample_seconds=config.sample_seconds,
+        max_moments=config.max_moments,
     )
-    failures: list[dict] = []
+
+    vision_rank = sorted(moments, key=lambda moment: -moment.waste_score)[: config.max_vision_moments]
+    vision_at = {moment.at for moment in vision_rank}
+
+    issues: list[dict] = []
     total_cost = 0.0
     api_key, base_url = openrouter_settings(data_dir)
     job_log = _job_log(record, events_with_time)
@@ -140,35 +172,70 @@ def finish_trip(
     for index, moment in enumerate(moments):
         folder = recorder.review_dir / f"moment-{index:02d}-{moment.kind}"
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "moment.json").write_text(json.dumps(moment.__dict__, indent=2) + "\n")
-        recorder._pull_snapshot()
-        source = recorder.state_dir(recorder.data_dir, recorder.lane_name) / _SNAPSHOT_NAME
-        shutil.copy(source, folder / "snapshot.json")
-        data = load_snapshot(folder / "snapshot.json")
+        moment_payload = {**moment.__dict__}
+        (folder / "moment.json").write_text(json.dumps(moment_payload, indent=2) + "\n")
+        try:
+            recorder._pull_snapshot()
+            source = recorder.state_dir(recorder.data_dir, recorder.lane_name) / _SNAPSHOT_NAME
+            shutil.copy(source, folder / "snapshot.json")
+        except RuntimeError:
+            (folder / "snapshot.json").write_text("{}")
+            source = folder / "snapshot.json"
+        data = load_snapshot(folder / "snapshot.json") if folder.joinpath("snapshot.json").stat().st_size > 2 else {}
         path = [(p["block"][0], p["block"][2]) for p in recorder.timeline if p.get("block") and p["at"] <= moment.at + 60]
-        render_map(data, path[-30:], folder / "map.png")
-        (folder / "snapshot.txt").write_text(snapshot_text(data, path[-30:]))
+        if data:
+            render_map(data, path[-30:], folder / "map.png")
+            (folder / "snapshot.txt").write_text(snapshot_text(data, path[-30:]))
+        else:
+            (folder / "snapshot.txt").write_text(f"(no snapshot) {moment.detail}")
         clip_frames = _clip_frames(recorder.frames, moment.at, config.clip_seconds)
         write_clip(clip_frames, folder / "clip.mp4")
         one_line = f"{moment.kind}: {moment.detail}"
         cost = 0.0
-        if not config.snapshots_only and record.get("outcome") != "done":
-            one_line, cost = review_failure(
+        use_vision = not config.snapshots_only and moment.at in vision_at
+        if use_vision:
+            one_line, cost = review_moment(
                 model=config.model,
+                moment_kind=moment.kind,
                 snapshot_text=(folder / "snapshot.txt").read_text(),
                 job_log=job_log,
-                frame_paths=clip_frames or [folder / "map.png"],
+                frame_paths=clip_frames or ([folder / "map.png"] if (folder / "map.png").exists() else []),
                 api_key=api_key,
                 base_url=base_url,
             )
             total_cost += cost
-        failures.append({"moment": moment.__dict__, "summary": one_line, "cost_usd": cost})
+        issues.append({
+            "moment": moment_payload,
+            "summary": one_line,
+            "cost_usd": cost,
+            "waste_score": moment.waste_score,
+        })
         (folder / "summary.txt").write_text(one_line + "\n")
 
-    review = {"cost_usd": total_cost, "failures": failures, "moments": [moment.__dict__ for moment in moments]}
+    review = {
+        "cost_usd": total_cost,
+        "issues": issues,
+        "failures": issues,
+        "moments": [moment.__dict__ for moment in moments],
+        "time_wasters": _rank_issues(issues, task_id, record.get("repeat", 0)),
+    }
     (trip_dir / "review.json").write_text(json.dumps(review, indent=2) + "\n")
     record["visual_review"] = review
     return review
+
+
+def _rank_issues(issues: list[dict], task_id: str, repeat: int) -> list[dict]:
+    ranked = sorted(issues, key=lambda row: -float(row.get("waste_score", 0)))
+    return [
+        {
+            "task": task_id,
+            "repeat": repeat,
+            "waste_score": row.get("waste_score", 0),
+            "kind": (row.get("moment") or {}).get("kind"),
+            "summary": row.get("summary"),
+        }
+        for row in ranked
+    ]
 
 
 def _clip_frames(frames: list[dict], at: int, clip_seconds: float) -> list[Path]:
@@ -181,11 +248,12 @@ def _clip_frames(frames: list[dict], at: int, clip_seconds: float) -> list[Path]
 
 def _job_log(record: dict, events: list[dict]) -> str:
     lines = [
-        f"task {record.get('task')} outcome {record.get('outcome')} reason {record.get('reason')}",
+        f"task {record.get('task')} outcome {record.get('outcome')} seconds {record.get('seconds')} "
+        f"reason {record.get('reason')}",
         f"stood still: {record.get('stood_still')}",
         "events:",
     ]
-    lines.extend(f"  t+{event.get('at', '?')} {event['kind']}: {event['detail']}" for event in events[-40:])
+    lines.extend(f"  t+{event.get('at', '?')} {event['kind']}: {event['detail']}" for event in events[-50:])
     lines.append("chat tail:")
     lines.extend(f"  {line}" for line in (record.get("chat") or [])[-15:])
     return "\n".join(lines)

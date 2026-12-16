@@ -38,6 +38,7 @@ TEMPLATE_READY = "seed minegoon, animals kept\n"
 COMPOSE = ROOT / "infra" / "docker-compose.lab.yml"
 MAIN_COMPOSE = ROOT / "infra" / "docker-compose.yml"
 RESULTS = ROOT / "scripts" / "results" / "long-tasks"
+REVIEW_BASELINES = ROOT / "scripts" / "results"
 HELPER = "Builder"
 REPEATS = int(os.environ.get("REPEATS", "3"))
 # What a trip's behavior depends on, for telling runs apart.
@@ -923,6 +924,7 @@ def apply_visual_review(recorder, out: Path, record: dict, lane: Lane, started: 
         record=record,
         events_with_time=timed_events(lane.data, lane.name, started),
         data_dir=data,
+        baselines_root=REVIEW_BASELINES,
     )
 
 
@@ -943,6 +945,9 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
     offset = log_size(lane.data)
     started = time.time()
     samples = [sample(lane.helper, started)]
+    trip_folder = out / f"{task.id}-r{repeat}"
+    if review.enabled:
+        trip_folder.mkdir(parents=True, exist_ok=True)
     recorder = start_trip(
         lane_name=lane.name,
         data_dir=lane.data,
@@ -954,6 +959,7 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
         state_dir=state_dir,
         poll_sample=sample,
         poll_inventory=inventory,
+        trip_dir=trip_folder if review.enabled else None,
     )
     if task.course:
         command = ["goto", *target]
@@ -1236,13 +1242,36 @@ def summarize(out: Path, records: list[dict], tasks: tuple[Task, ...]) -> None:
     if review_cost:
         (out / "review-cost.json").write_text(json.dumps({"cost_usd": round(review_cost, 5)}) + "\n")
     failures_path = out / "failure-summaries.md"
-    failure_lines = ["# Failure summaries (visual review)", ""]
+    failure_lines = ["# Trip reviews (visual review)", ""]
     for record in records:
         review = record.get("visual_review") or {}
-        for item in review.get("failures", []):
-            failure_lines.append(f"- **{record['task']} r{record['repeat']}**: {item.get('summary', '-')}")
+        for item in review.get("issues", review.get("failures", [])):
+            moment = item.get("moment") or {}
+            kind = moment.get("kind", "?")
+            failure_lines.append(
+                f"- **{record['task']} r{record['repeat']}** ({record.get('outcome')}, {kind}): "
+                f"{item.get('summary', '-')}"
+            )
     if len(failure_lines) > 2:
         failures_path.write_text("\n".join(failure_lines) + "\n")
+
+    wasters: list[dict] = []
+    for record in records:
+        review = record.get("visual_review") or {}
+        for row in review.get("time_wasters", []):
+            wasters.append({
+                **row,
+                "outcome": record.get("outcome"),
+            })
+    if wasters:
+        wasters.sort(key=lambda row: -float(row.get("waste_score", 0)))
+        lines = ["# Biggest time-wasters (this pass)", "", "| Score | Trip | Kind | Summary |", "|---:|---|---|---|"]
+        for row in wasters[:25]:
+            lines.append(
+                f"| {row.get('waste_score', 0):.0f} | {row.get('task')} r{row.get('repeat')} "
+                f"({row.get('outcome')}) | {row.get('kind')} | {row.get('summary', '-')} |"
+            )
+        (out / "time-wasters.md").write_text("\n".join(lines) + "\n")
 
     lines = ["| Task | Done | Times (s) | Deaths | Notes |", "|---|---|---|---|---|"]
     for task in tasks:
