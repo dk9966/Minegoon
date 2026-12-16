@@ -53,7 +53,8 @@ public final class MissionTools {
     static final String ASK_PLAYER = "ask_player";
 
     /** The moves a player can order. Visiting needs a structure, which orders do not name. */
-    static final List<Way> ORDERABLE = Arrays.stream(Way.values()).filter(way -> way != Way.VISIT).toList();
+    static final List<Way> ORDERABLE = Arrays.stream(Way.values())
+        .filter(way -> way != Way.VISIT && way != Way.DIG).toList();
 
     private static final String ITEM_AND_COUNT = """
         {"type": "object", "properties": {
@@ -123,7 +124,7 @@ public final class MissionTools {
               "search": {"type": "object", "description": "Only when the player said how or where to look.",
                 "properties": {
                   "ways": {"type": "array", "items": {"type": "string", "enum": [%s]},
-                    "description": "Moves to try first. cliff: a bare rock face. peak: high ground. cave: down a cave opening. cavern: through a cave underground. roam: to the biomes. dig: strip mining, only when the player asked for strip or branch mining."},
+                    "description": "Moves to try first. cliff: a bare rock face. peak: high ground (toward mountains for deep trips). cave: down a cave opening. cavern: through a cave underground. roam: to the biomes. Strip or branch mining is never used for ores."},
                   "biomes": {"type": "array", "items": {"type": "string"}, "description": "Biome ids, such as plains"}
                 }}
             }, "required": ["item", "count"]}""".formatted(Commands.MAX_COUNT, ways), this::getItems);

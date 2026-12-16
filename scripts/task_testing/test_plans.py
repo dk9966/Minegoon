@@ -6,7 +6,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from task_testing.analyze import match_step_durations
-from task_testing.caps import catalog_violations, step_hard_cap
+from task_testing.caps import catalog_violations, step_generous_cap, step_hard_cap
 from task_testing.failure_memory import ensure_harness_db, export_counts, record_from_trip
 from task_testing.progress_store import append_trip, build_trip_record
 from task_testing.plans import load_catalog
@@ -19,7 +19,11 @@ def test_catalog_loads():
     assert tasks["stone-pick"].steps[0].activity == "mining"
     dragon = [task_id for task_id, plan in tasks.items() if plan.group == "dragon"]
     assert len(dragon) == 7
-    assert all(not tasks[task_id].enabled for task_id in dragon)
+    assert tasks["end-enter"].enabled and tasks["dragon-fight"].enabled
+    assert all(not tasks[task_id].enabled for task_id in dragon if task_id not in ("end-enter", "dragon-fight"))
+    assert tasks["string-night"].defer
+    assert not tasks["string-night"].enabled
+    assert "string-cobweb" in tasks and tasks["string-cobweb"].enabled
     assert not catalog_violations(tasks), catalog_violations(tasks)
     for task_id, plan in tasks.items():
         if not plan.enabled or task_id == "skill-bedrock":
@@ -67,14 +71,15 @@ def test_catalog_flags_over_cap():
                 bad_step.label,
                 bad_step.expected_sec,
                 bad_step.done_match,
-                {**bad_step.isolate, "timeout": step_hard_cap(bad_step.expected_sec) + 60},
+                {**bad_step.isolate, "timeout": step_generous_cap(bad_step.expected_sec) + 60},
                 bad_step.activity,
             ),
         ),
         plan.enabled,
         plan.group,
+        plan.defer,
     )
-    assert catalog_violations(over)
+    assert len(catalog_violations(over)) == 1
 
 
 def test_match_steps():

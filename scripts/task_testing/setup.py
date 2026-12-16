@@ -6,6 +6,9 @@ from typing import Any
 
 SETUP_VERSION = 1
 
+# Every harness trip runs on peaceful until combat tests return (see catalog defer fields).
+DEFAULT_WORLD: dict[str, Any] = {"time": 1000, "weather": "clear", "difficulty": "peaceful"}
+
 
 def _parse_kit_entry(entry: str) -> dict[str, Any]:
     item, count = entry.split(":", 1)
@@ -66,13 +69,12 @@ def normalize_trip_setup(isolate: dict[str, Any], *, dimension: str) -> dict[str
         spec["experience"] = int(raw["experience"])
     if raw.get("effects"):
         spec["effects"] = raw["effects"]
-    world: dict[str, Any] = dict(raw.get("world") or {})
+    world: dict[str, Any] = {**DEFAULT_WORLD, **dict(raw.get("world") or {})}
     if raw.get("time") is not None:
         world["time"] = int(raw["time"])
     if raw.get("weather"):
-        world["weather"] = raw["weather"]
-    if world:
-        spec["world"] = world
+        world["weather"] = str(raw["weather"])
+    spec["world"] = world
     if raw.get("position"):
         spec["position"] = raw["position"]
     if raw.get("memory"):

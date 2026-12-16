@@ -88,7 +88,13 @@ public final class Knowledge {
             if (none()) {
                 return base;
             }
-            List<Way> moves = biomes.isEmpty() || ways.contains(Way.ROAM) ? ways : Find.union(ways, List.of(Way.ROAM));
+            List<Way> moves = ways.stream().filter(way -> way != Way.DIG).toList();
+            if (moves.isEmpty() && biomes.isEmpty()) {
+                return base;
+            }
+            if (!biomes.isEmpty() && !moves.contains(Way.ROAM)) {
+                moves = Find.union(moves, List.of(Way.ROAM));
+            }
             return new Find(moves, base.low(), base.high(), base.best(), biomes, List.of(), base.trip()).then(base);
         }
     }

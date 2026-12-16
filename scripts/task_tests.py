@@ -109,8 +109,9 @@ def main() -> None:
                 act = f" activity={step0.activity}" if step0.activity else ""
                 cap = f"  est={step0.expected_sec}s cap={step_hard_cap(step0.expected_sec)}s{act}"
             enabled = "" if plan.enabled else "  (disabled)"
+            defer = f"  defer={plan.defer}" if plan.defer else ""
             group = f"  group={plan.group}" if plan.group else ""
-            print(f"{task_id}{enabled}{group}  profile={plan.profile.name}{cap}  steps=[{steps}]")
+            print(f"{task_id}{enabled}{defer}{group}  profile={plan.profile.name}{cap}  steps=[{steps}]")
         return
 
     if command == "validate":

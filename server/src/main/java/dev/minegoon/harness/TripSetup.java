@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.bukkit.Bukkit;
+import org.bukkit.Difficulty;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -45,6 +46,7 @@ public final class TripSetup {
             foreman.stop();
             helper.reset();
             helper.morning();
+            helper.clearMobs();
             if (spec.has("memory") && spec.getAsJsonObject("memory").has("exploration")
                 && !spec.getAsJsonObject("memory").get("exploration").getAsBoolean()) {
                 // keep exploration map
@@ -123,6 +125,9 @@ public final class TripSetup {
         if (spec.has("experience") && player.getTotalExperience() != spec.get("experience").getAsInt()) {
             errors.add("experience wanted " + spec.get("experience").getAsInt() + " got " + player.getTotalExperience());
         }
+        if (spec.has("world")) {
+            errors.addAll(verifyWorld(player.getWorld(), spec.getAsJsonObject("world")));
+        }
         return errors;
     }
 
@@ -143,6 +148,40 @@ public final class TripSetup {
                 errors.add("unknown weather " + weather);
             }
         }
+        if (worldSpec.has("difficulty")) {
+            Difficulty wanted = parseDifficulty(worldSpec.get("difficulty").getAsString(), errors);
+            if (wanted != null) {
+                world.setDifficulty(wanted);
+            }
+        }
+    }
+
+    private static List<String> verifyWorld(World world, JsonObject worldSpec) {
+        List<String> errors = new ArrayList<>();
+        if (worldSpec.has("difficulty")) {
+            List<String> local = new ArrayList<>();
+            Difficulty wanted = parseDifficulty(worldSpec.get("difficulty").getAsString(), local);
+            errors.addAll(local);
+            if (wanted != null && world.getDifficulty() != wanted) {
+                errors.add("difficulty wanted " + wanted.name().toLowerCase(Locale.ROOT) + " got "
+                    + world.getDifficulty().name().toLowerCase(Locale.ROOT));
+            }
+        }
+        return errors;
+    }
+
+    private static Difficulty parseDifficulty(String raw, List<String> errors) {
+        String key = raw.toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "peaceful" -> Difficulty.PEACEFUL;
+            case "easy" -> Difficulty.EASY;
+            case "normal" -> Difficulty.NORMAL;
+            case "hard" -> Difficulty.HARD;
+            default -> {
+                errors.add("unknown difficulty " + raw);
+                yield null;
+            }
+        };
     }
 
     private static List<String> teleport(Player player, JsonObject position) {

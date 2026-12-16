@@ -44,11 +44,11 @@ class ToolboxTest {
     }
 
     @Test
-    void digIsOfferedOnlyAsAGetItemsSearchOrder() {
+    void stripMiningIsNotOfferedToTheMissionModel() {
         List<String> found = new ArrayList<>();
         MISSION.forEach(tool -> offers(tool.parameters(), "dig", tool.name(), found));
         DESK.forEach(tool -> offers(tool.parameters(), "dig", tool.name(), found));
-        assertEquals(List.of("get_items.search.ways"), found);
+        assertEquals(List.of(), found);
     }
 
     @Test

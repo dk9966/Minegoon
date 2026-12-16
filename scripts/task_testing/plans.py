@@ -46,6 +46,7 @@ class TaskPlan:
     steps: tuple[StepPlan, ...]
     enabled: bool = True
     group: str | None = None
+    defer: str | None = None
 
 
 def load_catalog(path: Path | None = None) -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
@@ -65,7 +66,10 @@ def load_catalog(path: Path | None = None) -> tuple[dict[str, WorldProfile], dic
     for task_id, body in raw["tasks"].items():
         if body is None:
             continue
-        enabled = body.get("enabled", True)
+        defer = body.get("defer")
+        if isinstance(defer, str):
+            defer = defer.strip() or None
+        enabled = bool(body.get("enabled", True)) and not defer
         profile = profiles[body["profile"]]
         steps = tuple(
             StepPlan(
@@ -85,6 +89,7 @@ def load_catalog(path: Path | None = None) -> tuple[dict[str, WorldProfile], dic
             steps=steps,
             enabled=enabled,
             group=body.get("group"),
+            defer=defer,
         )
     return profiles, tasks
 

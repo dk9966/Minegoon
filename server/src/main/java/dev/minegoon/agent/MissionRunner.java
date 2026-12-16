@@ -71,9 +71,10 @@ public final class MissionRunner {
         health, a tool wearing out, creepers, skeletons and crowds of monsters, endermen (never look at them),
         lava and water underground, no way down found, getting lost, and dying with items on the ground.
         Survival facts to plan with: wood, then a crafting table and wooden pickaxe; stone for stone tools and a
-        furnace; iron (best near y=14, in caves and cliffs) smelted for an iron pickaxe, which diamond needs;
-        diamonds near y=-59, reached through big caves and deep ravines, which mountains have most of; coal or
-        wood for fuel; cooked meat for food; the helper does not dig tunnels or stairs unless the player asked;
+        furnace; iron (best near y=16, exposed in shallow cave walls) smelted for an iron pickaxe, which diamond needs;
+        diamonds near y=-59 in small exposed ore in narrow bottom tunnels: walk toward mountains, enter a large cave
+        on their base or sides, follow it down to about y=-58, then scan those tunnels (never strip or branch mine
+        for ore); coal or wood for fuel; cooked meat for food; the helper does not dig tunnels or stairs for ore;
         it never breaks or hunts anything in a player's base, their builds and about 12 blocks around them, so
         plan to gather beyond it;
         the helper runs from monsters and fights only one that keeps up, so plan around them, not to kill them.
@@ -85,8 +86,7 @@ public final class MissionRunner {
         not for the parts, with one exception: when several items need the same material from a long trip, such
         as diamonds for a set of diamond armor, first ask for all of that material in one call, so the helper
         goes down once, then ask for each item.
-        Give get_items a search only when the player said how or where to look, and use the dig way only when
-        they asked for strip or branch mining.
+        Give get_items a search only when the player said how or where to look. Never strip or branch mine for ores.
         The helper should never die. Every turn, before anything else, read its health, food, the food points it
         carries, and Body in Now. Health only comes back while food is 18 or more, so food is what keeps it
         alive; a full stock is 20 food points, about three cooked meats. On its own the helper eats whenever it

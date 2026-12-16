@@ -1,5 +1,6 @@
 version: 1
-# One isolated step per task = one activity type. Craft/smelting ride along; caps = ~2× expected_sec (see caps.py).
+# One step per activity type. All harness trips: peaceful difficulty (trip-setup world.difficulty + verify).
+# Tasks with `defer` stay out of runs until the reason is cleared (see ACTIVITY-SUITE.md).
 profiles:
   overworld_flat:
     level_type: minecraft:flat
@@ -41,19 +42,33 @@ tasks:
         done_match: furnace
         isolate: {count: 1, item: furnace, spot: skills}
 
-  iron-ingots:
-    profile: overworld_flat
+  mine-coal:
+    profile: full_dimensions
     steps:
       - id: run
         activity: mining
-        label: Cave iron and smelt three ingots (smelt included)
-        expected_sec: 120
+        label: Find hills or cliffs with exposed coal in stone (~Y 45–96), mine visible ore, craft 32 torches
+        expected_sec: 150
+        done_match: torch
+        isolate:
+          count: 32
+          item: torch
+          kit: [wooden_pickaxe:1, crafting_table:1, stick:16]
+          spot: spawn
+
+  mine-iron:
+    profile: full_dimensions
+    steps:
+      - id: run
+        activity: mining
+        label: Find a shallow cave near ~Y 16 with exposed iron on walls, mine and smelt three ingots
+        expected_sec: 150
         done_match: iron_ingot
         isolate:
           count: 3
           item: iron_ingot
-          kit: [stone_pickaxe:2, stone_axe:1, furnace:1, coal:16]
-          spot: skills
+          kit: [stone_pickaxe:2, stone_axe:1, stone_shovel:1, furnace:1, coal:16, crafting_table:1]
+          spot: spawn
 
   bucket:
     profile: overworld_flat
@@ -75,16 +90,6 @@ tasks:
         done_match: shield
         isolate: {count: 1, item: shield, kit: [stone_axe:1], spot: skills}
 
-  torches:
-    profile: overworld_flat
-    steps:
-      - id: run
-        activity: mining
-        label: Find coal and craft 32 torches (craft included)
-        expected_sec: 120
-        done_match: torch
-        isolate: {count: 32, item: torch, kit: [wooden_pickaxe:1], spot: skills}
-
   water-bucket:
     profile: overworld_flat
     steps:
@@ -100,10 +105,10 @@ tasks:
     steps:
       - id: run
         activity: combat
-        label: Hunt cows and cook four beef (cook included)
+        label: Find cows and cook four beef (cook included; peaceful — passive mobs only)
         expected_sec: 120
         done_match: cooked_beef
-        isolate: {count: 4, item: cooked_beef, kit: [stone_sword:1, furnace:1, coal:8], spot: skills}
+        isolate: {count: 4, item: cooked_beef, kit: [stone_axe:1, furnace:1, coal:8], spot: skills}
 
   bread:
     profile: overworld_flat
@@ -120,48 +125,62 @@ tasks:
     steps:
       - id: run
         activity: combat
-        label: Get wool from sheep and craft a bed (craft included)
+        label: Find sheep and craft a bed (craft included; peaceful)
         expected_sec: 120
         done_match: white_bed
         isolate: {count: 1, item: white_bed, spot: skills}
 
+  string-cobweb:
+    profile: full_dimensions
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Find cobwebs in a mineshaft or cave and collect four string with shears
+        expected_sec: 120
+        done_match: string
+        isolate: {count: 4, item: string, kit: [shears:1, torch:16], spot: spawn}
+
   string-night:
     profile: overworld_flat
+    enabled: false
+    defer: "peaceful: spiders do not spawn; use string-cobweb instead"
     steps:
       - id: run
         activity: combat
-        label: Fight spiders at night for four string
+        label: "(deferred) Fight spiders at night for string"
         expected_sec: 120
         done_match: string
-        isolate: {count: 4, item: string, kit: [stone_sword:1, shield:1], spot: skills}
+        isolate: {count: 4, item: string, spot: skills}
 
-  diamonds-descend:
-    profile: overworld_flat
+  diamonds-descend-bottom:
+    profile: full_dimensions
     steps:
       - id: run
-        activity: mining
-        label: Diamond kit and descend to deepslate
-        expected_sec: 120
+        activity: explore_navigate
+        label: Head to visible mountains, enter a big cave at their base or flank, follow it down to ~Y -55 to -59
+        expected_sec: 160
         done_match: deepslate
         isolate:
-          count: 8
+          count: 4
           item: deepslate
-          kit: [iron_pickaxe:1, stone_axe:1, shield:1, cooked_beef:12, cobblestone:64, torch:32]
-          spot: skills
+          kit: [iron_pickaxe:1, stone_axe:1, cooked_beef:12, cobblestone:64, torch:32, water_bucket:1]
+          spot: spawn
+          said: walk toward mountains, find a large cave mouth on their base or sides, follow it down to about y -58 — never strip or branch mine
 
-  diamonds-mine:
-    profile: overworld_flat
+  diamonds-tunnel-mine:
+    profile: full_dimensions
     steps:
       - id: run
         activity: mining
-        label: Strip-mine one diamond at depth
-        expected_sec: 120
+        label: Follow small bottom tunnels at ~Y -58, scan walls for exposed diamond; seek other tunnels if dry
+        expected_sec: 200
         done_match: diamond
         isolate:
           count: 1
           item: diamond
-          kit: [iron_pickaxe:1, stone_axe:1, shield:1, cooked_beef:12, cobblestone:64]
-          spot: skills
+          kit: [iron_pickaxe:2, cooked_beef:12, cobblestone:48, torch:32, water_bucket:1]
+          spot: spawn
+          said: get 1 diamond from exposed ore in narrow tunnels near y -58; if one tunnel has none, find another small tunnel at the bottom — never strip or branch mine
 
   diamonds-return:
     profile: overworld_flat
@@ -212,24 +231,26 @@ tasks:
         label: Reach a nether fortress
         expected_sec: 150
         done_match: fortress
-        isolate: {count: 1, item: nether_bricks, kit: [iron_sword:1, shield:1, cooked_beef:8, torch:32], spot: spawn}
+        isolate: {count: 1, item: nether_bricks, kit: [cooked_beef:8, torch:32, iron_pickaxe:1], spot: spawn}
 
   blaze-rods:
     group: dragon
     profile: full_dimensions
     enabled: false
+    defer: "peaceful: blazes do not spawn"
     steps:
       - id: run
         activity: combat
         label: Collect blaze rods
         expected_sec: 120
         done_match: blaze_rod
-        isolate: {count: 3, item: blaze_rod, kit: [iron_sword:1, shield:1, cooked_beef:12], spot: spawn}
+        isolate: {count: 3, item: blaze_rod, kit: [cooked_beef:12, torch:16], spot: spawn}
 
   pearls-and-eyes:
     group: dragon
     profile: full_dimensions
     enabled: false
+    defer: "peaceful: piglins do not spawn"
     steps:
       - id: run
         activity: trading_bartering
@@ -252,8 +273,7 @@ tasks:
             hotbar:
               - {slot: 0, item: gold_ingot, count: 48}
               - {slot: 1, item: blaze_powder, count: 12}
-              - {slot: 2, item: iron_sword, count: 1}
-              - {slot: 3, item: cooked_beef, count: 8}
+              - {slot: 2, item: cooked_beef, count: 8}
 
   stronghold:
     group: dragon
@@ -270,7 +290,7 @@ tasks:
   end-enter:
     group: dragon
     profile: full_dimensions
-    enabled: false
+    enabled: true
     steps:
       - id: run
         activity: building_placing
@@ -282,15 +302,16 @@ tasks:
   dragon-fight:
     group: dragon
     profile: full_dimensions
-    enabled: false
+    enabled: true
     steps:
       - id: run
         activity: combat
-        label: Defeat the Ender Dragon
+        label: Defeat the Ender Dragon (peaceful — dragon still spawns; bow for crystals)
         expected_sec: 180
         done_match: dragon
         isolate:
           count: 1
           item: dragon_breath
-          kit: [diamond_sword:1, bow:1, arrow:64, iron_pickaxe:1, cooked_beef:16, golden_apple:2]
+          kit: [bow:1, arrow:64, iron_pickaxe:1, cooked_beef:16, golden_apple:2, torch:16]
           spot: spawn
+          said: defeat the ender dragon on peaceful; eyes are already in your kit for the portal trip if needed

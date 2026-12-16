@@ -9,8 +9,8 @@
 #   cave    walk down into the deepest cave opening in sight, again and again
 #   cavern  underground, walk through the cave to the floor in sight furthest
 #           from everywhere already looked from, near the best height
-#   dig     stair down to the best height, then branch mine there. Only for
-#           rock: ores are found in caves, never by strip mining.
+#   dig     strip or branch mining — never for ores. The helper does not use
+#           this move (players may not order it for ore goals).
 #   roam    walk into a listed biome in sight, to ground not looked at yet
 #   visit   walk to a listed structure in sight
 #
@@ -30,20 +30,33 @@
 #   trip    what to carry before going, from trips below
 #
 # Deepslate ores share the entry of their stone version.
-# Heights: https://minecraft.wiki/w/Ore (Java 1.18 and later)
+# Heights: https://minecraft.wiki/w/Ore (Java 1.18+; table verified for 1.21)
+#
+# mining_activities — harness tasks and helper strategy (not a second parser):
+#   mine_coal   exposed coal in hillside/cliff stone Y ~0–320 (wiki peak ~Y 96;
+#               common ~Y 45): cliff + peak, pick visible ore only.
+#   mine_iron   exposed iron in shallow caves ~Y -24–56 (peak ~Y 16): cave +
+#               cavern; no blind tunnels. Mountain iron ~Y 232 only if already there.
+#   diamonds_descend  from the surface, head toward visible mountains; large cave
+#               mouths are usually on their base or sides. Enter one and follow it
+#               down to bottom layer ~Y -55–-59 (route only — not where diamonds live).
+#   diamonds_tunnel_mine  small narrow tunnels at the bottom: follow and scan walls
+#               for exposed diamond; when one tunnel is bare, find another tunnel
+#               at the same depth (pathfinding may break a few blocks — not strip/
+#               branch mining).
 
-# Deep ores: down the caves in sight, through them near the best height, and
-# from the surface toward mountains, which have more cave openings.
 find:
-  coal_ore:     {y: [0, 320],   best: 45,  ways: [cliff, peak, cave, cavern]}
+  coal_ore:     {y: [0, 320],   best: 96,  ways: [cliff, peak, cave]}
   copper_ore:   {y: [-16, 112], best: 43,  ways: [cliff, cave, cavern], biomes: [dripstone_caves]}
   # Iron also shows on peaks, but reaching it means climbing vines and cliffs,
   # where one slip is a long fall. The caves on the way down have plenty.
-  iron_ore:     {y: [-64, 320], best: 14,  ways: [cave, cliff, cavern], trip: mine}
+  iron_ore:     {y: [-24, 56],  best: 16,  ways: [cave, cavern, cliff], trip: mine}
   lapis_ore:    {y: [-64, 64],  best: -2,  ways: [cave, cavern, peak]}
   gold_ore:     {y: [-64, 256], best: -18, ways: [roam, cave, cavern], biomes: [badlands, eroded_badlands, wooded_badlands]}
   redstone_ore: {y: [-64, 16],  best: -59, ways: [cave, cavern, peak], trip: deep}
-  diamond_ore:  {y: [-64, 16],  best: -59, ways: [cave, cavern, peak], trip: deep}
+  # Peak and cave toward mountains first for the long trip down; ore is in small
+  # bottom tunnels once at depth (see diamonds_tunnel_mine above).
+  diamond_ore:  {y: [-64, 16],  best: -59, ways: [peak, cave, cavern], trip: deep}
   emerald_ore:
     y: [-16, 320]
     best: 85
@@ -119,8 +132,8 @@ find:
 # What to carry before a trip. "a|b" means either counts. A trailing ? marks a
 # supply made only when what is held already covers it.
 trips:
-  # Stairs down to y=14 and a branch mine can wear out a stone pickaxe, but most
-  # iron is found well above that, and a broken pickaxe is replaced anyway. The
+  # Most iron is found well above y=14 in cave walls; a broken pickaxe is replaced.
+  # The
   # rest of the stone kit comes from the same cobblestone: an axe, which chops
   # and is the weapon until iron, and a shovel for dirt and gravel.
   mine:

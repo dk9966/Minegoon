@@ -38,7 +38,7 @@ def task_from_spec(
     step: StepPlan | None = None,
 ) -> lt.Task:
     if mode == "step" and step is not None:
-        timeout, expected, hard = isolate_timeout_seconds(step, spec)
+        timeout, expected, hard = isolate_timeout_seconds(step, spec, task_id=task_id)
         catalog = int(spec["timeout"]) if spec.get("timeout") is not None else hard
         if catalog > hard:
             lt.say(
@@ -175,7 +175,7 @@ def run_trip(
     started = time.time()
     record = lt.run_one(lane, task, repeat, spot, out, revision, prepared=bool(step and step.isolate))
     if step and step.isolate:
-        enforced, estimated, hard = isolate_timeout_seconds(step, step.isolate)
+        enforced, estimated, hard = isolate_timeout_seconds(step, step.isolate, task_id=plan.id)
         catalog_timeout = int(step.isolate.get("timeout") or enforced)
     else:
         enforced, estimated, hard = 0, None, None
