@@ -96,6 +96,42 @@ public final class Database implements AutoCloseable {
             account TEXT PRIMARY KEY,
             name TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS landmarks (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            world TEXT NOT NULL,
+            x REAL NOT NULL,
+            y REAL NOT NULL,
+            z REAL NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT 'helper',
+            updated_at INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS landmarks_unique ON landmarks(world, name);
+        CREATE TABLE IF NOT EXISTS failure_index (
+            id INTEGER PRIMARY KEY,
+            action_key TEXT NOT NULL,
+            situation TEXT NOT NULL,
+            cause_class TEXT NOT NULL,
+            lesson TEXT NOT NULL DEFAULT '',
+            count INTEGER NOT NULL DEFAULT 1,
+            last_at INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS failure_index_key ON failure_index(action_key, situation, cause_class);
+        CREATE TABLE IF NOT EXISTS memory_chapters (
+            id INTEGER PRIMARY KEY,
+            mission_id INTEGER,
+            summary TEXT NOT NULL,
+            from_turn INTEGER NOT NULL,
+            to_turn INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS pinned_notes (
+            id INTEGER PRIMARY KEY,
+            text TEXT NOT NULL,
+            pinned_at INTEGER NOT NULL
+        );
         """;
 
     /** A column added after its table was first made. SQLite has no ADD COLUMN IF NOT EXISTS. */
