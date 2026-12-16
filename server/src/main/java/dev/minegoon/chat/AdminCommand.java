@@ -72,11 +72,8 @@ public final class AdminCommand implements TabExecutor {
             case "plan" -> plan(sender, Arrays.copyOfRange(args, 1, args.length));
             case "results" -> results(sender);
             case "reset" -> reset(sender);
-<<<<<<< HEAD
             case "lab" -> session.lab(sender, Arrays.copyOfRange(args, 1, args.length));
-=======
             case "snapshot" -> session.harnessSnapshot(sender);
->>>>>>> cursor/visual-review-8d44
             default -> commands.handle(speaker(sender), "!" + String.join(" ", args));
         }
         return true;
