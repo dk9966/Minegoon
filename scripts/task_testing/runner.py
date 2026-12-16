@@ -140,7 +140,6 @@ def run_trip(
     step: StepPlan | None,
     pass_id: str,
 ) -> dict:
-    merge_harness_into_lane(lt.state_dir(lane.data, lane.name))
     setup_ok = True
     setup_reason = ""
     if step and step.isolate:
@@ -161,6 +160,7 @@ def run_trip(
         record_from_trip(enriched, task_id=plan.id, step_id=step.id if step else None)
         append_trip(enriched, out=out, pass_id=pass_id)
         return enriched
+    merge_harness_into_lane(lt.state_dir(lane.data, lane.name))
     started = time.time()
     record = lt.run_one(lane, task, repeat, spot, out, revision, prepared=bool(step and step.isolate))
     plan_timeout = int(
@@ -252,6 +252,16 @@ def run_pass(
         import json
 
         (out / "records.json").write_text(json.dumps(records, indent=2) + "\n")
+    from task_testing.fix_loop import append_pass_documentation
+
+    append_pass_documentation(
+        pass_id=str(pass_id),
+        revision=revision,
+        records=records,
+        changes_applied=os.environ.get("FIX_LOOP_CHANGES", ""),
+        run_result="completed",
+        runner=os.environ.get("FIX_LOOP_RUNNER", "task-tests"),
+    )
     write_history_dashboard()
     write_committed_summary()
     export_path = export_dashboard()

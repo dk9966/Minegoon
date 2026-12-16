@@ -76,7 +76,7 @@ def _parse_flags(argv: list[str]) -> tuple[list[str], dict]:
 def main() -> None:
     argv = sys.argv[1:]
     bare, flags = _parse_flags(argv)
-    if bare and bare[0] in ("list", "validate", "quick", "export", "rebuild-index"):
+    if bare and bare[0] in ("list", "validate", "quick", "export", "rebuild-index", "document-pass"):
         command = bare[0]
     else:
         command = "run"
@@ -126,6 +126,25 @@ def main() -> None:
         count = rebuild_sqlite_from_jsonl()
         write_committed_summary()
         print(f"Rebuilt progress.sqlite from {count} JSONL rows")
+        return
+
+    if command == "document-pass":
+        pass_id = bare[1] if len(bare) > 1 else None
+        if not pass_id:
+            sys.exit("Usage: task_tests.py document-pass <pass-id>")
+        from task_testing.fix_loop import append_pass_documentation, load_records
+
+        records = load_records(pass_id)
+        revision = lt.git_rev()
+        path = append_pass_documentation(
+            pass_id=pass_id,
+            revision=revision,
+            records=records,
+            changes_applied=os.environ.get("FIX_LOOP_CHANGES", ""),
+            run_result=os.environ.get("FIX_LOOP_RESULT", "documented"),
+            runner=os.environ.get("FIX_LOOP_RUNNER", "manual"),
+        )
+        print(f"Updated {path}")
         return
 
     violations = catalog_violations(plans)

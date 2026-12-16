@@ -24,6 +24,10 @@ Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` only when you deliberately want maps/clips 
 
 Cache file: `scripts/results/task-tests/premium-judge-cache.json`.
 
+### Autonomous fix loop
+
+After each pass the harness appends a section to **`docs/08-task-test-fix-loop.md`** (pass rates, diagnosed problems, premium judge, fixes applied). Set `FIX_LOOP_CHANGES` before a run to describe what you fixed since the last pass. On agents-1 use `infra/agents/run-task-pass.sh` (see `infra/agents/README.md`). Re-run until step tasks are reliable or you hit a documented wall.
+
 Each step trip starts from **`isolate.setup`** in the catalog (or legacy `kit`, promoted to slots). The lab applies and **verifies** inventory, worn armor, durability, hotbar, vitals, effects, XP, position, dimension, time/weather, and exploration memory before the clock runs. Verification failures are **`bad_setup`**, not helper errors. See `harness/task-plans/README.md`.
 
 **Only isolated plan steps run today** — no full start-to-finish passes (diamonds whole-task, Ender Dragon, etc.). Catalog `full` sections are for future E2E; see `harness/task-plans/README.md`.
