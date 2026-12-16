@@ -1,0 +1,12 @@
+{
+  "helper": {"x": 100.5, "y": 64.0, "z": -20.3, "health": 8.0, "food": 18},
+  "work": {
+    "task": "get 8 stone",
+    "step": "mine stone",
+    "have": 2,
+    "need": 8,
+    "last_error": "path stuck"
+  },
+  "columns": [[0, 0, 0, "grass_block"], [1, 0, -1, "stone"], [-1, 0, 0, "dirt"]],
+  "mobs": [["zombie", 3, -2, true]]
+}

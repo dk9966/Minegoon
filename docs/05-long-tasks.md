@@ -54,6 +54,24 @@ That builds the plugin, prepares the world once, and writes one folder per trip 
 
 Each trip records the result line (done or not, seconds, deaths, why it stopped), what the helper said, the job log (plan, each step, failures), and a position sample every 30 seconds. A trip that sits on the same block for two minutes is marked stood-still.
 
+### Visual review (optional)
+
+With `VISUAL_REVIEW=1`, the harness records a **spectator-style top-down view** headlessly (no game client): every two seconds it polls position and health, every ten seconds it asks the server for a block snapshot and renders a map PNG. On failure signals (stood still, failed job steps, health drops, timeouts, slow no-progress) it saves a 16-block snapshot (map + compact text), a short clip (MP4 via ffmpeg, else GIF), and optionally asks a cheap vision model for a one-line “first thing that went wrong.”
+
+```bash
+pip install -r scripts/requirements-visual.txt
+# optional: sudo apt install ffmpeg
+
+VISUAL_REVIEW=1 VISUAL_REVIEW_SNAPSHOTS_ONLY=1 \
+  scripts/long-tasks.sh 1 skills bedrock,stone
+
+VISUAL_REVIEW=1 VISUAL_REVIEW_MODEL=google/gemini-3.8-flash \
+  OPENROUTER_API_KEY=... \
+  scripts/long-tasks.sh 1 skills bedrock
+```
+
+Outputs live under `scripts/results/<suite>/iter-N/<task>-rN/` (`review/`, `failure-summaries.md`, `review-cost.json`). Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` to skip model calls. A short skills pass with vision review is typically well under $0.05 on a flash model if only failed trips get reviewed.
+
 ---
 
 ## What a pass does

@@ -30,6 +30,9 @@ from pathlib import Path
 from lab.rcon import Rcon, RconError
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 LAB = ROOT / "infra" / "lab"
 TEMPLATE = LAB / "template"
 # Written once the template world is saved. A template from older code, which killed its animals, fails the check.
@@ -544,6 +547,16 @@ def inventory(helper: str) -> dict[str, int]:
     return held
 
 
+def timed_events(data: Path, lane: str | None, started: float) -> list[dict]:
+    rows = read_db(data, lane, lambda connection: connection.execute(
+        "SELECT kind, detail, at FROM events WHERE at >= ? ORDER BY id", (int(started * 1000),)
+    ).fetchall())
+    return [
+        {"kind": kind, "detail": detail, "at": max(0, round(at / 1000 - started))}
+        for kind, detail, at in rows or []
+    ]
+
+
 def stood_still(samples: list[dict]) -> str:
     run = 1
     worst = 1
@@ -898,8 +911,17 @@ def assign(lanes: list[Lane], tasks: tuple[Task, ...], spread: bool) -> None:
         lanes[index % len(lanes)].jobs.append(job)
 
 
+def trip_dir(out: Path, record: dict) -> Path:
+    stem = f"{record['task']}-r{record['repeat']}"
+    folder = out / stem
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def write_trip(out: Path, record: dict) -> None:
     stem = f"{record['task']}-r{record['repeat']}"
+    folder = trip_dir(out, record)
+    (folder / "trip.json").write_text(json.dumps(record, indent=2) + "\n")
     (out / f"{stem}.json").write_text(json.dumps(record, indent=2) + "\n")
     talk = [
         f"said: \"{record['said']}\"",
@@ -929,6 +951,7 @@ def write_trip(out: Path, record: dict) -> None:
         lines.append(
             f"  t+{point['at']}s {point['block']} health {point['health']} food {point['food']} {point['tps']}"
         )
+    (folder / "trip.txt").write_text("\n".join(lines) + "\n")
     (out / f"{stem}.txt").write_text("\n".join(lines) + "\n")
 
 
@@ -946,7 +969,26 @@ def hint(record: dict) -> str:
     return " ".join("; ".join(pieces).split())[:180]
 
 
+def apply_visual_review(recorder, out: Path, record: dict, lane: Lane, started: float, data: Path) -> None:
+    if recorder is None:
+        return
+    from visual_review.pipeline import finish_trip
+
+    folder = trip_dir(out, record)
+    finish_trip(
+        recorder,
+        trip_dir=folder,
+        record=record,
+        events_with_time=timed_events(lane.data, lane.name, started),
+        data_dir=data,
+    )
+
+
 def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Path, revision: str) -> dict:
+    from visual_review.config import ReviewConfig
+    from visual_review.pipeline import start_trip
+
+    review = ReviewConfig.from_env()
     mark = lane.helper.removeprefix(HELPER + "-")
     verb = "course" if task.course else "spar" if task.spar else "ask" if task.said else "get"
     asked = f'"{task.said}"' if task.said else f"{task.count} {task.item}"
@@ -959,6 +1001,18 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
     offset = log_size(lane.data)
     started = time.time()
     samples = [sample(lane.helper, started)]
+    recorder = start_trip(
+        lane_name=lane.name,
+        data_dir=lane.data,
+        helper=lane.helper,
+        config=review,
+        goal_item=task.item,
+        goal_count=task.count,
+        rcon=rcon,
+        state_dir=state_dir,
+        poll_sample=sample,
+        poll_inventory=inventory,
+    )
     if task.course:
         command = ["goto", *target]
     elif task.spar:
@@ -998,6 +1052,8 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
             say(f"[{mark}] {task.id} r{repeat} t+{point['at']}s at {point['block']} "
                 f"health {point['health']}")
             next_sample = now + 30
+        if recorder is not None:
+            recorder.tick(now)
         time.sleep(5)
 
     try:
@@ -1006,11 +1062,17 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
         pass
     result = lines[-1] if lines else {}
     if task.course:
-        return trek_record(lane, task, repeat, spot, out, revision, result.get("trek"), outcome, samples, offset)
+        record = trek_record(lane, task, repeat, spot, out, revision, result.get("trek"), outcome, samples, offset)
+        apply_visual_review(recorder, out, record, lane, started, lane.data)
+        return record
     if task.spar:
-        return spar_record(lane, task, repeat, spot, out, revision, result.get("spar"), outcome, samples, offset)
+        record = spar_record(lane, task, repeat, spot, out, revision, result.get("spar"), outcome, samples, offset)
+        apply_visual_review(recorder, out, record, lane, started, lane.data)
+        return record
     if task.said:
-        return talk_record(lane, task, repeat, spot, out, revision, lines, outcome, samples, offset, started)
+        record = talk_record(lane, task, repeat, spot, out, revision, lines, outcome, samples, offset, started)
+        apply_visual_review(recorder, out, record, lane, started, lane.data)
+        return record
     try:
         task_row, events = read_behavior(lane.data, lane.name)
     except (OSError, sqlite3.Error) as error:
@@ -1041,10 +1103,16 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
         "samples": samples,
         "success": status.lower() == ("blocked" if task.impossible else "done"),
     }
+    apply_visual_review(recorder, out, record, lane, started, lane.data)
     write_trip(out, record)
     note = hint(record)
+    review_note = ""
+    visual = record.get("visual_review") or {}
+    summaries = [item["summary"] for item in visual.get("failures", []) if item.get("summary")]
+    if summaries:
+        review_note = " | review: " + summaries[0][:120]
     say(f"[{mark}] {task.id} r{repeat}: {record['outcome']} in {record['seconds']}s"
-        + (f" ({note})" if note else ""))
+        + (f" ({note})" if note else "") + review_note)
     return record
 
 
@@ -1222,6 +1290,18 @@ def work(lane: Lane, out: Path, revision: str, records: list[dict], lock: thread
 
 
 def summarize(out: Path, records: list[dict], tasks: tuple[Task, ...]) -> None:
+    review_cost = sum((record.get("visual_review") or {}).get("cost_usd", 0) for record in records)
+    if review_cost:
+        (out / "review-cost.json").write_text(json.dumps({"cost_usd": round(review_cost, 5)}) + "\n")
+    failures_path = out / "failure-summaries.md"
+    failure_lines = ["# Failure summaries (visual review)", ""]
+    for record in records:
+        review = record.get("visual_review") or {}
+        for item in review.get("failures", []):
+            failure_lines.append(f"- **{record['task']} r{record['repeat']}**: {item.get('summary', '-')}")
+    if len(failure_lines) > 2:
+        failures_path.write_text("\n".join(failure_lines) + "\n")
+
     lines = ["| Task | Done | Times (s) | Deaths | Notes |", "|---|---|---|---|---|"]
     for task in tasks:
         rows = [record for record in records if record["task"] == task.id]

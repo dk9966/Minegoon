@@ -28,8 +28,10 @@ import dev.minegoon.trips.Lender;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.harness.SnapshotExporter;
 import dev.minegoon.memory.Notebook;
 import dev.minegoon.world.Pos;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -1561,6 +1563,11 @@ public final class Foreman {
             return "empty_search";
         }
         return "failed";
+    }
+
+    /** Lab harness: a JSON snapshot of the helper, terrain, mobs, and current job. */
+    public void writeHarnessSnapshot(Path file) {
+        body.main().run(() -> SnapshotExporter.write(body.helper(), board, inspector, file));
     }
 
     private static String lessonFor(String problem) {

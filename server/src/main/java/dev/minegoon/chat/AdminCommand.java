@@ -30,7 +30,7 @@ public final class AdminCommand implements TabExecutor {
     private static final List<String> SUBCOMMANDS = List.of(
         "get", "status", "inventory", "effects", "stop", "pause", "resume", "come", "give", "farm", "feed", "mobfarm",
         "protect", "allow", "watch", "chase", "free", "back",
-        "rename", "ask", "plan", "results", "reset", "spawn", "despawn", "lab");
+        "rename", "ask", "plan", "results", "reset", "spawn", "despawn", "lab", "snapshot");
     /** Everything else needs the helper's body in the world. */
     private static final Set<String> WITHOUT_BODY = Set.of("spawn", "despawn", "remove", "results");
 
@@ -72,7 +72,11 @@ public final class AdminCommand implements TabExecutor {
             case "plan" -> plan(sender, Arrays.copyOfRange(args, 1, args.length));
             case "results" -> results(sender);
             case "reset" -> reset(sender);
+<<<<<<< HEAD
             case "lab" -> session.lab(sender, Arrays.copyOfRange(args, 1, args.length));
+=======
+            case "snapshot" -> session.harnessSnapshot(sender);
+>>>>>>> cursor/visual-review-8d44
             default -> commands.handle(speaker(sender), "!" + String.join(" ", args));
         }
         return true;
