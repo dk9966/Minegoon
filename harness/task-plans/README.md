@@ -23,7 +23,28 @@ step text and done-checks; this repo loads plans from `catalog.yaml`.
 | `label` | Human title. |
 | `expected_sec` | Budget for dashboards (not a hard timeout). |
 | `done_match` | Case-insensitive substring matched against Foreman `done` event details on **full** runs. |
-| `isolate` | Mini skill run: `count`, `item`, `timeout`, optional `kit` (`item:count` strings), `spot` (`spawn` or `skills`). |
+| `isolate` | Mini skill run: `count`, `item`, `timeout`, `spot` (`spawn` or `skills`), and **`setup`** (preferred) or legacy `kit`. |
+
+### Trip `setup` (canonical start state)
+
+The plans agent owns **`isolate.setup`** in `catalog.yaml`. Before the trip clock starts, the harness
+writes `trip-setup.json`, the lab plugin applies it (clear inventory, worn armor, hotbar slots, tool
+damage, vitals, effects, XP, position, dimension, time/weather, exploration memory reset), then
+**verifies** the live state. Mismatches end the trip with outcome **`bad_setup`** (not a helper failure).
+
+| Field | Meaning |
+|--------|---------|
+| `inventory.slots` | `{index: 0-35, item, count, damage?}` — hotbar is 0–8. |
+| `inventory.armor` | `head` / `chest` / `legs` / `feet` / `offhand` as item id or `{item, count, damage}`. |
+| `inventory.held_slot` | Selected hotbar slot (0–8). |
+| `hotbar` / `pack` | Shorthand lists (merged into `slots`); `kit: [item:count]` is legacy shorthand. |
+| `vitals` | `{health, food, saturation}`. |
+| `effects` | `[{type, amplifier?, duration_ticks?}]`. |
+| `experience` | Total XP. |
+| `position` | `{x, y, z, yaw?, pitch?}` — if omitted, harness uses the task `spot`. |
+| `dimension` | Bukkit world name (defaults to the lane world). |
+| `world` | `{time, weather: clear\|rain\|storm}`. |
+| `memory` | `{exploration: false}` keeps the prospector map; default clears it on setup. |
 
 ## Coordination with generated plans
 

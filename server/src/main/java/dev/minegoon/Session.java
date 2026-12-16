@@ -299,6 +299,31 @@ public final class Session {
         sender.sendMessage("Wrote " + file.getFileName() + " for " + helper.name() + ".");
     }
 
+    /** Lab harness: apply trip-setup.json in this lane folder and verify; writes trip-setup-result.json. */
+    public void tripSetup(CommandSender sender) {
+        if (!settings.lab()) {
+            sender.sendMessage("Trip setup only works on the practice server (lab: true in config.yml).");
+            return;
+        }
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        Path spec = folder.resolve("trip-setup.json");
+        Path result = folder.resolve("trip-setup-result.json");
+        if (!Files.exists(spec)) {
+            sender.sendMessage("Missing " + spec.getFileName() + " in " + folder + ".");
+            return;
+        }
+        dev.minegoon.harness.TripSetup.Result outcome = dev.minegoon.harness.TripSetup.applyAndVerify(
+            main, helper, prospector, foreman, spec, result);
+        if (outcome.ok()) {
+            sender.sendMessage("Trip setup OK for " + helper.name() + ".");
+        } else {
+            sender.sendMessage("Trip setup failed: " + String.join("; ", outcome.errors()));
+        }
+    }
+
     public void prepare(CommandSender sender, boolean clearMobs) {
         if (!settings.lab()) {
             sender.sendMessage("Reset only works on the practice server (lab: true in config.yml).");

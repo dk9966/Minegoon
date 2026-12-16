@@ -928,7 +928,16 @@ def apply_visual_review(recorder, out: Path, record: dict, lane: Lane, started: 
     )
 
 
-def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Path, revision: str) -> dict:
+def run_one(
+    lane: Lane,
+    task: Task,
+    repeat: int,
+    spot: tuple[int, int],
+    out: Path,
+    revision: str,
+    *,
+    prepared: bool = False,
+) -> dict:
     from visual_review.config import ReviewConfig
     from visual_review.pipeline import start_trip
 
@@ -937,9 +946,10 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
     verb = "course" if task.course else "spar" if task.spar else "ask" if task.said else "get"
     asked = f'"{task.said}"' if task.said else f"{task.count} {task.item}"
     say(f"[{mark}] {task.id} r{repeat}: {verb} {asked} from {spot}")
-    prepare_lane(lane)
-    move_to(lane, spot)
-    hand_kit(lane, task)
+    if not prepared:
+        prepare_lane(lane)
+        move_to(lane, spot)
+        hand_kit(lane, task)
     target = carve(lane, task.course) if task.course else []
     before = result_count(lane.data, lane.name)
     offset = log_size(lane.data)

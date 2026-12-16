@@ -19,6 +19,7 @@ from task_testing.plans import StepPlan, TaskPlan, WorldProfile
 from task_testing.progress_store import append_trip, export_dashboard, write_committed_summary
 from task_testing.report import write_history_dashboard, write_pass_report
 from task_testing.stack import apply_full_stack_defaults, warn_if_vision_unavailable
+from task_testing.trip_setup_runner import apply_trip_setup
 
 REPEATS = int(os.environ.get("TASK_TEST_REPEATS", os.environ.get("REPEATS", "3")))
 
@@ -81,6 +82,51 @@ def boot_lab(jar: Path, profile: WorldProfile, container: str = lt.CONTAINER) ->
     return data
 
 
+def _bad_setup_record(
+    *,
+    lane: lt.Lane,
+    task: lt.Task,
+    repeat: int,
+    spot: tuple[int, int],
+    revision: str,
+    reason: str,
+    plan: TaskPlan,
+    mode: str,
+    step: StepPlan | None,
+    pass_id: str,
+) -> dict:
+    return {
+        "iteration_rev": revision,
+        "task": task.id,
+        "item": task.item,
+        "count": task.count,
+        "repeat": repeat,
+        "spot": spot,
+        "worker": lane.name,
+        "outcome": "bad_setup",
+        "success": False,
+        "seconds": 0,
+        "deaths": 0,
+        "model_calls": 0,
+        "reason": reason,
+        "inventory": lt.inventory(lane.helper),
+        "events": [{"kind": "bad_setup", "detail": reason}],
+        "samples": [],
+        "task_id": plan.id,
+        "mode": mode,
+        "step_id": step.id if step else None,
+        "pass_id": pass_id,
+        "first_wrong": "bad setup",
+        "top_waster": reason[:160],
+        "step_slow": False,
+        "step_timings": [],
+        "hard_cap_sec": cap_for_mode(mode),
+        "plan_timeout_sec": int((step.isolate or {}).get("timeout", 0) if step else 0),
+        "timeout_enforced_sec": 0,
+        "plan_exceeds_cap": False,
+    }
+
+
 def run_trip(
     *,
     lane: lt.Lane,
@@ -95,8 +141,28 @@ def run_trip(
     pass_id: str,
 ) -> dict:
     merge_harness_into_lane(lt.state_dir(lane.data, lane.name))
+    setup_ok = True
+    setup_reason = ""
+    if step and step.isolate:
+        setup_ok, setup_reason = apply_trip_setup(lane, step.isolate, spot, lt)
+    if not setup_ok:
+        enriched = _bad_setup_record(
+            lane=lane,
+            task=task,
+            repeat=repeat,
+            spot=spot,
+            revision=revision,
+            reason=setup_reason,
+            plan=plan,
+            mode=mode,
+            step=step,
+            pass_id=pass_id,
+        )
+        record_from_trip(enriched, task_id=plan.id, step_id=step.id if step else None)
+        append_trip(enriched, out=out, pass_id=pass_id)
+        return enriched
     started = time.time()
-    record = lt.run_one(lane, task, repeat, spot, out, revision)
+    record = lt.run_one(lane, task, repeat, spot, out, revision, prepared=bool(step and step.isolate))
     plan_timeout = int(
         (step.isolate.get("timeout") if step and step.isolate else plan.full.get("timeout")) or 0
     )

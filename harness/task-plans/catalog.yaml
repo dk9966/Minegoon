@@ -237,8 +237,21 @@ tasks:
           count: 1
           item: ender_pearl
           timeout: 180
-          kit: [gold_ingot:16, iron_sword:1, shield:1, cooked_beef:8]
           spot: spawn
+          setup:
+            vitals: {health: 20, food: 20, saturation: 5}
+            world: {time: 1000, weather: clear}
+            held_slot: 0
+            armor:
+              head: golden_helmet
+              chest: golden_chestplate
+              legs: golden_leggings
+              boots: golden_boots
+            hotbar:
+              - {slot: 0, item: gold_ingot, count: 16}
+              - {slot: 1, item: iron_sword, count: 1}
+              - {slot: 2, item: shield, count: 1}
+              - {slot: 3, item: cooked_beef, count: 8}
 
   eyes-of-ender:
     group: dragon

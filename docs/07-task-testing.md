@@ -8,6 +8,8 @@ The **task-tests** harness defaults to **plan steps** (head-start kit, short tim
 
 Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` only when you deliberately want maps/clips without API cost.
 
+Each step trip starts from **`isolate.setup`** in the catalog (or legacy `kit`, promoted to slots). The lab applies and **verifies** inventory, worn armor, durability, hotbar, vitals, effects, XP, position, dimension, time/weather, and exploration memory before the clock runs. Verification failures are **`bad_setup`**, not helper errors. See `harness/task-plans/README.md`.
+
 **Only isolated plan steps run today** — no full start-to-finish passes (diamonds whole-task, Ender Dragon, etc.). Catalog `full` sections are for future E2E; see `harness/task-plans/README.md`.
 
 **Hard cap per step** (enforced kill + `timeout` outcome): **180s** (`TASK_TEST_STEP_CAP_SECONDS`). `task-tests.sh validate` **fails** if any step `isolate.timeout` exceeds the cap (split the step in YAML). Validate may **note** full-block catalog timeouts that exceed the future full cap (`TASK_TEST_FULL_CAP_SECONDS`, 900s) — those runs are not executed yet.
