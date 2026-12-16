@@ -297,6 +297,8 @@ def run_pass(
         import json
 
         (out / "records.json").write_text(json.dumps(records, indent=2) + "\n")
+        # report.md was written before the judge ran, so its premium spend read $0.
+        write_pass_report(out, pass_id=pass_id, records=records)
     from task_testing.fix_loop import append_pass_documentation
 
     append_pass_documentation(
