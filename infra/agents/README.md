@@ -13,7 +13,7 @@ infra/agents/run-task-pass.sh loop-1 quick
 infra/agents/run-task-pass.sh loop-2 stone-pick,iron
 ```
 
-One pass at a time, `nice 10`, ~6 GB memory cap. Premium judge and fix-loop doc update run automatically when enabled.
+One pass at a time, `nice 10`, ~6 GB memory cap. The harness runs `./gradlew build` in `server/` for the plugin jar (no Apex deploy). Premium judge and fix-loop doc update run automatically when enabled.
 
 Fix-loop agents: read `harness/task-plans/FIX-LOOP-AGENT.md` — research wiki/speedrun strats before diagnoses and fixes; premium judge may revise plans/caps/code without owner approval.
 

@@ -48,7 +48,7 @@ Quick runs `suite_stone_pickaxe__0` and `suite_bread__0` only. Full step loop: `
 
 - Merged PR #53 (`route-plans.yml`, `RoutePlans.java`, docs).
 - Wired `load_task_plans()` → route steps; smoke task ids updated.
-- Apex deploy still on older jar until next plugin deploy after verification.
+- Plugin/harness fixes ship on the branch only; agents-1 builds the jar when the pass runs (no Apex deploy in the loop).
 
 ## Pass fix-loop-1 (agents-1 run + harness merge)
 
@@ -82,8 +82,6 @@ PREMIUM_JUDGE=1 infra/agents/run-task-pass.sh fix-loop-2 quick
 - **Repeats:** `test_repeats()` at run time; `task_tests.py` executable.
 - **Vision:** explicit `lane snapshot`; trip `spectator.mp4` + frame PNG copies.
 - **Plugin:** console `come` uses task home; `GearTools` skips null owner; `Homecoming` same-world distance.
-
-Apex jar deploy tracks live merge branch after `./gradlew test` (restart panel).
 
 ## Pass fix-loop-0
 
