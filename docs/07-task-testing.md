@@ -42,6 +42,18 @@ Each step trip starts from **`isolate.setup`** in the catalog (or legacy `kit`, 
 
 Plans live in `harness/task-plans/catalog.yaml`. Keep stable task `id`s when possible (see `harness/task-plans/README.md`).
 
+### Plugin harness milestones (chat)
+
+Some dragon / explore steps are not plain inventory goals. When the helper completes them in survival, the plugin says a single chat line the harness can grep:
+
+| Chat line | When |
+|-----------|------|
+| `[harness] milestone:nether_fortress` | Nether fortress structure marks are recognised in sight (nether bricks / wart / fence weights). |
+| `[harness] milestone:stronghold` | Stronghold structure marks are recognised in sight (portal frames / stone bricks / iron bars). |
+| `[harness] milestone:ender_dragon` | The helper earns advancement `minecraft:end/kill_dragon`. |
+
+Each id is emitted **once per JVM**. `scripts/task_testing/goal_check.py` treats route-plan `done` lines for fortress / stronghold / dragon as `done_spec.kind: milestone` and passes when the matching line appears in trip `chat`. Plugin constant: `dev.minegoon.harness.HarnessMarks.PREFIX`.
+
 ## Commands
 
 ```bash

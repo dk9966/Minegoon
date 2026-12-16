@@ -341,7 +341,7 @@ routes:
     summary: Kill cows, smelt beef.
     steps:
     - title: Hunt cows
-      done: ≥4 raw_beef
+      done: ≥4 beef
       state:
         world: lane
         dimension: overworld
@@ -375,7 +375,7 @@ routes:
         saturation: 5
         effects: []
         items:
-        - id: raw_beef
+        - id: beef
           count: 4
           slot: hotbar.0
         - id: furnace
@@ -394,11 +394,11 @@ routes:
   suite_bread:
     goal:
       item: bread
-      count: 3
+      count: 1
     summary: Craft bread from wheat.
     steps:
     - title: Craft bread
-      done: ≥3 bread
+      done: ≥1 bread
       state:
         world: lane
         dimension: overworld
@@ -845,16 +845,16 @@ routes:
         saturation: 5
         effects: []
         items:
-        - id: gold_helmet
+        - id: golden_helmet
           count: 1
           slot: armor.head
-        - id: gold_chestplate
+        - id: golden_chestplate
           count: 1
           slot: armor.chest
-        - id: gold_leggings
+        - id: golden_leggings
           count: 1
           slot: armor.legs
-        - id: gold_boots
+        - id: golden_boots
           count: 1
           slot: armor.feet
         - id: gold_ingot
@@ -874,7 +874,7 @@ routes:
     summary: Craft eyes from pearls and blaze powder.
     steps:
     - title: Craft eyes of ender
-      done: ≥12 ender_eye
+      done: ≥12 eye_of_ender
       state:
         world: lane
         dimension: overworld
@@ -918,7 +918,7 @@ routes:
         saturation: 5
         effects: []
         items:
-        - id: ender_eye
+        - id: eye_of_ender
           count: 16
           slot: hotbar.0
         - id: iron_pickaxe
@@ -964,7 +964,7 @@ routes:
         saturation: 5
         effects: []
         items:
-        - id: ender_eye
+        - id: eye_of_ender
           count: 12
           slot: hotbar.0
       where: Stronghold portal room

@@ -150,7 +150,7 @@ public final class Planner {
                 throw new Unplannable("making " + items.name() + " would need " + items.name() + " first");
             }
             try {
-                List<Way> ways = book.ways(items, avoid);
+                List<Way> ways = withoutRipeWheatIfCanGrow(book.ways(items, avoid), items);
                 if (ways.isEmpty()) {
                     throw new Unplannable(items);
                 }
@@ -255,6 +255,26 @@ public final class Planner {
 
         List<Step> steps() {
             return steps.values().stream().map(Pending::build).toList();
+        }
+
+        /**
+         * When seeds, a hoe, and bone meal are already on hand, planting beats roaming
+         * for ripe village wheat (lab grow-wheat steps).
+         */
+        private List<Way> withoutRipeWheatIfCanGrow(List<Way> ways, ItemSet items) {
+            if (!items.contains(Material.WHEAT) || ways.isEmpty() || !canGrowWheatHere()) {
+                return ways;
+            }
+            List<Way> filtered = ways.stream()
+                .filter(way -> !(way instanceof Mine mine && mine.ripe()))
+                .toList();
+            return filtered.isEmpty() ? ways : filtered;
+        }
+
+        private boolean canGrowWheatHere() {
+            return stock.count(ItemSet.of(Material.WHEAT_SEEDS)) > 0
+                && stock.count(HOES) > 0
+                && stock.count(ItemSet.of(Material.BONE_MEAL)) > 0;
         }
     }
 

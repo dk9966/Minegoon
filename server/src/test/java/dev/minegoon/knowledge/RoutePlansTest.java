@@ -49,7 +49,7 @@ class RoutePlansTest {
         assertEquals(Material.ENDER_PEARL, pearls.item());
         assertEquals(12, pearls.count());
         RoutePlans.Step barter = pearls.steps().getFirst();
-        assertTrue(barter.state().items().stream().anyMatch(stack -> stack.id().equals("gold_helmet")));
+        assertTrue(barter.state().items().stream().anyMatch(stack -> stack.id().equals("golden_helmet")));
     }
 
     private static RoutePlans shipped() throws IOException {

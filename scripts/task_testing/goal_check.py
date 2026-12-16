@@ -68,10 +68,28 @@ def _dimensions(record: dict[str, Any]) -> list[str]:
     return [str(p.get("dimension")) for p in record.get("samples") or [] if p.get("dimension")]
 
 
+_MILESTONE = re.compile(r"\[harness\] milestone:([a-z0-9_]+)")
+
+
+def _milestones(record: dict[str, Any]) -> set[str]:
+    found: set[str] = set()
+    for line in record.get("chat") or []:
+        m = _MILESTONE.search(str(line))
+        if m:
+            found.add(m.group(1))
+    return found
+
+
 def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:
     """Check a route-plan done condition that is not a plain inventory count."""
     outcome = str(record.get("outcome") or "").lower()
     kind = spec.get("kind")
+    if kind == "milestone":
+        want = str(spec.get("id", ""))
+        got = _milestones(record)
+        if want in got:
+            return ""
+        return f"milestone {want} not emitted (chat has {', '.join(sorted(got)) or 'none'}); outcome {outcome}"
     if kind == "unsupported":
         return f"goal not verifiable by harness ({spec.get('why')}); outcome {outcome}"
     if kind == "items":

@@ -202,6 +202,10 @@ public final class Gatherer {
         Prospector.Search search = prospector.search(step);
         while (count(step.item()) < target) {
             retreat.check();
+            if (body.main().call(this::biteToMend)) {
+                body.main().sleep(BITE_TICKS);
+                continue;
+            }
             List<UUID> prey = vision.creatures(step.mobs(), dropping(step.item()), 1);
             if (prey.isEmpty()) {
                 glance.run();

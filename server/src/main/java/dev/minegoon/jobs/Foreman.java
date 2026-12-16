@@ -227,6 +227,9 @@ public final class Foreman {
                 return board.task(taskId).orElseThrow();
             }
         }
+        if (goalAlreadyHeld(taskId)) {
+            return board.task(taskId).orElseThrow();
+        }
         work(taskId);
         return board.task(taskId).orElseThrow();
     }
@@ -582,11 +585,10 @@ public final class Foreman {
         if (!crew.retreat().needsMeal()) {
             feeding = false;
         } else if (!feeding && !task.goal().isEdible()) {
-            feeding = true;
-            if (decide(new Proposal(task, "I carry nothing to eat.", List.of(
-                    new Option("meal", "hunt something to eat first", "I have nothing to eat, so I'll hunt something first."),
-                    new Option("keep", "keep working and eat later", "")))).equals("meal")) {
+            if (body.main().call(this::shortOfFood)) {
+                feeding = true;
                 board.addFront(task.id(), new Step.Meal());
+                say("I need food, so I'll eat before I carry on.");
                 return true;
             }
         }
@@ -1016,6 +1018,9 @@ public final class Foreman {
     private void work(long taskId) {
         crew.prospector().orders(board.task(taskId).orElseThrow().search());
         while (true) {
+            if (goalAlreadyHeld(taskId)) {
+                return;
+            }
             Task task = board.task(taskId).orElseThrow();
             if (task.status() != Task.Status.ACTIVE) {
                 return;
@@ -1273,7 +1278,7 @@ public final class Foreman {
         db.log(task.id(), "need", needed.getMessage());
         return switch (needed.reason()) {
             case HUNGRY -> {
-                if (decide(new Proposal(task, needed.getMessage() + ".", List.of(
+                if (task.owner() != null && decide(new Proposal(task, needed.getMessage() + ".", List.of(
                         new Option("meal", "hunt something to eat", needed.getMessage() + ", so I'll hunt something to eat."),
                         new Option("back", "come back to the player", "")))).equals("back")) {
                     comeBack(task, needed.getMessage().toLowerCase());
@@ -1363,6 +1368,16 @@ public final class Foreman {
      * some ways out makes it impossible, it plans with every way instead. Returns
      * false only if no plan exists even then.
      */
+    /** Ends the task when the goal is already in the pack (lab kits, partial plan reuse). */
+    private boolean goalAlreadyHeld(long taskId) {
+        Task task = board.task(taskId).orElseThrow();
+        if (task.status() != Task.Status.ACTIVE || inspector.have(task.goalItems()) < task.count()) {
+            return false;
+        }
+        finish(taskId, Task.Status.DONE, null);
+        return true;
+    }
+
     private boolean replan(long taskId, Set<String> avoid) {
         if (underOpenSky()) {
             packed.remove(taskId);

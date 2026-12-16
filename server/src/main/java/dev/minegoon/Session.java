@@ -25,6 +25,7 @@ import dev.minegoon.chat.Effects;
 import dev.minegoon.chat.Peek;
 import dev.minegoon.chat.Watch;
 import dev.minegoon.agent.Supervisor;
+import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.memory.Notebook;
 import dev.minegoon.jobs.Inspector;
@@ -517,7 +518,12 @@ public final class Session {
             reactions, senses::player, List.of(senses.inventoryTool(), senses.lookAroundTool()), gear.all(),
             senses::state, fires, log, helper::name);
         notebook = new Notebook(db);
-        structures.whenSighting((world, sighting) -> notebook.rememberStructure(sighting, world), worldName);
+        structures.whenSighting((world, sighting) -> {
+            notebook.rememberStructure(sighting, world);
+            if ("nether_fortress".equals(sighting.name()) || "stronghold".equals(sighting.name())) {
+                HarnessMarks.milestone(helper, sighting.name());
+            }
+        }, worldName);
         foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
             shared.routePlans(), crew, steward, tutor, zones, results, db, notebook, log);
         gatherer.whenIdle(foreman::glance);

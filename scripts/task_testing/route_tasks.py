@@ -73,12 +73,12 @@ def parse_done_spec(done: str) -> dict[str, Any]:
     if "diamond" in text and "spawn" in text:
         m = re.search(r"(\d+)\s+diamond", text)
         return {"kind": "home_with", "item": "diamond", "count": int(m.group(1)) if m else 1, "radius": 8}
-    if "portal room" in text:
-        return {"kind": "unsupported", "why": "stronghold portal room located"}
-    if "structure seen" in text:
-        return {"kind": "unsupported", "why": "fortress structure seen or marked"}
-    if "kill_dragon" in text or "advancement" in text:
-        return {"kind": "unsupported", "why": "ender dragon killed"}
+    if "portal room" in text or "stronghold" in text and "located" in text:
+        return {"kind": "milestone", "id": "stronghold"}
+    if "fortress" in text and ("seen" in text or "marked" in text):
+        return {"kind": "milestone", "id": "nether_fortress"}
+    if "kill_dragon" in text or ("advancement" in text and "dragon" in text):
+        return {"kind": "milestone", "id": "ender_dragon"}
     if "," in text:
         needs = []
         for part in text.split(","):
@@ -252,8 +252,8 @@ def load_route_tasks() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
                 isolate["done_spec"] = done_spec
                 isolate["done_text"] = done_text
             if ask_step:
-                # Ask for the named activity; "get 1 oak_log" tested nothing (fix-loop-2b false passes).
-                isolate["said"] = title
+                # Ask for the named activity; use done_text for multi-item kit steps (fix-loop-2b iron kit).
+                isolate["said"] = done_text if done_spec and done_spec.get("kind") == "items" else title
 
             tasks[task_id] = TaskPlan(
                 id=task_id,

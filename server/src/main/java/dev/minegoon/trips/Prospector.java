@@ -622,7 +622,48 @@ public final class Prospector {
                 return;
             }
         }
+        if (escapeOverWater(checkpoint, worth, order)) {
+            remember();
+            return;
+        }
         throw new ActionFailed("I can't find a way out of here to new ground");
+    }
+
+    /**
+     * Open water with planks or a boat: row toward the compass bearing with the
+     * most unseen land instead of giving up (diamond_kit ocean spawns).
+     */
+    private boolean escapeOverWater(Checkpoint checkpoint, double[] worth, List<Integer> order) {
+        Pos feet = mover.feet();
+        if (!surroundedByWater(feet)) {
+            return false;
+        }
+        int reach = DEEP_FRONTIER * 2;
+        for (int direction : order) {
+            if (worth[direction] <= 0) {
+                continue;
+            }
+            int[] step = COMPASS[direction];
+            int distance = step[0] != 0 && step[1] != 0 ? (int) Math.round(reach * Math.sqrt(2)) : reach;
+            if (mover.walk(Goal.away(feet, step[0], step[1], distance), checkpoint)) {
+                heading = direction;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean surroundedByWater(Pos feet) {
+        WorldView view = vision.around();
+        if (shore(view, feet)) {
+            return true;
+        }
+        if (!view.covers(feet.x(), feet.z())) {
+            return false;
+        }
+        Material at = view.type(feet.x(), feet.y(), feet.z());
+        Material below = view.type(feet.x(), feet.y() - 1, feet.z());
+        return at == Material.WATER || below == Material.WATER;
     }
 
     /**
