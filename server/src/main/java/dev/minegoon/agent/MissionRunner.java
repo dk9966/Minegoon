@@ -10,7 +10,9 @@ import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.jobs.Mission.Line;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Task;
+import dev.minegoon.memory.Notebook;
 import dev.minegoon.models.ModelClient;
+import dev.minegoon.world.Pos;
 import dev.minegoon.models.ModelClient.ToolCall;
 import dev.minegoon.models.ModelFires;
 import java.io.IOException;
@@ -18,10 +20,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.Optional;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import org.bukkit.Location;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -107,6 +111,9 @@ public final class MissionRunner {
     private final LongSupplier clock;
     private final Supplier<String> helperName;
     private final ModelFires fires;
+    private final Notebook notebook;
+    private final Supervisor supervisor;
+    private final Supplier<Optional<Location>> here;
 
     /**
      * {@code tools} are what the helper can do; the runner adds write_plan,
@@ -115,6 +122,14 @@ public final class MissionRunner {
     public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
                          LongSupplier clock, Supplier<String> helperName, ModelFires fires) {
+        this(model, agent, missions, tools, state, met, say, clock, helperName, fires, null, null,
+            Optional::empty);
+    }
+
+    public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
+                         Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
+                         LongSupplier clock, Supplier<String> helperName, ModelFires fires, Notebook notebook,
+                         Supervisor supervisor, Supplier<Optional<Location>> here) {
         this.model = model;
         this.agent = agent;
         this.missions = missions;
@@ -126,6 +141,9 @@ public final class MissionRunner {
         this.clock = clock;
         this.helperName = helperName;
         this.fires = fires;
+        this.notebook = notebook;
+        this.supervisor = supervisor;
+        this.here = here == null ? Optional::empty : here;
     }
 
     /** Runs a mission until it ends, pauses, or the worker is interrupted. */
@@ -276,13 +294,38 @@ public final class MissionRunner {
                 : mission.plan().doneWhen().stream().map(Check::describe).collect(Collectors.joining("; ")))
                 .append('\n');
         }
-        if (!mission.log().isEmpty()) {
-            text.append("So far:\n").append(mission.log().stream().map(Line::describe)
-                .collect(Collectors.joining("\n"))).append('\n');
-        }
+        appendMemory(text, mission);
         text.append("Now ").append(toolbox.state()).append(".\n");
         text.append("Turn ").append(mission.turns() + 1).append(" of ").append(agent.maxTurns()).append('.');
         return text.toString();
+    }
+
+    private void appendMemory(StringBuilder text, Mission mission) {
+        String upcoming = mission.log().stream().filter(Line::isCall).reduce((a, b) -> b).map(Line::tool).orElse("");
+        if (notebook != null) {
+            here.get().ifPresent(location -> {
+                if (location.getWorld() != null) {
+                    String section = notebook.briefingSection(mission, Pos.of(location), location.getWorld().getName(),
+                        upcoming);
+                    if (!section.isBlank()) {
+                        text.append(section);
+                    }
+                }
+            });
+            List<Mission.Line> notes = mission.log().stream().filter(line -> !line.isCall()).toList();
+            for (int i = Math.max(0, notes.size() - 5); i < notes.size(); i++) {
+                text.append("note: ").append(notes.get(i).note()).append('\n');
+            }
+        } else if (!mission.log().isEmpty()) {
+            text.append("So far:\n").append(mission.log().stream().map(Line::describe)
+                .collect(Collectors.joining("\n"))).append('\n');
+        }
+        if (supervisor != null) {
+            String advisories = supervisor.advisoryBlock();
+            if (!advisories.isBlank()) {
+                text.append(advisories);
+            }
+        }
     }
 
     private Tool<Mission> writePlan() {

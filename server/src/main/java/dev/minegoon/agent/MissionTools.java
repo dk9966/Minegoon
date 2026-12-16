@@ -7,6 +7,8 @@ import dev.minegoon.chat.Commands;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
+import dev.minegoon.memory.Landmark;
+import dev.minegoon.memory.Notebook;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Request;
 import dev.minegoon.jobs.Step;
@@ -74,10 +76,17 @@ public final class MissionTools {
     private final Questions questions;
     private final Reactions reactions;
     private final Predicate<String> knownBiome;
+    private final Notebook notebook;
 
     public MissionTools(Foreman foreman, Foreman.Crew crew, MissionBoard missions, Inspector inspector, Vision vision,
                         Senses senses, Helper helper, Questions questions, Reactions reactions,
                         Predicate<String> knownBiome) {
+        this(foreman, crew, missions, inspector, vision, senses, helper, questions, reactions, knownBiome, null);
+    }
+
+    public MissionTools(Foreman foreman, Foreman.Crew crew, MissionBoard missions, Inspector inspector, Vision vision,
+                        Senses senses, Helper helper, Questions questions, Reactions reactions,
+                        Predicate<String> knownBiome, Notebook notebook) {
         this.foreman = foreman;
         this.crew = crew;
         this.missions = missions;
@@ -88,12 +97,18 @@ public final class MissionTools {
         this.questions = questions;
         this.reactions = reactions;
         this.knownBiome = knownBiome;
+        this.notebook = notebook;
     }
 
     public List<Tool<Mission>> all() {
-        return List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(), fight(), buildMobFarm(),
-            planPreview(), senses.lookAroundTool(), senses.inventoryTool(), say(), askPlayer(questions, reactions,
-            Questions.WAIT));
+        List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
+            fight(), buildMobFarm(), planPreview(), senses.lookAroundTool(), senses.inventoryTool(), say(),
+            askPlayer(questions, reactions, Questions.WAIT)));
+        if (notebook != null) {
+            tools.add(markPlace());
+            tools.add(pinNote());
+        }
+        return tools;
     }
 
     private Tool<Mission> getItems() {
@@ -278,6 +293,41 @@ public final class MissionTools {
                 } catch (Planner.Unplannable none) {
                     return Receipt.refused("plan_preview", "No plan: " + none.getMessage() + ".");
                 }
+            });
+    }
+
+    private Tool<Mission> markPlace() {
+        return Tool.of("mark_place", """
+            Saves the helper's current spot under a name, so it can be found later from anywhere in this world.""",
+            """
+            {"type": "object", "properties": {
+              "name": {"type": "string", "description": "A short name, such as camp, iron_cave, or home_portal"},
+              "kind": {"type": "string", "enum": ["base", "camp", "portal", "village", "resource", "structure", "other"],
+                       "description": "What kind of place this is"},
+              "note": {"type": "string", "description": "Optional detail, such as iron on the east wall"}
+            }, "required": ["name"]}""", (args, mission) -> {
+                if (!helper.online()) {
+                    throw new Args.Refused("not in the world");
+                }
+                var player = helper.player();
+                var world = player.getWorld();
+                Landmark.Kind kind = Landmark.Kind.parse(args.text("kind", "other"));
+                String name = args.text("name");
+                notebook.remember(new Landmark(name, kind, world.getName(), player.getX(), player.getY(),
+                    player.getZ(), args.text("note", ""), "agent", System.currentTimeMillis()));
+                return Receipt.confirmed("mark_place", "Saved " + name + ".");
+            });
+    }
+
+    private Tool<Mission> pinNote() {
+        return Tool.of("pin_note", """
+            Adds a short note that stays in every briefing until the mission ends, for facts the helper must not forget.""",
+            """
+            {"type": "object", "properties": {
+              "text": {"type": "string", "description": "One or two sentences"}
+            }, "required": ["text"]}""", (args, mission) -> {
+                notebook.pin(args.text("text"));
+                return Receipt.confirmed("pin_note", "Pinned.");
             });
     }
 

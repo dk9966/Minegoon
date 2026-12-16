@@ -42,6 +42,8 @@ public final class Structures {
     private final Path file;
     private final Logger log;
     private final List<Sighting> remembered = new ArrayList<>();
+    private java.util.function.BiConsumer<String, Sighting> onSighting = (world, sighting) -> { };
+    private String world = "";
 
     public Structures(Vision vision, List<Knowledge.Structure> structures, Path file, Logger log) {
         this.vision = vision;
@@ -92,6 +94,12 @@ public final class Structures {
         return sightings;
     }
 
+    /** Called for each new sighting, with the helper's world name. */
+    public void whenSighting(java.util.function.BiConsumer<String, Sighting> handler, String worldName) {
+        this.onSighting = handler == null ? (w, s) -> { } : handler;
+        this.world = worldName == null ? "" : worldName;
+    }
+
     /** Structures seen before, in sight or not, nearest to {@code from} first. */
     public synchronized List<Sighting> remembered(Set<String> wanted, Pos from, int within) {
         return remembered.stream()
@@ -107,6 +115,8 @@ public final class Structures {
             return;
         }
         remembered.addAll(fresh);
+        String here = world;
+        fresh.forEach(sighting -> onSighting.accept(here, sighting));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
