@@ -106,4 +106,9 @@ def openrouter_settings(data_dir: Path) -> tuple[str | None, str]:
                 key = line.split(":", 1)[1].strip().strip('"')
             if line.strip().startswith("url:"):
                 url = line.split(":", 1)[1].strip().strip('"')
+    # lab-config.yml stores the full endpoint (.../api/v1/chat/completions); callers append
+    # /chat/completions themselves, which gave HTTP 404 for vision and the premium judge.
+    url = url.rstrip('/')
+    if url.endswith('/chat/completions'):
+        url = url[: -len('/chat/completions')]
     return key, url

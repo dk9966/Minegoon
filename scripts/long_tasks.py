@@ -817,6 +817,11 @@ def jdk_home() -> Path:
     homes = sorted(Path.home().joinpath(".local/jdks").glob("jdk-*/Contents/Home/bin/java"))
     homes += sorted(Path.home().joinpath(".gradle/jdks").glob("*/bin/java"))
     if not homes:
+        # agents-1: the system JDK 25 lives under /usr/lib/jvm.
+        system = sorted(Path("/usr/lib/jvm").glob("java-25-openjdk*"))
+        system = [h for h in system if (h / "bin" / "javac").exists()]
+        if system:
+            return system[-1].resolve()
         raise SystemExit("No JDK 25 in ~/.local/jdks or ~/.gradle/jdks, and the Java on PATH is too old to build.")
     return homes[-1].resolve().parents[1]
 

@@ -244,7 +244,7 @@ def run_pass(
                 iso = step.isolate
                 if not iso:
                     continue
-                    step_task = task_from_spec(f"{task_id}:{step.id}", iso, mode="step", step=step)
+                step_task = task_from_spec(f"{task_id}:{step.id}", iso, mode="step", step=step)
                 for repeat in range(1, REPEATS + 1):
                     lt.say(f"[task-tests] {task_id} step {step.id} r{repeat}/{REPEATS}")
                     if repeat > 1:

@@ -87,7 +87,7 @@ def merge_harness_into_lane(lane_plugin_dir: Path) -> None:
         connection.execute("ATTACH DATABASE ? AS harness", (str(HARNESS_DB),))
         connection.execute("""
             INSERT INTO failure_index(action_key, situation, cause_class, lesson, count, last_at)
-            SELECT action_key, situation, cause_class, lesson, count, last_at FROM harness.failure_index
+            SELECT action_key, situation, cause_class, lesson, count, last_at FROM harness.failure_index WHERE true
             ON CONFLICT(action_key, situation, cause_class) DO UPDATE SET
               count=MAX(failure_index.count, excluded.count),
               lesson=CASE WHEN excluded.lesson != '' THEN excluded.lesson ELSE failure_index.lesson END,

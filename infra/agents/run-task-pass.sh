@@ -40,7 +40,10 @@ if [[ "${TASK_TEST_LOOP_ALLOWED:-}" != "1" ]]; then
   }
 fi
 
-ulimit -v $((6144 * 1024)) 2>/dev/null || true
+# ulimit -v caps virtual address space, which stops the JVM from reserving metaspace
+# ("insufficient memory ... Failed to reserve memory for metaspace"). The systemd
+# scope MemoryMax=6G below is the real memory cap.
+# ulimit -v $((6144 * 1024)) 2>/dev/null || true
 
 run_tests() {
   case "$MODE" in
@@ -50,8 +53,13 @@ run_tests() {
   esac
 }
 
-if command -v systemd-run >/dev/null 2>&1; then
+export MODE PASS_ID
+export TASK_PASS_ID="$PASS_ID"
+if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope true >/dev/null 2>&1; then
   nice -n 10 systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 \
+    bash -c "$(declare -f run_tests); run_tests"
+elif command -v systemd-run >/dev/null 2>&1 && systemd-run --scope true >/dev/null 2>&1; then
+  nice -n 10 systemd-run --scope -p MemoryMax=6G -p MemorySwapMax=0 \
     bash -c "$(declare -f run_tests); run_tests"
 else
   nice -n 10 bash -c "$(declare -f run_tests); run_tests"

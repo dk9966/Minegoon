@@ -2,8 +2,13 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
-from .plans import CATALOG
+try:
+    from .plans import CATALOG
+except ImportError:  # run as a script: python3 scripts/task_testing/plans_gate.py
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from plans import CATALOG
 
 
 def plans_status() -> dict:

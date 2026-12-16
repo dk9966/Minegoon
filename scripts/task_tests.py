@@ -184,7 +184,7 @@ def main() -> None:
         sys.exit(1)
 
     if command == "quick":
-        pass_id = "quick"
+        pass_id = os.environ.get("TASK_PASS_ID") or "quick"
         apply_full_stack_defaults()
         os.environ["TASK_TEST_REPEATS"] = "1"
         task_ids = ["suite_stone_pickaxe__0", "suite_bread__0"]
@@ -228,6 +228,7 @@ def main() -> None:
 
     repeats = int(os.environ.get("TASK_TEST_REPEATS", os.environ.get("REPEATS", "3")))
     lt.say(f"Task pass {pass_id}: {len(task_ids)} tasks, mode={mode}, repeats={repeats}")
+    lt.ensure_template(jar)  # agents-1: fresh checkout has no infra/lab/template yet
     records = run_pass(
         pass_id=str(pass_id),
         task_ids=task_ids,
