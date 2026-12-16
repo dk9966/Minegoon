@@ -47,6 +47,17 @@ public final class WorldTravel {
     private static final int EYE_WALK_BLOCKS = 120;
     private static final int MAX_EYE_THROWS = 24;
     private static final int STRONGHOLD_SEARCH_RADIUS = 128;
+    private static final int EYE_STALL_TICKS = 6;
+    private static final double EYE_PLUNGE_Y = -0.12;
+    private static final double EYE_STALL_SPEED = 0.025;
+    private static final double EYE_FLIP_DOT = -0.25;
+    private static final double EYE_SHRINK_RATIO = 0.55;
+    private static final double EYE_MIN_TRAVEL_COMPARE = 10;
+    private static final int DIG_LEGS = 8;
+    private static final int DIG_STAIRS_PER_LEG = 16;
+    private static final Set<Material> STRONGHOLD_BLOCKS = EnumSet.of(
+        Material.STONE_BRICKS, Material.MOSSY_STONE_BRICKS, Material.CRACKED_STONE_BRICKS,
+        Material.END_PORTAL_FRAME);
     /** Ten obsidian, no corner blocks: 4-high sides and a two-block lintel over a 2×3 opening. */
     private static final int[][] OBSIDIAN_FRAME = {
         {0, 0}, {0, 1}, {0, 2}, {0, 3},
@@ -62,6 +73,9 @@ public final class WorldTravel {
     private final Helper helper;
     private final Miner miner;
     private final Tunneler tunneler;
+    /** Horizontal bearing of the last eye flight, for spotting a direction flip overhead. */
+    private Vector lastEyeHoriz = null;
+    private double lastEyeHorizTravel = 0;
 
     public WorldTravel(Body body, Mover mover, Pickup pickup, Vision vision, Structures structures, Helper helper,
                        Miner miner, Tunneler tunneler) {
@@ -113,20 +127,24 @@ public final class WorldTravel {
     /** Throws eyes of ender, walks toward where they fly, and keeps going until a stronghold is recognised. */
     public void locateStronghold(int eyesBudget) {
         int budget = Math.max(1, Math.min(eyesBudget, MAX_EYE_THROWS));
+        lastEyeHoriz = null;
+        lastEyeHorizTravel = 0;
         dismountBoat();
         for (int attempt = 0; attempt < budget; attempt++) {
             if (body.main().call(this::strongholdInSight)) {
                 HarnessMarks.milestone(helper, "stronghold");
                 return;
             }
-            Vector toward = throwEyeDirection();
-            if (toward == null) {
+            EyeObservation eye = observeEyeThrow();
+            if (eye == null) {
                 throw new ActionFailed("has no eyes of ender left to throw");
             }
-            walkToward(toward, EYE_WALK_BLOCKS);
+            walkToward(eye.walkDirection(), EYE_WALK_BLOCKS);
             body.main().sleep(20);
             pickupNearbyEyes();
-            digTowardStrongholdIfNear();
+            if (eye.digDown()) {
+                digAfterEyeUnderground();
+            }
         }
         if (body.main().call(this::strongholdInSight)) {
             HarnessMarks.milestone(helper, "stronghold");
@@ -153,27 +171,59 @@ public final class WorldTravel {
         return !structures.inSight(Set.of("stronghold")).isEmpty();
     }
 
-    /** Spawn and track one eye on the main thread; watch its flight on the worker thread. */
-    private Vector throwEyeDirection() {
+    /**
+     * Watches one thrown eye and infers walk direction plus whether to dig down the
+     * way players do when the eye drops, stalls, flips, or flies a shorter hop.
+     */
+    private EyeObservation observeEyeThrow() {
         LaunchedEye launched = body.main().call(this::launchEye);
         if (launched == null) {
             return null;
         }
         Vector travel = launched.fallback();
+        double horizTravel = 0;
+        boolean plunged = false;
+        int stallTicks = 0;
         for (int tick = 0; tick < 80; tick++) {
             body.main().sleep(1);
-            Vector sample = body.main().call(() -> eyeTravel(launched.id()));
-            if (sample != null) {
-                travel = sample;
+            EyeSample sample = body.main().call(() -> sampleEye(launched));
+            if (sample == null) {
+                break;
             }
-            if (body.main().call(() -> eyeFinished(launched.id()))) {
+            if (sample.horizontal() != null) {
+                travel = sample.horizontal();
+            }
+            horizTravel = Math.max(horizTravel, sample.horizFromThrow());
+            if (sample.velocityY() < EYE_PLUNGE_Y) {
+                plunged = true;
+            }
+            if (sample.horizontalSpeed() < EYE_STALL_SPEED) {
+                stallTicks++;
+            } else {
+                stallTicks = 0;
+            }
+            if (sample.finished()) {
                 break;
             }
         }
-        return travel;
+        boolean stalled = stallTicks >= EYE_STALL_TICKS;
+        boolean flipped = lastEyeHoriz != null && lastEyeHoriz.dot(travel) < EYE_FLIP_DOT;
+        boolean shrank = lastEyeHorizTravel >= EYE_MIN_TRAVEL_COMPARE
+            && horizTravel < lastEyeHorizTravel * EYE_SHRINK_RATIO;
+        boolean digDown = plunged || stalled || flipped || shrank;
+        lastEyeHorizTravel = horizTravel;
+        lastEyeHoriz = travel.clone();
+        return new EyeObservation(travel, digDown);
     }
 
-    private record LaunchedEye(UUID id, Vector fallback) {
+    private record EyeObservation(Vector walkDirection, boolean digDown) {
+    }
+
+    private record LaunchedEye(UUID id, Vector fallback, Pos origin) {
+    }
+
+    private record EyeSample(Vector horizontal, double horizFromThrow, double velocityY, double horizontalSpeed,
+                             boolean finished) {
     }
 
     /** Main thread only: throw one eye toward the stronghold. */
@@ -207,29 +257,26 @@ public final class WorldTravel {
         } else {
             fallback.normalize();
         }
-        return new LaunchedEye(signal.getUniqueId(), fallback);
+        return new LaunchedEye(signal.getUniqueId(), fallback, Pos.of(player.getLocation()));
     }
 
-    private Vector eyeTravel(UUID signalId) {
-        EnderSignal signal = body.player().getWorld().getEntity(signalId) instanceof EnderSignal eye ? eye : null;
-        if (signal == null || !signal.isValid()) {
-            return null;
+    /** Main thread: one read of the flying eye relative to where it was thrown. */
+    private EyeSample sampleEye(LaunchedEye launched) {
+        EnderSignal signal = body.player().getWorld().getEntity(launched.id()) instanceof EnderSignal eye ? eye : null;
+        boolean finished = signal == null || !signal.isValid() || signal.isDead();
+        if (finished) {
+            return new EyeSample(null, 0, 0, 0, true);
         }
+        Location at = signal.getLocation();
+        Pos origin = launched.origin();
+        double horizFromThrow = Math.hypot(at.getX() - origin.x() - 0.5, at.getZ() - origin.z() - 0.5);
         Vector velocity = signal.getVelocity();
-        if (velocity.lengthSquared() < 1e-4) {
-            return null;
+        double horizontalSpeed = Math.hypot(velocity.getX(), velocity.getZ());
+        Vector horizontal = null;
+        if (horizontalSpeed >= 1e-4) {
+            horizontal = new Vector(velocity.getX(), 0, velocity.getZ()).normalize();
         }
-        Vector horizontal = new Vector(velocity.getX(), 0, velocity.getZ());
-        if (horizontal.lengthSquared() < 1e-6) {
-            return null;
-        }
-        horizontal.normalize();
-        return horizontal;
-    }
-
-    private boolean eyeFinished(UUID signalId) {
-        return !(body.player().getWorld().getEntity(signalId) instanceof EnderSignal signal)
-            || !signal.isValid() || signal.isDead();
+        return new EyeSample(horizontal, horizFromThrow, velocity.getY(), horizontalSpeed, false);
     }
 
     private int countFrameObsidian(Pos anchor) {
@@ -269,23 +316,45 @@ public final class WorldTravel {
         return best;
     }
 
-    private void digTowardStrongholdIfNear() {
+    /**
+     * Staircase down after the eye showed the stronghold is below: scan for stone brick
+     * or portal frame, then walk toward what vision finds. No structure locator.
+     */
+    private void digAfterEyeUnderground() {
         if (!tunneler.armed()) {
             return;
         }
-        Location bearing = body.main().call(() -> strongholdTarget(body.player().getLocation()));
-        if (bearing == null) {
+        if (recognizeStrongholdBlocks()) {
             return;
         }
+        for (int leg = 0; leg < DIG_LEGS; leg++) {
+            Pos feet = mover.feet();
+            if (feet.y() <= 6) {
+                break;
+            }
+            int aim = feet.y() - 12;
+            if (!tunneler.down(Math.max(aim, 4), DIG_STAIRS_PER_LEG, Checkpoint.NONE)) {
+                break;
+            }
+            if (recognizeStrongholdBlocks()) {
+                return;
+            }
+        }
+    }
+
+    /** True when stronghold blocks are in sight and the helper is heading toward them. */
+    private boolean recognizeStrongholdBlocks() {
+        List<Pos> seen = body.main().call(() -> vision.blocks(STRONGHOLD_BLOCKS, 48, candidate -> true));
+        if (seen.isEmpty()) {
+            return false;
+        }
+        HarnessMarks.milestone(helper, "stronghold");
         Pos feet = mover.feet();
-        double horiz = Math.hypot(bearing.getX() - feet.x(), bearing.getZ() - feet.z());
-        if (horiz > 64) {
-            return;
-        }
-        int down = bearing.getBlockY() - 4;
-        if (feet.y() > down + 8) {
-            tunneler.down(Math.max(down, -48), 24, Checkpoint.NONE);
-        }
+        Pos nearest = seen.stream()
+            .min((a, b) -> Double.compare(a.distanceSquared(feet), b.distanceSquared(feet)))
+            .orElseThrow();
+        mover.walk(Goal.near(nearest, 4), Checkpoint.NONE);
+        return true;
     }
 
     private void clearPortalInterior(Pos anchor) {
@@ -305,7 +374,10 @@ public final class WorldTravel {
         }
     }
 
-    /** Stronghold location for the thrown entity only; never shown to the model or player. */
+    /**
+     * Stronghold location used only to aim the {@link EnderSignal} entity's flight.
+     * Never used for walking, distance checks, or digging depth.
+     */
     private Location strongholdTarget(Location from) {
         World world = from.getWorld();
         StructureType type = StructureType.STRONGHOLD;
