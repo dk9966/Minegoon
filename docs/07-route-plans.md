@@ -30,7 +30,9 @@ The plugin logs a matching route on `get` plan (`route` job line). Missions see 
 | Diamonds | Four short lab routes | One `get 3 diamond`; deep kit + caves | Return path, worn picks |
 | Ender chain | Eight standalone tasks; pearls via piglin barter + gold armor | Not in MVP / lab (Nether off) | N/A until dimensions ship |
 
-Pearls: **primary** piglin barter (`ender_piglin_pearls`); endermen only as fallback in prose.
+Pearls: **primary** piglin barter (`ender_piglin_pearls`) in full gold armor; endermen only as fallback in prose.
+
+**Fortress:** `ender_find_fortress` — pie-ray via mission tool `spawner_profiler` (profiler block-entity signal, no coords); triangulate by rotating/walking chunk borders; default travel nether **±X** when no signal. **Stronghold:** `ender_locate_stronghold` — **eyes of ender only** (throw, walk hundreds of blocks, triangulate; pick up drops; dig down when eye falls).
 
 ## Suggested run order
 

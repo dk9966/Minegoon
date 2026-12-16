@@ -23,7 +23,7 @@ class KnowledgeTest {
         Knowledge knowledge = shipped();
         assertEquals(List.of(), knowledge.problems(biome -> true, thing -> true));
         Find iron = knowledge.find(List.of("iron_ore"));
-        assertEquals(List.of(Way.CAVE, Way.CLIFF, Way.CAVERN), iron.ways());
+        assertEquals(List.of(Way.CAVE, Way.CAVERN, Way.CLIFF), iron.ways());
         assertEquals(16, iron.best());
         assertEquals("deep", knowledge.find(List.of("diamond_ore")).trip());
         assertTrue(knowledge.structureNames().contains("village"));

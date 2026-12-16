@@ -8,7 +8,9 @@ import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Bestiary;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.trips.SpawnerSense;
 import dev.minegoon.trips.Vitals;
+import dev.minegoon.world.Pos;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Structures;
 import dev.minegoon.world.Vision;
@@ -37,6 +39,8 @@ public final class Senses {
     private static final int BLOCKS = 16;
     private static final int BIOMES = 8;
     private static final double NEARBY = 24;
+    /** Blocks — spawner block entities roughly match render-distance loading for pie-ray. */
+    private static final double SPAWNER_PROBE = 128;
 
     private final MainThread main;
     private final Helper helper;
@@ -149,6 +153,27 @@ public final class Senses {
     public <C> Tool<C> inventoryTool() {
         return Tool.of("inventory", "Says everything the helper is holding.",
             (args, context) -> Receipt.confirmed("inventory", inventory()));
+    }
+
+    /** Pie-ray style spawner signal for nether fortress finding (no spawner coordinates). */
+    public String spawnerProfiler() {
+        if (!main.call(helper::online)) {
+            return "Not in the world.";
+        }
+        return main.call(() -> {
+            Player player = helper.player();
+            List<Pos> spawners = vision.blocks(EnumSet.of(Material.SPAWNER), 48, candidate -> true);
+            return SpawnerSense.describe(player, spawners, SPAWNER_PROBE);
+        });
+    }
+
+    public <C> Tool<C> spawnerProfilerTool() {
+        return Tool.of("spawner_profiler", """
+            Reports whether mob spawner block entities are loaded in render range and how strong the signal \
+            is in the direction the helper faces — like the F3 profiler pie chart block-entity slice, without \
+            giving coordinates. Use in the Nether to pie-ray toward a fortress spawner: rotate, walk across \
+            chunk borders, re-sample. When there is no signal, travel along the nether X axis by default.""",
+            (args, context) -> Receipt.confirmed("spawner_profiler", spawnerProfiler()));
     }
 
     private List<String> creatures() {

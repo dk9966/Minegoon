@@ -44,6 +44,12 @@
 #               for exposed diamond; when one tunnel is bare, find another tunnel
 #               at the same depth (pathfinding may break a few blocks — not strip/
 #               branch mining).
+#   ender_find_fortress  Nether pie-ray (spawner_profiler tool): rotate/move while
+#               watching spawner block-entity signal; triangulate toward blaze spawner;
+#               default walk on nether X when no signal. Confirm nether_fortress marks.
+#   ender_locate_stronghold  Eyes of ender only: throw, walk ~hundreds of blocks,
+#               throw again to triangulate; pick up dropped eyes; dig when eye falls
+#               downward — portal room below.
 
 find:
   coal_ore:     {y: [0, 320],   best: 96,  ways: [cliff, peak, cave]}
@@ -172,6 +178,7 @@ structures:
   igloo:          {need: 2, marks: {snow_block: 1, white_carpet: 1, redstone_torch: 1}}
   ocean_monument: {need: 2, marks: {prismarine_bricks: 2, dark_prismarine: 2, sea_lantern: 1}}
   stronghold:     {need: 2, marks: {end_portal_frame: 2, stone_bricks: 1, iron_bars: 1, cracked_stone_bricks: 1}}
+  nether_fortress: {need: 2, marks: {nether_bricks: 2, nether_brick_fence: 1, nether_wart: 1}}
   ancient_city:   {need: 2, marks: {reinforced_deepslate: 2, sculk_shrieker: 1, deepslate_tiles: 1}}
   trial_chambers: {need: 2, marks: {trial_spawner: 2, vault: 2, tuff_bricks: 1, chiseled_tuff: 1}}
   trail_ruins:    {need: 2, marks: {suspicious_gravel: 1, mud_bricks: 1}}

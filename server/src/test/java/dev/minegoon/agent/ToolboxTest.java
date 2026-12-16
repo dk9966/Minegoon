@@ -27,7 +27,7 @@ class ToolboxTest {
     /** Building the tools touches none of what they act on. */
     private static final List<Tool<Mission>> MISSION = new MissionTools(null, null, null, null, null, null,
         new Senses(null, null, null, null, null, null), null, new Questions((player, asked) -> { }),
-        null, Set.of("plains")::contains).all();
+        null, Set.of("plains")::contains, null).all();
     private static final List<Tool<Heard>> DESK = new DeskTools(null, null, null,
         new Senses(null, null, null, null, null, null), null).all((heard, asked, started) -> { });
 
@@ -66,7 +66,7 @@ class ToolboxTest {
     void searchOrdersAreCheckedLikeAdvice() {
         Toolbox<Mission> toolbox = new Toolbox<>(MISSION, () -> "");
         assertRefused(toolbox, "get_items", search("{\"ways\": [\"dig\"], \"biomes\": [\"plains\"]}"),
-            "no item called not_a_thing");
+            "no search move called dig");
         assertRefused(toolbox, "get_items", search("{\"ways\": [\"visit\"]}"), "no search move called visit");
         assertRefused(toolbox, "get_items", search("{\"ways\": [\"teleport\"]}"), "no search move called teleport");
         assertRefused(toolbox, "get_items", search("{\"biomes\": [\"moon\"]}"), "no biome called moon");

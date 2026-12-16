@@ -100,8 +100,8 @@ public final class MissionTools {
 
     public List<Tool<Mission>> all() {
         List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
-            fight(), buildMobFarm(), planPreview(), senses.lookAroundTool(), senses.inventoryTool(), say(),
-            askPlayer(questions, reactions, Questions.WAIT)));
+            fight(), buildMobFarm(), planPreview(), senses.lookAroundTool(), senses.inventoryTool(),
+            senses.spawnerProfilerTool(), say(), askPlayer(questions, reactions, Questions.WAIT)));
         if (notebook != null) {
             tools.add(markPlace());
             tools.add(pinNote());

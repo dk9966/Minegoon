@@ -743,7 +743,7 @@ routes:
     estimate_seconds: 240
     timeout_seconds: 330
   ender_find_fortress:
-    summary: Find a nether fortress and note it.
+    summary: Pie-ray blaze spawners (profiler signal), triangulate, reach fortress.
     steps:
     - title: Spot fortress
       done: fortress structure seen or marked
@@ -769,13 +769,22 @@ routes:
         - id: cooked_beef
           count: 8
           slot: hotbar.1
-      where: Walk nether along X or Z; look for nether bricks
-      fallback: ''
-      pitfalls: No fortress code path yet
-      estimate_seconds: 480
-      timeout_seconds: 600
-    estimate_seconds: 480
-    timeout_seconds: 600
+        - id: torch
+          count: 32
+          slot: hotbar.2
+      where: >-
+        Use spawner_profiler (F3 pie-chart equivalent): only eyes-of-ender-free — detect loaded mob spawner block
+        entities in render range and how strong the signal is in the direction you face (no coordinates). Rotate
+        and walk; cross chunk borders and re-sample like pie-ray until you know which way the blaze spawner lies,
+        then travel that way until nether bricks / fortress are in sight. When profiler says none, default travel
+        along nether +X or -X (fortresses tend to line up on X). Treasure bastions can false-positive; confirm
+        with nether brick structure before marking done.
+      fallback: If signal stays none after ~400 blocks on X, try -X then ±Z; mark landmark when bricks seen
+      pitfalls: Bastion spawner false positive; chunk-load delay — re-sample after standing still
+      estimate_seconds: 540
+      timeout_seconds: 720
+    estimate_seconds: 540
+    timeout_seconds: 720
   ender_blaze_rods:
     goal:
       item: blaze_rod
@@ -894,7 +903,7 @@ routes:
     estimate_seconds: 60
     timeout_seconds: 90
   ender_locate_stronghold:
-    summary: Throw eyes; triangulate stronghold.
+    summary: Locate stronghold with eyes of ender only (throw, triangulate, dig).
     steps:
     - title: Find stronghold
       done: stronghold portal room located
@@ -912,13 +921,30 @@ routes:
         - id: ender_eye
           count: 16
           slot: hotbar.0
-      where: Throw eyes; follow toward stronghold
-      fallback: Bring extra eyes for breaks
-      pitfalls: Eye breaks on throw
-      estimate_seconds: 480
-      timeout_seconds: 630
-    estimate_seconds: 480
-    timeout_seconds: 630
+        - id: iron_pickaxe
+          count: 1
+          slot: hotbar.1
+        - id: torch
+          count: 32
+          slot: hotbar.2
+        - id: stone_sword
+          count: 1
+          slot: hotbar.3
+        - id: shield
+          count: 1
+          slot: off_hand
+      where: >-
+        No other locating — only eyes of ender. Throw an eye, note the direction it flies; walk a few hundred
+        blocks, throw again and triangulate toward the intersection (or keep following successive throws). Pick up
+        eyes when they drop (they can break on throw). When an eye drops downward or hovers near you, you are above
+        the stronghold — dig down carefully to the portal room. Do not use compass tricks or external structure
+        maps; eyes only.
+      fallback: Craft or bring more eyes if inventory short; spiral dig with torches if silverfish room
+      pitfalls: Eye breaks; stronghold under mountains — dig straight down only after downward eye
+      estimate_seconds: 600
+      timeout_seconds: 780
+    estimate_seconds: 600
+    timeout_seconds: 780
   ender_activate_portal:
     summary: Fill end portal frames with eyes and enter End.
     steps:
