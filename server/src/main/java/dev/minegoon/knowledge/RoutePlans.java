@@ -85,6 +85,10 @@ public final class RoutePlans {
             return item != null && item == goal && amount == count;
         }
 
+        boolean matches(ItemSet goals, int amount) {
+            return item != null && goals.contains(item) && amount == count;
+        }
+
         /** State before the route: route block, else first step. */
         public WorldState initialState() {
             if (state != null && state.hasPosition()) {
@@ -135,10 +139,7 @@ public final class RoutePlans {
     }
 
     public Optional<Route> forGoal(ItemSet items, int count) {
-        if (items.members().size() != 1) {
-            return Optional.empty();
-        }
-        return forGoal(items.members().iterator().next(), count);
+        return routes.stream().filter(route -> route.matches(items, count)).findFirst();
     }
 
     public Optional<Route> byId(String id) {

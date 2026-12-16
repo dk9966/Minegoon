@@ -79,11 +79,11 @@ public final class Args {
     /** An item id such as oak_log, or a plain name such as "oak logs". */
     public Material item(String name) {
         String words = text(name);
-        Material item = ItemSet.parse(words);
-        if (item == null) {
+        ItemSet items = ItemSet.resolve(words).orElse(null);
+        if (items == null) {
             throw new Refused("there is no item called " + words + "; use a Minecraft item id such as oak_log");
         }
-        return item;
+        return items.first();
     }
 
     public List<String> texts(String name) {

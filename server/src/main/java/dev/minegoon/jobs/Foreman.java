@@ -516,8 +516,10 @@ public final class Foreman {
     }
 
     /** What the helper would do for this request, given what it holds now. */
-    public List<Step> preview(Material goal, int count) throws Planner.Unplannable {
-        return planner.plan(ItemSet.of(goal), count, body.main().call(this::inventory), Set.of());
+    public List<Step> preview(String itemWords, int count) throws Planner.Unplannable {
+        ItemSet goals = ItemSet.resolve(itemWords)
+            .orElseThrow(() -> Planner.Unplannable.unknown("unknown item " + itemWords));
+        return planner.plan(goals, count, body.main().call(this::inventory), Set.of());
     }
 
     /** Stops the worker without changing any task, so an active task resumes after a restart. */
@@ -888,6 +890,9 @@ public final class Foreman {
      * does not have to come back up for more halfway.
      */
     private boolean supply(Task task, Job job) {
+        if (job.step() instanceof Step.Craft || job.step() instanceof Step.Smelt) {
+            return false;
+        }
         if (!inTheWorld(job.step()) || !supplied.add(job.id())) {
             return false;
         }
@@ -1017,7 +1022,12 @@ public final class Foreman {
             }
             Optional<Job> next = board.next(taskId);
             if (next.isEmpty()) {
-                finish(taskId, Task.Status.DONE, null);
+                if (inspector.have(task.goalItems()) >= task.count()) {
+                    finish(taskId, Task.Status.DONE, null);
+                } else {
+                    finish(taskId, Task.Status.BLOCKED, "finished the plan but only have "
+                        + inspector.have(task.goalItems()) + " of " + task.describe());
+                }
                 return;
             }
             Job job = next.get();
@@ -1382,7 +1392,8 @@ public final class Foreman {
     private List<Step> steps(long taskId, Set<String> avoid) throws Planner.Unplannable {
         Task task = board.task(taskId).orElseThrow();
         List<Step> steps = planner.plan(task.goalItems(), task.count(), body.main().call(this::inventory), avoid);
-        return task.missionId() == null ? steps : steps.stream().filter(step -> !(step instanceof Step.Deliver)).toList();
+        boolean skipHandover = task.missionId() != null || task.owner() == null;
+        return skipHandover ? steps.stream().filter(step -> !(step instanceof Step.Deliver)).toList() : steps;
     }
 
     private void adopt(long taskId, Set<String> avoid, List<Step> steps) {

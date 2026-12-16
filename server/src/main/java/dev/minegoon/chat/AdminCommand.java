@@ -114,13 +114,13 @@ public final class AdminCommand implements TabExecutor {
             sender.sendMessage("Usage: /minegoon plan, or /minegoon plan <count> <item> to preview the steps");
             return;
         }
-        Material goal = ItemSet.parse(String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
-        if (goal == null) {
+        String itemWords = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
+        if (ItemSet.resolve(itemWords).isEmpty()) {
             sender.sendMessage("Unknown item.");
             return;
         }
         try {
-            List<Step> steps = foreman.preview(goal, Integer.parseInt(args[0]));
+            List<Step> steps = foreman.preview(itemWords, Integer.parseInt(args[0]));
             for (int i = 0; i < steps.size(); i++) {
                 sender.sendMessage((i + 1) + ". " + steps.get(i).describe());
             }

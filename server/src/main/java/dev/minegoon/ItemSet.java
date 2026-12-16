@@ -7,16 +7,20 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 
 /**
  * Items that are interchangeable for a need, such as any planks for a crafting
  * table. A single item is a set of one.
  */
 public record ItemSet(Set<Material> members) {
+
+    private static final String SET_PREFIX = "set|";
 
     public ItemSet {
         if (members.isEmpty()) {
@@ -84,13 +88,93 @@ public record ItemSet(Set<Material> members) {
 
     /** Turns chat words such as "Diamonds", "potatoes" or "oak log" into an item, if one exists. */
     public static Material parse(String words) {
+        return resolve(words).filter(ItemSet::single).map(ItemSet::first).orElse(null);
+    }
+
+    /**
+     * Resolves a player or harness name to one item or an interchangeable family
+     * (any log, any planks, any wool color, and similar).
+     */
+    public static Optional<ItemSet> resolve(String words) {
+        if (words == null || words.isBlank()) {
+            return Optional.empty();
+        }
         String name = words.trim().toUpperCase(Locale.ROOT).replace(' ', '_').replace("MINECRAFT:", "");
         for (String candidate : List.of(name, name.replaceFirst("S$", ""), name.replaceFirst("ES$", ""))) {
             Material material = Material.getMaterial(candidate);
             if (material != null && material.isItem() && !material.isAir() && !material.isLegacy()) {
-                return material;
+                return Optional.of(ItemSet.of(material));
             }
         }
-        return null;
+        return family(name.toLowerCase(Locale.ROOT));
+    }
+
+    /** One concrete item for trip-setup fixtures when a family name is given. */
+    public static Material materialForSetup(String name) {
+        return resolve(name).map(ItemSet::first).orElse(null);
+    }
+
+    public String storageKey() {
+        if (single()) {
+            return first().name();
+        }
+        return SET_PREFIX + members.stream().map(Material::name).sorted().collect(Collectors.joining(","));
+    }
+
+    public static ItemSet fromStorage(String key) {
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("empty goal key");
+        }
+        if (key.startsWith(SET_PREFIX)) {
+            String[] parts = key.substring(SET_PREFIX.length()).split(",");
+            EnumSet<Material> materials = EnumSet.noneOf(Material.class);
+            for (String part : parts) {
+                materials.add(Material.valueOf(part));
+            }
+            return new ItemSet(materials);
+        }
+        return ItemSet.of(Material.valueOf(key));
+    }
+
+    private static Optional<ItemSet> family(String norm) {
+        Optional<ItemSet> fromTag = switch (norm) {
+            case "log", "logs" -> tag(Tag.LOGS);
+            case "plank", "planks" -> tag(Tag.PLANKS);
+            case "wool" -> tag(Tag.WOOL);
+            case "sapling", "saplings" -> tag(Tag.SAPLINGS);
+            case "boat", "boats" -> tag(Tag.ITEMS_BOATS);
+            case "door", "doors" -> tag(Tag.WOODEN_DOORS);
+            case "trapdoor", "trapdoors" -> tag(Tag.WOODEN_TRAPDOORS);
+            case "fence", "fences" -> tag(Tag.WOODEN_FENCES);
+            case "button", "buttons" -> tag(Tag.WOODEN_BUTTONS);
+            case "pressure_plate", "pressure_plates" -> tag(Tag.WOODEN_PRESSURE_PLATES);
+            case "sign", "signs" -> tag(Tag.ALL_SIGNS);
+            case "slab", "slabs" -> tag(Tag.WOODEN_SLABS);
+            case "stairs", "stair", "wooden_stairs" -> tag(Tag.WOODEN_STAIRS);
+            case "leaves", "leaf" -> tag(Tag.LEAVES);
+            case "carpet", "carpets" -> tag(Tag.WOOL_CARPETS);
+            default -> Optional.empty();
+        };
+        if (fromTag.isPresent()) {
+            return fromTag;
+        }
+        if (norm.endsWith("_log") || norm.endsWith("_logs")) {
+            return tag(Tag.LOGS);
+        }
+        if (norm.endsWith("_planks") || norm.endsWith("_plank")) {
+            return tag(Tag.PLANKS);
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<ItemSet> tag(Tag<Material> tag) {
+        Set<Material> items = tag.getValues().stream()
+            .filter(Material::isItem)
+            .filter(material -> !material.isLegacy())
+            .collect(Collectors.toCollection(() -> EnumSet.noneOf(Material.class)));
+        if (items.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new ItemSet(items));
     }
 }

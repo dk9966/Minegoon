@@ -322,7 +322,7 @@ public final class TripSetup {
         if (key.startsWith("minecraft:")) {
             key = key.substring("minecraft:".length());
         }
-        Material material = Material.matchMaterial(key);
+        Material material = ItemSet.materialForSetup(key);
         if (material == null) {
             errors.add(where + ": unknown item " + name);
         }
