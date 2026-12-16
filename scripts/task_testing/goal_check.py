@@ -96,6 +96,14 @@ def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:
     if kind == "milestone":
         want = str(spec.get("id", ""))
         got = _milestones(record)
+        spoofed = [
+            call for call in record.get("calls") or []
+            if str(call.get("tool")) == "say" and "milestone" in str(call.get("args", "")).lower()
+        ]
+        if spoofed:
+            # The mission model's say tool can print any text in the helper's chat;
+            # a milestone line it wrote itself proves nothing.
+            return f"milestone {want} line came from the say tool, not the game; outcome {outcome}"
         if want in got:
             return ""
         return f"milestone {want} not emitted (chat has {', '.join(sorted(got)) or 'none'}); outcome {outcome}"
