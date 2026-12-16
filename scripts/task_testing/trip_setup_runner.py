@@ -15,12 +15,20 @@ def apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -
     spec = normalize_trip_setup(isolate, dimension=dimension)
     position = spec.get("position")
     route_dimension = str(spec.pop("route_dimension", "overworld") or "overworld").lower()
-    other_world = {"nether": "the_nether", "the_nether": "the_nether", "the_end": "the_end", "end": "the_end"}.get(route_dimension)
+    other_world = {"nether": "world_nether", "the_nether": "world_nether", "the_end": "world_the_end", "end": "world_the_end"}.get(route_dimension)
     if other_world:
         # Route steps that start in the Nether or the End were set up in the lane
         # overworld (run_a); honour the route dimension so the step tests its activity.
         spec["dimension"] = other_world
-    if isinstance(position, dict) and position.pop("placeholder_xz", False):
+    return_home = (isolate.get("done_spec") or {}).get("kind") == "home_with"
+    if isinstance(position, dict) and position.pop("placeholder_xz", False) and return_home and not other_world:
+        # Return-home steps start at the 0,0 placeholder (about 57 blocks from spawn).
+        # Moving them to spawn made the goal true before the trip began (fix-loop-3
+        # diamond_return__0 done in 0s). Start at the route's own x,z on the surface.
+        position.pop("route_y", None)
+        x, z = float(position["x"]), float(position["z"])
+        spec["position"] = {"x": x + 0.5, "y": float(lt.ground(lane, int(x), 64, int(z))), "z": z + 0.5}
+    elif isinstance(position, dict) and position.pop("placeholder_xz", False):
         route_y = position.pop("route_y", None)
         x, z = spot
         if other_world:
