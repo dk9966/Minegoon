@@ -324,7 +324,7 @@ public final class WorldTravel {
         if (!tunneler.armed()) {
             return;
         }
-        if (recognizeStrongholdBlocks()) {
+        if (walkTowardStrongholdBlocksHint()) {
             return;
         }
         for (int leg = 0; leg < DIG_LEGS; leg++) {
@@ -336,19 +336,22 @@ public final class WorldTravel {
             if (!tunneler.down(Math.max(aim, 4), DIG_STAIRS_PER_LEG, Checkpoint.NONE)) {
                 break;
             }
-            if (recognizeStrongholdBlocks()) {
+            if (walkTowardStrongholdBlocksHint()) {
                 return;
             }
         }
     }
 
-    /** True when stronghold blocks are in sight and the helper is heading toward them. */
-    private boolean recognizeStrongholdBlocks() {
+    /**
+     * Walk toward stone brick or portal frame when seen after the eye goes underground.
+     * Navigation hint only — stronghold milestones come from {@link #strongholdInSight()} /
+     * structure sighting, not lone blocks (villages also have stone brick).
+     */
+    private boolean walkTowardStrongholdBlocksHint() {
         List<Pos> seen = body.main().call(() -> vision.blocks(STRONGHOLD_BLOCKS, 48, candidate -> true));
         if (seen.isEmpty()) {
             return false;
         }
-        HarnessMarks.milestone(helper, "stronghold");
         Pos feet = mover.feet();
         Pos nearest = seen.stream()
             .min((a, b) -> Double.compare(a.distanceSquared(feet), b.distanceSquared(feet)))
