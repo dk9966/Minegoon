@@ -20,6 +20,19 @@ def test_catalog_loads():
     assert not catalog_violations(tasks), catalog_violations(tasks)
 
 
+def test_full_e2e_cli_rejected():
+    import subprocess
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "task_tests.py"), "1", "--full"],
+        cwd=SCRIPTS,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert "not enabled" in result.stderr.lower()
+
+
 def test_catalog_flags_over_cap():
     _profiles, tasks = load_catalog()
     over = dict(tasks)
@@ -102,6 +115,8 @@ def test_failure_memory_learns():
 
 if __name__ == "__main__":
     test_catalog_loads()
+    test_full_e2e_cli_rejected()
+    test_catalog_flags_over_cap()
     test_match_steps()
     test_progress_record_shape()
     test_failure_memory_learns()

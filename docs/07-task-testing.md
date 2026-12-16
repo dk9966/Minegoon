@@ -8,7 +8,9 @@ The **task-tests** harness defaults to **plan steps** (head-start kit, short tim
 
 Set `VISUAL_REVIEW_SNAPSHOTS_ONLY=1` only when you deliberately want maps/clips without API cost.
 
-Use **`--full`** for occasional start-to-finish runs (diamonds, dragon). **Hard caps** (enforced kill + `timeout` outcome): **180s per step** (`TASK_TEST_STEP_CAP_SECONDS`), **900s per full run** (`TASK_TEST_FULL_CAP_SECONDS`). The harness clamps every trip to its cap even when the catalog lists a longer `timeout`. `task-tests.sh validate` **fails** if any step `isolate.timeout` exceeds the step cap (split the step in YAML). It prints **notes** when a full-run catalog timeout is above the full cap (those runs still stop at the cap).
+**Only isolated plan steps run today** — no full start-to-finish passes (diamonds whole-task, Ender Dragon, etc.). Catalog `full` sections are for future E2E; see `harness/task-plans/README.md`.
+
+**Hard cap per step** (enforced kill + `timeout` outcome): **180s** (`TASK_TEST_STEP_CAP_SECONDS`). `task-tests.sh validate` **fails** if any step `isolate.timeout` exceeds the cap (split the step in YAML). Validate may **note** full-block catalog timeouts that exceed the future full cap (`TASK_TEST_FULL_CAP_SECONDS`, 900s) — those runs are not executed yet.
 
 Plans live in `harness/task-plans/catalog.yaml`. Another agent can replace step text and `done_match` strings there; keep stable `id` fields when possible (see `harness/task-plans/README.md`).
 
@@ -28,9 +30,6 @@ scripts/task-tests.sh 2 stone-pick,iron
 
 # One step only
 scripts/task-tests.sh 3 stone-pick --step cobble
-
-# Occasional end-to-end (long timeouts; diamonds, dragon when enabled)
-scripts/task-tests.sh long-1 diamonds --full
 
 # Fast smoke (skill steps, 1 repeat)
 scripts/task-tests.sh quick
@@ -60,7 +59,7 @@ scripts/task-tests.sh rebuild-index   # rebuild progress.sqlite from history.jso
 ## World profiles
 
 - `overworld_flat` — current long-task defaults (flat, no nether).
-- `full_dimensions` — normal world, nether on, end on (for future **ender-dragon** plan; placeholder is `enabled: false` until the sequential dragon plan merges).
+- `full_dimensions` — normal world, nether on, end on (for future multi-step plans such as **ender-dragon**; placeholder is `enabled: false` until steps land — no full dragon E2E).
 
 ## Cost and time
 

@@ -38,7 +38,7 @@ def write_pass_report(
             f"{expected or '-'} | {slow}/{len(rows)} |"
         )
 
-    lines.extend(["", "## Per task (full end-to-end, opt-in)", "", "| Task | Pass | Avg s | Expected | First wrong (worst trip) | Top time-waster |", "|---|---:|---:|---:|---|---|"])
+    lines.extend(["", "## Per task (full E2E — reserved)", "", "| Task | Pass | Avg s | Expected | First wrong (worst trip) | Top time-waster |", "|---|---:|---:|---:|---|---|"])
     for task_id in sorted(task_rows):
         rows = [row for row in task_rows[task_id] if row.get("mode") == "full"]
         if not rows:

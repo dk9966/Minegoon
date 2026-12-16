@@ -47,7 +47,7 @@ def catalog_full_cap_notes(plans: dict[str, TaskPlan]) -> list[str]:
         full_timeout = int(plan.full.get("timeout", 0))
         if full_timeout > FULL_HARD_CAP:
             notes.append(
-                f"{task_id} full catalog timeout {full_timeout}s will run at most {FULL_HARD_CAP}s "
-                f"(TASK_TEST_FULL_CAP_SECONDS)"
+                f"{task_id} full block timeout {full_timeout}s (future E2E; cap will be {FULL_HARD_CAP}s "
+                f"via TASK_TEST_FULL_CAP_SECONDS when enabled)"
             )
     return notes

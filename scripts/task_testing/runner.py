@@ -11,7 +11,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import long_tasks as lt
-from task_testing.analyze import first_wrong, match_step_durations, top_waster
+from task_testing.analyze import first_wrong, top_waster
 from task_testing.caps import bounded_timeout, cap_for_mode
 from task_testing.failure_memory import ensure_harness_db, export_counts, merge_harness_into_lane, record_from_trip
 from task_testing.history import pass_dir
@@ -97,8 +97,6 @@ def run_trip(
     merge_harness_into_lane(lt.state_dir(lane.data, lane.name))
     started = time.time()
     record = lt.run_one(lane, task, repeat, spot, out, revision)
-    events = lt.timed_events(lane.data, lane.name, started)
-    step_timing = match_step_durations(events, plan) if mode == "full" and plan.steps else []
     plan_timeout = int(
         (step.isolate.get("timeout") if step and step.isolate else plan.full.get("timeout")) or 0
     )
@@ -111,10 +109,10 @@ def run_trip(
         "pass_id": pass_id,
         "expected_sec": step.expected_sec if step else None,
         "expected_trip_sec": plan.full.get("expected_sec"),
-        "step_timings": step_timing,
+        "step_timings": [],
         "first_wrong": first_wrong(record),
         "top_waster": top_waster(record),
-        "step_slow": any(row.get("slow") for row in step_timing),
+        "step_slow": False,
         "hard_cap_sec": cap_for_mode(mode),
         "plan_timeout_sec": plan_timeout,
         "timeout_enforced_sec": enforced,
@@ -151,57 +149,34 @@ def run_pass(
             plan = plans[task_id]
             task_out = out / task_id
             task_out.mkdir(parents=True, exist_ok=True)
-            if mode in ("step", "both") and not plan.steps:
-                lt.say(f"[task-tests] {task_id}: no plan steps — skip (use --mode full for end-to-end)")
-            run_full = mode in ("full", "both") and bool(plan.full)
-            if run_full and mode == "both" and plan.full.get("long_full"):
-                lt.say(f"[task-tests] {task_id}: skipping long full run in --mode both (use --mode full)")
-                run_full = False
-            if run_full:
-                task = task_from_spec(task_id, plan.full, mode="full")
+            if not plan.steps:
+                lt.say(f"[task-tests] {task_id}: no plan steps — skip (add steps in catalog.yaml)")
+                continue
+            steps = [s for s in plan.steps if step_filter in (None, s.id)]
+            if step_filter and not steps:
+                continue
+            for step in steps:
+                iso = step.isolate
+                if not iso:
+                    continue
+                step_task = task_from_spec(f"{task_id}:{step.id}", iso, mode="step")
                 for repeat in range(1, REPEATS + 1):
-                    lt.say(f"[task-tests] {task_id} full r{repeat}/{REPEATS}")
+                    lt.say(f"[task-tests] {task_id} step {step.id} r{repeat}/{REPEATS}")
                     if repeat > 1:
                         lt.put_world_back(lane)
                     record = run_trip(
                         lane=lane,
-                        task=task,
+                        task=step_task,
                         repeat=repeat,
-                        spot=_spot(str(plan.full.get("spot", "spawn")), repeat),
-                        out=task_out,
+                        spot=_spot(str(iso.get("spot", "spawn")), repeat),
+                        out=task_out / "steps" / step.id,
                         revision=revision,
                         plan=plan,
-                        mode="full",
-                        step=None,
+                        mode="step",
+                        step=step,
                         pass_id=pass_id,
                     )
                     records.append(record)
-            if mode in ("step", "both") and plan.steps:
-                steps = [s for s in plan.steps if step_filter in (None, s.id)]
-                if step_filter and not steps:
-                    continue
-                for step in steps:
-                    iso = step.isolate
-                    if not iso:
-                        continue
-                    step_task = task_from_spec(f"{task_id}:{step.id}", iso, mode="step")
-                    for repeat in range(1, REPEATS + 1):
-                        lt.say(f"[task-tests] {task_id} step {step.id} r{repeat}/{REPEATS}")
-                        if repeat > 1:
-                            lt.put_world_back(lane)
-                        record = run_trip(
-                            lane=lane,
-                            task=step_task,
-                            repeat=repeat,
-                            spot=_spot(str(iso.get("spot", "spawn")), repeat),
-                            out=task_out / "steps" / step.id,
-                            revision=revision,
-                            plan=plan,
-                            mode="step",
-                            step=step,
-                            pass_id=pass_id,
-                        )
-                        records.append(record)
     write_pass_report(out, pass_id=pass_id, records=records)
     write_history_dashboard()
     write_committed_summary()

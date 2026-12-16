@@ -6,10 +6,10 @@
     task_tests.py quick
     task_tests.py export
     task_tests.py rebuild-index
-    task_tests.py <pass-id> [task,task,...] [--mode step|full|both] [--full] [--step STEP_ID] [--repeats N]
+    task_tests.py <pass-id> [task,task,...] [--mode step] [--step STEP_ID] [--repeats N]
 
-Default: --mode step (every plan step isolated, short timeouts). Use --full or --mode full
-for occasional end-to-end runs (diamonds, dragon). Full lab stack + 3 repeats.
+Default: isolated plan steps only (short timeouts, hard cap per step). Full end-to-end runs
+(e.g. Ender Dragon) are not wired yet — see harness/task-plans/README.md.
 """
 from __future__ import annotations
 
@@ -29,6 +29,18 @@ from task_testing.plans import list_task_ids, load_catalog
 from task_testing.runner import REPEATS, run_pass
 from task_testing.progress_store import export_dashboard, rebuild_sqlite_from_jsonl, write_committed_summary
 from task_testing.stack import apply_full_stack_defaults
+
+_FULL_E2E_HELP = (
+    "Full end-to-end task runs are not enabled yet (no Ender Dragon / long --full passes). "
+    "Use default step mode only. To add them later: harness/task-plans/README.md "
+    "(section Future: full end-to-end runs)."
+)
+
+
+def _reject_full_e2e(mode: str) -> None:
+    if mode != "step":
+        print(_FULL_E2E_HELP, file=sys.stderr)
+        sys.exit(2)
 
 
 def _parse_flags(argv: list[str]) -> tuple[list[str], dict]:
@@ -118,11 +130,10 @@ def main() -> None:
         only = set(bare[1].split(",")) if len(bare) > 1 else None
         task_ids = list_task_ids(plans, only)
         mode = flags.get("mode", "step")
+        _reject_full_e2e(mode)
         step_id = flags.get("step_id")
         if flags.get("repeats"):
             os.environ["TASK_TEST_REPEATS"] = str(flags["repeats"])
-        if step_id and mode == "full":
-            sys.exit("--step requires --mode step or both")
 
     def docker_ok() -> bool:
         try:

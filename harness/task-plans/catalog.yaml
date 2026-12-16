@@ -1,5 +1,5 @@
 version: 1
-# Step isolate timeouts are capped at a few minutes for fast passes. Use --mode full for end-to-end runs.
+# Step isolate timeouts are capped at a few minutes for fast passes. Full E2E runs are not enabled yet.
 profiles:
   overworld_flat:
     level_type: minecraft:flat
@@ -178,4 +178,4 @@ tasks:
   ender-dragon:
     profile: full_dimensions
     enabled: false
-  # Placeholder: full run only with --mode full when enabled (long_full).
+  # Placeholder: add steps first; no full dragon run until steps pass (see README future E2E section).

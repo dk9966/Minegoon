@@ -37,7 +37,17 @@ When a generated plan lands (e.g. sequential long-task + dragon write-ups):
 
 `task-tests.sh` defaults to **`--mode step`**: every catalog step runs on its own with the head-start `isolate` kit/spot. **Hard cap: 180s** per step test (`TASK_TEST_STEP_CAP_SECONDS`); the harness kills and records `timeout` if hit. Catalog `isolate.timeout` must not exceed the cap — `validate` fails otherwise (split long work into more steps).
 
-Use **`--full`** or **`--mode full`** for occasional end-to-end runs (e.g. diamonds, Ender Dragon). Tasks may set `long_full: true` on `full` so `--mode both` skips the long full run.
+## Future: full end-to-end runs
+
+Not enabled in the harness yet — only **step** trips run. Catalog `full` blocks are kept so
+`done_match` / `expected_sec` can be documented against eventual full runs.
+
+When we turn them on later:
+
+1. Re-enable runner full trips in `scripts/task_testing/runner.py` and CLI `--mode full` in `task_tests.py`.
+2. Enforce `TASK_TEST_FULL_CAP_SECONDS` (default 900s) per full trip; use `long_full: true` to skip very long full blocks in mixed passes if we bring back `--mode both`.
+3. Add **`steps`** for boss/long arcs first (e.g. `ender-dragon`); do not ship a single “kill the dragon” full run until steps exist and pass in isolation.
+4. Enable tasks with `enabled: true` only after their steps are in the catalog.
 
 ## Harness stack (default for `task-tests.sh`)
 
