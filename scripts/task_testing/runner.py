@@ -16,6 +16,7 @@ from task_testing.caps import isolate_timeout_seconds, step_hard_cap
 from task_testing.failure_memory import ensure_harness_db, export_counts, merge_harness_into_lane, record_from_trip
 from task_testing.history import pass_dir
 from task_testing.plans import StepPlan, TaskPlan, WorldProfile
+from task_testing.route_tasks import load_task_plans
 from task_testing.progress_store import append_trip, export_dashboard, write_committed_summary
 from task_testing.report import write_history_dashboard, write_pass_report
 from task_testing.stack import apply_full_stack_defaults, warn_if_vision_unavailable

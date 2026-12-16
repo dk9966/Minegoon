@@ -26,8 +26,9 @@ def step_tight_cap(expected_sec: float) -> int:
 
 
 def step_generous_cap(expected_sec: float) -> int:
-    """Early-pass upper bound: well above the estimate so lab runs are not killed prematurely."""
-    raw = int(math.ceil(max(1.0, expected_sec) * GENEROUS_MULTIPLIER))
+    """Early-pass cap: max(2× estimate, estimate + 60s), clamped to GENEROUS_MAX_STEP_SEC."""
+    est = max(1.0, expected_sec)
+    raw = int(math.ceil(max(est * TIMEOUT_MULTIPLIER, est + 60.0)))
     return max(MIN_STEP_SEC, min(raw, GENEROUS_MAX_STEP_SEC))
 
 

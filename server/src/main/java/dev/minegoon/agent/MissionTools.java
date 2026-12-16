@@ -15,6 +15,7 @@ import dev.minegoon.jobs.Step;
 import dev.minegoon.jobs.Task;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.Knowledge.Way;
+import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.FarmBuilder;
@@ -68,6 +69,7 @@ public final class MissionTools {
         }}""";
 
     private final Foreman foreman;
+    private final RoutePlans routePlans;
     private final Foreman.Crew crew;
     private final MissionBoard missions;
     private final Inspector inspector;
@@ -79,16 +81,11 @@ public final class MissionTools {
     private final Predicate<String> knownBiome;
     private final Notebook notebook;
 
-    public MissionTools(Foreman foreman, Foreman.Crew crew, MissionBoard missions, Inspector inspector, Vision vision,
-                        Senses senses, Helper helper, Questions questions, Reactions reactions,
-                        Predicate<String> knownBiome) {
-        this(foreman, crew, missions, inspector, vision, senses, helper, questions, reactions, knownBiome, null);
-    }
-
-    public MissionTools(Foreman foreman, Foreman.Crew crew, MissionBoard missions, Inspector inspector, Vision vision,
-                        Senses senses, Helper helper, Questions questions, Reactions reactions,
-                        Predicate<String> knownBiome, Notebook notebook) {
+    public MissionTools(Foreman foreman, RoutePlans routePlans, Foreman.Crew crew, MissionBoard missions,
+                        Inspector inspector, Vision vision, Senses senses, Helper helper, Questions questions,
+                        Reactions reactions, Predicate<String> knownBiome, Notebook notebook) {
         this.foreman = foreman;
+        this.routePlans = routePlans;
         this.crew = crew;
         this.missions = missions;
         this.inspector = inspector;
@@ -285,12 +282,14 @@ public final class MissionTools {
                 Material item = args.item("item");
                 try {
                     List<Step> steps = foreman.preview(item, count);
-                    return Receipt.confirmed("plan_preview", IntStream.range(0, steps.size())
+                    String preview = IntStream.range(0, steps.size())
                         .mapToObj(i -> {
                             String where = crew.prospector().where(steps.get(i));
                             return (i + 1) + ". " + steps.get(i).describe() + (where == null ? "" : " [" + where + "]");
                         })
-                        .collect(Collectors.joining("; ")) + ".");
+                        .collect(Collectors.joining("; ")) + ".";
+                    return Receipt.confirmed("plan_preview", preview + routePlans.forGoal(item, count)
+                        .map(RoutePlans.Route::previewSuffix).orElse(""));
                 } catch (Planner.Unplannable none) {
                     return Receipt.refused("plan_preview", "No plan: " + none.getMessage() + ".");
                 }

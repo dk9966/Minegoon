@@ -34,7 +34,8 @@ from task_testing.caps import (
 )
 from task_testing.estimate_drift import calibration_notes
 from task_testing.caps import step_hard_cap
-from task_testing.plans import list_task_ids, load_catalog
+from task_testing.plans import list_task_ids
+from task_testing.route_tasks import load_task_plans
 from task_testing.plans_gate import require_fix_loop_allowed, validate_note
 from task_testing.runner import REPEATS, run_pass
 from task_testing.progress_store import export_dashboard, rebuild_sqlite_from_jsonl, write_committed_summary
@@ -91,7 +92,7 @@ def main() -> None:
     else:
         command = "run"
 
-    profiles, plans = load_catalog()
+    profiles, plans = load_task_plans()
     del profiles
 
     if command == "list":
@@ -184,7 +185,7 @@ def main() -> None:
         pass_id = "quick"
         apply_full_stack_defaults()
         os.environ["TASK_TEST_REPEATS"] = "1"
-        task_ids = ["wooden-pick", "skill-bedrock"]
+        task_ids = ["suite_stone_pickaxe__0", "suite_bread__0"]
         mode = "step"
         step_id = None
     else:

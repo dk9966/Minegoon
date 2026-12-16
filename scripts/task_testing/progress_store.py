@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .history import HISTORY, RESULTS_ROOT, load_history
-from .plans import load_catalog
+from .route_tasks import load_task_plans
 
 SCHEMA_VERSION = 1
 SQLITE_PATH = RESULTS_ROOT / "progress.sqlite"
