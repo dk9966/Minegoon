@@ -91,6 +91,8 @@ public final class Sources {
         hunted(Material.STRING, EntityType.SPIDER, EntityType.CAVE_SPIDER);
         hunted(Material.CARROT, EntityType.ZOMBIE);
         hunted(Material.POTATO, EntityType.ZOMBIE);
+        hunted(Material.BLAZE_ROD, EntityType.BLAZE);
+        hunted(Material.ENDER_PEARL, EntityType.PIGLIN);
     }
 
     private Sources() {

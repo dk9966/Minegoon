@@ -341,7 +341,7 @@ routes:
     summary: Kill cows, smelt beef.
     steps:
     - title: Hunt cows
-      done: ≥4 raw_beef
+      done: ≥4 beef
       state:
         world: lane
         dimension: overworld
@@ -375,7 +375,7 @@ routes:
         saturation: 5
         effects: []
         items:
-        - id: raw_beef
+        - id: beef
           count: 4
           slot: hotbar.0
         - id: furnace
@@ -411,7 +411,7 @@ routes:
         effects: []
         items:
         - id: wheat
-          count: 3
+          count: 9
           slot: hotbar.0
         - id: crafting_table
           count: 1
@@ -845,16 +845,16 @@ routes:
         saturation: 5
         effects: []
         items:
-        - id: gold_helmet
+        - id: golden_helmet
           count: 1
           slot: armor.head
-        - id: gold_chestplate
+        - id: golden_chestplate
           count: 1
           slot: armor.chest
-        - id: gold_leggings
+        - id: golden_leggings
           count: 1
           slot: armor.legs
-        - id: gold_boots
+        - id: golden_boots
           count: 1
           slot: armor.feet
         - id: gold_ingot

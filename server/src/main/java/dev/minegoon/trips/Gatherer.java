@@ -17,6 +17,7 @@ import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import dev.minegoon.world.WorldView;
 import java.util.ArrayDeque;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -28,13 +29,16 @@ import java.util.function.Predicate;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World.Environment;
 import org.bukkit.Tag;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Piglin;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.ItemStack;
 
 /**
@@ -66,13 +70,14 @@ public final class Gatherer {
     private final Retreat retreat;
     private final Vision vision;
     private final Prospector prospector;
+    private final Tunneler tunneler;
     private final Fighter fighter;
     /** Looks for a detour when a scan finds nothing. May take one, then returns. */
     private Runnable glance = () -> {
     };
 
     public Gatherer(Body body, Mover mover, Miner miner, Pickup pickup, Retreat retreat, Vision vision,
-                    Prospector prospector, Fighter fighter) {
+                    Prospector prospector, Tunneler tunneler, Fighter fighter) {
         this.body = body;
         this.mover = mover;
         this.miner = miner;
@@ -80,6 +85,7 @@ public final class Gatherer {
         this.retreat = retreat;
         this.vision = vision;
         this.prospector = prospector;
+        this.tunneler = tunneler;
         this.fighter = fighter;
     }
 
@@ -106,7 +112,8 @@ public final class Gatherer {
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();
                 candidates.addAll(vision.blocks(minable, MAX_CANDIDATES,
-                    takeable(skipped, step.ripe()).and(candidate -> search.reachable(candidate.pos()))));
+                    takeable(skipped, step.ripe()).and(candidate -> search.reachable(candidate.pos()))
+                        .and(this::ironOreHeightOk).and(candidate -> shallowStoneFor(step, candidate))));
                 minedSinceLook = 0;
                 Pos side = sideOre(step.blocks(), skipped);
                 if (side != null) {
@@ -198,14 +205,28 @@ public final class Gatherer {
 
     /** Hunts animals until the inventory holds {@code target} of the item. */
     public void hunt(Step.Hunt step, int target) {
+        if (step.mobs().contains(EntityType.PIGLIN) && step.item().contains(Material.ENDER_PEARL)) {
+            barterForPearls(step, target);
+            return;
+        }
         body.main().run(() -> Arms.holdForHunt(body.player()));
         Prospector.Search search = prospector.search(step);
         while (count(step.item()) < target) {
             retreat.check();
+            if (body.main().call(this::biteToMend)) {
+                body.main().sleep(BITE_TICKS);
+                continue;
+            }
             List<UUID> prey = vision.creatures(step.mobs(), dropping(step.item()), 1);
             if (prey.isEmpty()) {
                 glance.run();
                 if (count(step.item()) >= target) {
+                    continue;
+                }
+                if (step.mobs().contains(EntityType.BLAZE) && scoutNetherFortress(retreat)) {
+                    continue;
+                }
+                if (step.item().contains(Material.STRING) && climbForSpiders(retreat)) {
                     continue;
                 }
                 search.next(retreat);
@@ -286,6 +307,79 @@ public final class Gatherer {
         }
     }
 
+    /** Barters gold ingots with adult piglins for ender pearls. Worker thread. */
+    private void barterForPearls(Step.Hunt step, int target) {
+        ItemSet pearls = ItemSet.of(Material.ENDER_PEARL);
+        Prospector.Search search = prospector.search(step);
+        while (count(pearls) < target) {
+            retreat.check();
+            if (body.main().call(() -> body.player().isInLava())) {
+                leaveLava(retreat);
+                continue;
+            }
+            if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.GOLD_INGOT))) < 1) {
+                throw new ActionFailed("out of gold ingots to barter for ender pearls");
+            }
+            body.main().run(this::wearGoldArmor);
+            List<UUID> traders = vision.creatures(Set.of(EntityType.PIGLIN),
+                entity -> entity instanceof Piglin piglin && !piglin.isBaby(), 1);
+            if (traders.isEmpty()) {
+                search.next(retreat);
+                continue;
+            }
+            UUID piglin = traders.getFirst();
+            Pos at = body.main().call(() -> {
+                Entity entity = Bukkit.getEntity(piglin);
+                return entity == null ? null : Pos.of(entity.getLocation());
+            });
+            if (at == null || !mover.walk(Goal.near(at, 2.5), retreat)) {
+                continue;
+            }
+            int before = count(pearls);
+            body.main().run(() -> {
+                Player player = body.player();
+                Hands.hold(player, Material.GOLD_INGOT);
+                player.dropItem(false);
+            });
+            body.main().run(this::wearGoldArmor);
+            for (int tick = 0; tick < 160 && count(pearls) < target; tick++) {
+                body.main().sleep(5);
+                retreat.check();
+                pickup.collect(at, 10, retreat);
+                if (count(pearls) > before) {
+                    break;
+                }
+            }
+            if (count(pearls) > before) {
+                search.found();
+            }
+        }
+    }
+
+    private void wearGoldArmor() {
+        Player player = body.player();
+        PlayerInventory inv = player.getInventory();
+        equipGold(player, inv.getHelmet(), Material.GOLDEN_HELMET, inv::setHelmet);
+        equipGold(player, inv.getChestplate(), Material.GOLDEN_CHESTPLATE, inv::setChestplate);
+        equipGold(player, inv.getLeggings(), Material.GOLDEN_LEGGINGS, inv::setLeggings);
+        equipGold(player, inv.getBoots(), Material.GOLDEN_BOOTS, inv::setBoots);
+    }
+
+    private void equipGold(Player player, ItemStack worn, Material piece, java.util.function.Consumer<ItemStack> slot) {
+        if (worn != null && worn.getType().name().startsWith("GOLDEN_")) {
+            return;
+        }
+        if (Hands.count(player, ItemSet.of(piece)) < 1) {
+            return;
+        }
+        Hands.hold(player, piece);
+        ItemStack stack = player.getInventory().getItemInMainHand();
+        if (stack.getType() == piece) {
+            player.getInventory().setItemInMainHand(null);
+            slot.accept(stack);
+        }
+    }
+
     /** Someone's own animals are left alone. A sheep drops wool of its own colour only, and none once sheared. */
     private Predicate<Entity> dropping(ItemSet items) {
         boolean wool = items.members().stream().anyMatch(Tag.WOOL::isTagged);
@@ -330,6 +424,75 @@ public final class Gatherer {
 
     private int count(ItemSet item) {
         return body.main().call(() -> Hands.count(body.player(), item));
+    }
+
+    /** Shallow iron is near y 16; skip deepslate iron when already far underground by mistake. */
+    /** Stone pickaxe goals need overworld stone/cobble, not deepslate underground. */
+    private boolean shallowStoneFor(Step.Gather step, Vision.Candidate candidate) {
+        boolean wantsCobble = step.blocks().contains(Material.COBBLESTONE)
+            || step.blocks().contains(Material.STONE);
+        if (!wantsCobble || step.item().contains(Material.DEEPSLATE)) {
+            return true;
+        }
+        Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
+        if (type == Material.DEEPSLATE || type == Material.COBBLED_DEEPSLATE) {
+            return false;
+        }
+        return candidate.pos().y() >= -8 || mover.feet().y() >= 40;
+    }
+
+    private boolean ironOreHeightOk(Vision.Candidate candidate) {
+        Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
+        if (type != Material.IRON_ORE && type != Material.DEEPSLATE_IRON_ORE) {
+            return true;
+        }
+        int feet = mover.feet().y();
+        if (feet <= 32) {
+            return true;
+        }
+        return type != Material.DEEPSLATE_IRON_ORE && candidate.pos().y() >= -16 && candidate.pos().y() <= 48;
+    }
+
+    private void leaveLava(Checkpoint checkpoint) {
+        Pos feet = mover.feet();
+        for (int[] dir : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}}) {
+            Pos dry = feet.offset(dir[0], 0, dir[1]);
+            if (body.main().call(() -> body.live().type(dry.x(), dry.y(), dry.z()) != Material.LAVA
+                && body.live().type(dry.x(), dry.y() - 1, dry.z()) != Material.LAVA)) {
+                if (mover.walk(Goal.near(dry, 1.5), checkpoint)) {
+                    return;
+                }
+            }
+        }
+        if (tunneler.armed()) {
+            tunneler.up(feet.y() + 4, 4, checkpoint);
+        }
+    }
+
+    /** Spiders spawn on the surface; get out of deep caves before roaming further. */
+    private boolean climbForSpiders(Checkpoint checkpoint) {
+        if (!tunneler.armed() || mover.feet().y() >= 58) {
+            return false;
+        }
+        return tunneler.up(62, 32, checkpoint);
+    }
+
+    /** Walk toward nether brick or along the fortress axis before roaming for blazes. */
+    private boolean scoutNetherFortress(Checkpoint checkpoint) {
+        if (body.main().call(() -> body.player().getWorld().getEnvironment() != Environment.NETHER)) {
+            return false;
+        }
+        Set<Material> fortress = Set.of(Material.NETHER_BRICKS, Material.NETHER_BRICK_FENCE,
+            Material.NETHER_BRICK_STAIRS, Material.NETHER_BRICK_SLAB, Material.CRACKED_NETHER_BRICKS,
+            Material.CHISELED_NETHER_BRICKS);
+        List<Pos> brick = body.main().call(() -> vision.blocks(fortress, 64, candidate -> true));
+        if (!brick.isEmpty()) {
+            Pos nearest = brick.stream().min(Comparator.comparingDouble(p -> p.distanceSquared(mover.feet()))).orElseThrow();
+            return mover.walk(Goal.near(nearest, 5), checkpoint);
+        }
+        int dirX = body.main().call(() -> body.player().getLocation().getBlockX() >= 0 ? 1 : -1);
+        Pos ahead = mover.feet().offset(dirX * 32, 0, 0);
+        return mover.walk(Goal.near(ahead, 8), checkpoint);
     }
 
     /** The target blocks the helper's current tools will actually get drops from. */

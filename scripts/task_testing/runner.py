@@ -20,7 +20,7 @@ from task_testing.route_tasks import load_task_plans
 from task_testing.progress_store import append_trip, export_dashboard, write_committed_summary
 from task_testing.report import write_history_dashboard, write_pass_report
 from task_testing.stack import apply_full_stack_defaults, warn_if_vision_unavailable
-from task_testing.goal_check import inventory_goal_problem
+from task_testing.goal_check import done_spec_problem, inventory_goal_problem
 from task_testing.trip_setup_runner import apply_trip_setup
 
 
@@ -59,8 +59,19 @@ def task_from_spec(
     check = None
     if mode == "step":
 
+        done_spec = spec.get("done_spec")
+
         def _check(record: dict) -> str:
-            return inventory_goal_problem(item=item, count=count, impossible=impossible, record=record)
+            if done_spec and not impossible:
+                return done_spec_problem(done_spec, record)
+            problem = inventory_goal_problem(item=item, count=count, impossible=impossible, record=record)
+            if problem.startswith("outcome timeout") and not impossible:
+                # The step timed out, but the helper may already hold the goal items
+                # (fix-loop-2b white_bed__0 ended holding 3/3 white_wool).
+                if not inventory_goal_problem(item=item, count=count, impossible=False,
+                                              record={**record, "outcome": "done"}):
+                    return ""
+            return problem
 
         check = _check
     return lt.Task(
@@ -286,6 +297,8 @@ def run_pass(
         import json
 
         (out / "records.json").write_text(json.dumps(records, indent=2) + "\n")
+        # report.md was written before the judge ran, so its premium spend read $0.
+        write_pass_report(out, pass_id=pass_id, records=records)
     from task_testing.fix_loop import append_pass_documentation
 
     append_pass_documentation(

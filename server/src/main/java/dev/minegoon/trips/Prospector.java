@@ -149,6 +149,15 @@ public final class Prospector {
     /** The search for what a step is after, named the way a player would say it: iron ore, cow. */
     public Search search(Step step) {
         List<String> names = subjects(step);
+        if (step instanceof Step.Hunt hunt) {
+            if (hunt.item().contains(Material.BLAZE_ROD)) {
+                names = List.of("blaze_rod");
+            } else if (hunt.item().contains(Material.ENDER_PEARL)) {
+                names = List.of("ender_pearl");
+            } else if (hunt.item().contains(Material.STRING) || hunt.item().contains(Material.BONE)) {
+                names = hunt.item().contains(Material.BONE) ? List.of("skeleton") : List.of("spider");
+            }
+        }
         List<String> spoken = names.stream().map(knowledge::canonical).distinct()
             .map(name -> name.replace('_', ' ')).toList();
         return search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), names);
@@ -622,7 +631,48 @@ public final class Prospector {
                 return;
             }
         }
+        if (escapeOverWater(checkpoint, worth, order)) {
+            remember();
+            return;
+        }
         throw new ActionFailed("I can't find a way out of here to new ground");
+    }
+
+    /**
+     * Open water with planks or a boat: row toward the compass bearing with the
+     * most unseen land instead of giving up (diamond_kit ocean spawns).
+     */
+    private boolean escapeOverWater(Checkpoint checkpoint, double[] worth, List<Integer> order) {
+        Pos feet = mover.feet();
+        if (!surroundedByWater(feet)) {
+            return false;
+        }
+        int reach = DEEP_FRONTIER * 2;
+        for (int direction : order) {
+            if (worth[direction] <= 0) {
+                continue;
+            }
+            int[] step = COMPASS[direction];
+            int distance = step[0] != 0 && step[1] != 0 ? (int) Math.round(reach * Math.sqrt(2)) : reach;
+            if (mover.walk(Goal.away(feet, step[0], step[1], distance), checkpoint)) {
+                heading = direction;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean surroundedByWater(Pos feet) {
+        WorldView view = vision.around();
+        if (shore(view, feet)) {
+            return true;
+        }
+        if (!view.covers(feet.x(), feet.z())) {
+            return false;
+        }
+        Material at = view.type(feet.x(), feet.y(), feet.z());
+        Material below = view.type(feet.x(), feet.y() - 1, feet.z());
+        return at == Material.WATER || below == Material.WATER;
     }
 
     /**

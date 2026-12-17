@@ -55,6 +55,8 @@ def normalize_trip_setup(isolate: dict[str, Any], *, dimension: str) -> dict[str
         inventory["held_slot"] = int(raw["held_slot"])
 
     spec: dict[str, Any] = {"version": SETUP_VERSION, "dimension": raw.get("dimension", dimension)}
+    if raw.get("route_dimension"):
+        spec["route_dimension"] = raw["route_dimension"]
     if inventory:
         spec["inventory"] = inventory
     if raw.get("vitals"):

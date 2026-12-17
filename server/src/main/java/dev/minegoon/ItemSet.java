@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -21,6 +22,15 @@ import org.bukkit.Tag;
 public record ItemSet(Set<Material> members) {
 
     private static final String SET_PREFIX = "set|";
+
+    /** Common names from route plans, chat, and older data packs. */
+    private static final Map<String, String> ALIASES = Map.ofEntries(
+        Map.entry("RAW_BEEF", "BEEF"),
+        Map.entry("EYE_OF_ENDER", "ENDER_EYE"),
+        Map.entry("GOLD_HELMET", "GOLDEN_HELMET"),
+        Map.entry("GOLD_CHESTPLATE", "GOLDEN_CHESTPLATE"),
+        Map.entry("GOLD_LEGGINGS", "GOLDEN_LEGGINGS"),
+        Map.entry("GOLD_BOOTS", "GOLDEN_BOOTS"));
 
     public ItemSet {
         if (members.isEmpty()) {
@@ -100,6 +110,7 @@ public record ItemSet(Set<Material> members) {
             return Optional.empty();
         }
         String name = words.trim().toUpperCase(Locale.ROOT).replace(' ', '_').replace("MINECRAFT:", "");
+        name = ALIASES.getOrDefault(name, name);
         for (String candidate : List.of(name, name.replaceFirst("S$", ""), name.replaceFirst("ES$", ""))) {
             Material material = Material.getMaterial(candidate);
             if (material != null && material.isItem() && !material.isAir() && !material.isLegacy()) {

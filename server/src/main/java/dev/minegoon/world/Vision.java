@@ -290,6 +290,27 @@ public final class Vision {
     }
 
     /**
+     * Living things of one kind within {@code range} blocks, nearest first, with no
+     * line-of-sight requirement — for large mobs such as the ender dragon.
+     */
+    public List<UUID> creaturesWithin(EntityType kind, double range, Predicate<Entity> wanted, int limit) {
+        return main.call(() -> {
+            Player self = player.get();
+            Location at = self.getLocation();
+            double reach = range * range;
+            return self.getWorld().getNearbyEntities(at, range, range, range).stream()
+                .filter(entity -> entity.getType() == kind && entity instanceof LivingEntity living && !living.isDead())
+                .filter(entity -> !(entity instanceof Ageable ageable) || ageable.isAdult())
+                .filter(entity -> entity.getLocation().distanceSquared(at) <= reach)
+                .sorted(Comparator.comparingDouble(entity -> entity.getLocation().distanceSquared(at)))
+                .filter(wanted)
+                .limit(limit)
+                .map(Entity::getUniqueId)
+                .toList();
+        });
+    }
+
+    /**
      * Cliff faces in sight: one column at least {@link #CLIFF} blocks above its
      * neighbour, with bare rock showing. Hillsides are where ore shows without digging.
      */

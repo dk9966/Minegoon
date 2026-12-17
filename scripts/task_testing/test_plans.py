@@ -122,6 +122,27 @@ def test_progress_record_shape():
         assert record["deaths"] == 1
 
 
+def test_home_with_requires_surface_y():
+    from task_testing.goal_check import done_spec_problem
+
+    spec = {"kind": "home_with", "item": "diamond", "count": 3, "radius": 8}
+    deep = {
+        "outcome": "done",
+        "inventory": {"diamond": 3},
+        "samples": [{"block": [-31, -9, -47]}, {"block": [-31, -9, -47]}],
+    }
+    assert "surface" in done_spec_problem(spec, deep)
+
+
+def test_milestone_goal_check():
+    from task_testing.goal_check import done_spec_problem
+
+    spec = {"kind": "milestone", "id": "nether_fortress"}
+    ok = {"outcome": "done", "chat": ["[harness] milestone:nether_fortress"]}
+    assert done_spec_problem(spec, ok) == ""
+    assert "not emitted" in done_spec_problem(spec, {"outcome": "done", "chat": []})
+
+
 def test_failure_memory_learns():
     ensure_harness_db()
     record_from_trip(

@@ -2,13 +2,14 @@ package dev.minegoon.agent;
 
 import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread;
+import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.spawn.Helper;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
+import org.bukkit.World.Environment;
 import org.bukkit.entity.Player;
 
 /**
@@ -41,14 +42,34 @@ public final class DoneWhen {
                     && target.getWorld().equals(self.getWorld())
                     && self.getLocation().distance(target) <= check.within();
             });
+            case Y_AT_MOST -> main.call(() -> {
+                Player self = helper.player();
+                return self != null && check.yMax() != null && self.getLocation().getY() <= check.yMax();
+            });
+            case IN_DIMENSION -> main.call(() -> {
+                Player self = helper.player();
+                if (self == null || check.dimension() == null) {
+                    return false;
+                }
+                String want = check.dimension().toLowerCase();
+                Environment here = self.getWorld().getEnvironment();
+                return switch (want) {
+                    case "nether", "the_nether" -> here == Environment.NETHER;
+                    case "the_end", "end" -> here == Environment.THE_END;
+                    case "overworld" -> here == Environment.NORMAL;
+                    default -> self.getWorld().getName().equalsIgnoreCase(check.dimension());
+                };
+            });
+            case MILESTONE -> HarnessMarks.emitted(check.item());
         };
     }
 
     private static Location where(String name, Mission mission) {
-        Player player = Bukkit.getPlayerExact(name);
+        String who = name == null || name.isBlank() ? mission.ownerName() : name;
+        Player player = Bukkit.getPlayerExact(who);
         if (player != null) {
             return player.getLocation();
         }
-        return mission.owner() == null && name.equals(mission.ownerName()) ? mission.home() : null;
+        return mission.owner() == null ? mission.home() : null;
     }
 }

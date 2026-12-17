@@ -135,6 +135,9 @@ find:
   zombie:       {ways: [cave, roam], biomes: [plains, forest, taiga]}
   soil:         {ways: [roam], biomes: [plains, sunflower_plains, forest, meadow, savanna, taiga]}
 
+  blaze_rod:    {ways: [visit], visit: [nether_fortress], biomes: [nether_wastes, soul_sand_valley, crimson_forest, warped_forest]}
+  ender_pearl:  {ways: [roam], biomes: [nether_wastes, crimson_forest, warped_forest]}
+
 # What to carry before a trip. "a|b" means either counts. A trailing ? marks a
 # supply made only when what is held already covers it.
 trips:

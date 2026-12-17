@@ -86,13 +86,23 @@ public final class MissionRunner {
         not for the parts, with one exception: when several items need the same material from a long trip, such
         as diamonds for a set of diamond armor, first ask for all of that material in one call, so the helper
         goes down once, then ask for each item.
+        For nether portals use build_nether_portal when carrying obsidian and flint and steel — even if short on
+        obsidian, do not plan a diamond pickaxe detour; gather lava and water to make more, or use what the kit
+        provides. In the Nether, blaze rods come from blazes in a fortress (use spawner_profiler to find one);
+        ender pearls come from piglin barter with gold ingots, not overworld endermen. For strongholds use
+        follow_ender_eye with the eyes you hold — walk toward each throw, do not mine stone for filler work.
+        For the End use activate_end_portal. To bring items back to spawn after a deep trip, use come_to — not
+        another get_items diamond run.
         Give get_items a search only when the player said how or where to look. Never strip or branch mine for ores.
         The helper should never die. Every turn, before anything else, read its health, food, the food points it
         carries, and Body in Now. Health only comes back while food is 18 or more, so food is what keeps it
         alive; a full stock is 20 food points, about three cooked meats. On its own the helper eats whenever it
         is hurt, picks off animals it passes while short of a full stock, and hunts once its food is gone, but
-        you choose what comes next: when Body names a need, call recover before anything that sends the helper
-        out into the world.
+        you choose what comes next: call recover only when Body says health is low or the helper is out of edible
+        food with a food bar under 18. Do not hunt or get cooked meat when the bar is 14 or higher and food is already
+        in the inventory. For nether portals with obsidian and flint and steel, call build_nether_portal — do not
+        get_items for more obsidian. For strongholds use follow_ender_eye; for the End use activate_end_portal. For
+        reaching mining depth, use get_items with search cave and peak only — never strip or branch mine for ore.
         When the request leaves a choice open that changes the plan, such as where to take it from, and a wrong
         guess would waste a long trip, ask_player, best before write_plan; otherwise decide yourself. Never ask
         what look_around, inventory or plan_preview can tell, or what the player already answered.
@@ -346,12 +356,14 @@ public final class MissionRunner {
               "if_then": {"type": "array", "items": {"type": "string"},
                           "description": "If this happens on the way, do that"},
               "done_when": {"type": "array", "items": {"type": "object", "properties": {
-                "kind": {"type": "string", "enum": ["have", "near"],
-                         "description": "have: the helper holds count of item. near: it is within blocks of player."},
-                "item": {"type": "string", "description": "For have: an item id"},
+                "kind": {"type": "string", "enum": ["have", "near", "y_at_most", "in_dimension", "milestone"],
+                         "description": "have=item+count; near=player+within; y_at_most=y; in_dimension=dimension; milestone=item as id"},
+                "item": {"type": "string", "description": "For have or milestone: an item or milestone id"},
                 "count": {"type": "integer", "minimum": 1},
                 "player": {"type": "string", "description": "For near: leave empty for the player who asked"},
-                "within": {"type": "integer", "minimum": 1, "maximum": %d}
+                "within": {"type": "integer", "minimum": 1, "maximum": %d},
+                "y": {"type": "integer", "description": "For y_at_most: maximum feet y"},
+                "dimension": {"type": "string", "description": "For in_dimension"}
               }, "required": ["kind"]}}
             }, "required": ["stages", "if_then", "done_when"]}""".formatted(MAX_NEAR), (args, mission) -> {
                 List<String> steps = new ArrayList<>();
@@ -373,7 +385,10 @@ public final class MissionRunner {
                         case "have" -> Check.have(ItemSet.key(check.item("item")), check.count("count"));
                         case "near" -> Check.near(check.text("player", mission.ownerName()),
                             check.number("within", 1, MAX_NEAR, NEAR_BY_DEFAULT));
-                        default -> throw new Args.Refused("a check is have or near");
+                        case "y_at_most" -> Check.yAtMost(check.number("y", -64, 320, -54));
+                        case "in_dimension" -> Check.inDimension(check.text("dimension", "nether"));
+                        case "milestone" -> Check.milestone(check.text("item", "stronghold"));
+                        default -> throw new Args.Refused("a check is have, near, y_at_most, in_dimension, or milestone");
                     });
                 }
                 missions.setPlan(mission.id(), new Mission.Plan(steps, checks));

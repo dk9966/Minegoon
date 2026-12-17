@@ -25,6 +25,7 @@ import dev.minegoon.chat.Effects;
 import dev.minegoon.chat.Peek;
 import dev.minegoon.chat.Watch;
 import dev.minegoon.agent.Supervisor;
+import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.memory.Notebook;
 import dev.minegoon.jobs.Inspector;
@@ -63,6 +64,7 @@ import dev.minegoon.trips.Reflexes;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
 import dev.minegoon.trips.Tunneler;
+import dev.minegoon.trips.WorldTravel;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Names;
 import dev.minegoon.world.Pos;
@@ -300,6 +302,27 @@ public final class Session {
         sender.sendMessage("Wrote " + file.getFileName() + " for " + helper.name() + ".");
     }
 
+    /** Stops work on this lane, with a reason recorded in results (harness timeouts, player stop, etc.). */
+    public void haltTrip(CommandSender sender, String reason) {
+        foreman.stop(reason);
+        sender.sendMessage("Stopped.");
+    }
+
+    /** Starts a mission directly (lab harness), bypassing the front desk. */
+    public void mission(CommandSender sender, String request) {
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        if (request == null || request.isBlank()) {
+            sender.sendMessage("Usage: /minegoon mission <request>");
+            return;
+        }
+        Location home = settings.lab() ? helper.spawnPoint() : helper.player().getLocation();
+        foreman.undertake(null, "Console", home, request.trim());
+        sender.sendMessage("Mission: " + request.trim());
+    }
+
     /** Lab harness: apply trip-setup.json in this lane folder and verify; writes trip-setup-result.json. */
     public void tripSetup(CommandSender sender) {
         if (!settings.lab()) {
@@ -479,10 +502,11 @@ public final class Session {
         Vision vision = new Vision(main, helper::player, FakePlayer.VIEW_CHUNKS * 16);
         Structures structures = new Structures(vision, knowledge.structures(), folder.resolve("structures.json"), log);
         Tunneler tunneler = new Tunneler(body, mover, vision);
+        mover.setTunneler(tunneler);
         prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helper::name, log);
         fighter = new Fighter(body, mover);
         retreat = new Retreat(main, helper, fighter);
-        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, fighter);
+        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, tunneler, fighter);
         Crafter crafter = new Crafter(body, miner, placer, pickup);
         mover.craftBoatsWith(new Shipwright(body, new Planner(shared.cookbook()), crafter));
         Foreman.Crew crew = new Foreman.Crew(
@@ -517,16 +541,22 @@ public final class Session {
             reactions, senses::player, List.of(senses.inventoryTool(), senses.lookAroundTool()), gear.all(),
             senses::state, fires, log, helper::name);
         notebook = new Notebook(db);
-        structures.whenSighting((world, sighting) -> notebook.rememberStructure(sighting, world), worldName);
+        structures.whenSighting((world, sighting) -> {
+            notebook.rememberStructure(sighting, world);
+            if ("nether_fortress".equals(sighting.name()) || "stronghold".equals(sighting.name())) {
+                HarnessMarks.milestone(helper, sighting.name());
+            }
+        }, worldName);
         foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
-            shared.routePlans(), crew, steward, tutor, zones, results, db, notebook, log);
+            shared.routePlans(), crew, steward, tutor, zones, results, db, notebook, log, settings.lab());
         gatherer.whenIdle(foreman::glance);
         questions = new Questions(new Choices(helper)::show);
         supervisor = new Supervisor(helper, notebook, board, fighter::engaged, fighter::running,
             System::currentTimeMillis);
+        WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper, miner, tunneler);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
-                reactions, Names::biome, notebook).all(),
+                reactions, Names::biome, notebook, worldTravel).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
             helper::name, fires, notebook, supervisor,
             () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());

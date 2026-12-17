@@ -45,6 +45,7 @@ public final class TripSetup {
         JsonObject spec = readJson(specFile);
         return main.call(() -> {
             foreman.stop();
+            HarnessMarks.beginTrip();
             helper.reset();
             helper.morning();
             helper.clearMobs();
@@ -74,17 +75,21 @@ public final class TripSetup {
         }
         if (spec.has("dimension")) {
             String target = spec.get("dimension").getAsString();
-            World world = Bukkit.getWorld(target);
-            if (world == null) {
-                errors.add("unknown dimension " + target);
-            } else if (!player.getWorld().equals(world)) {
+            World world = HarnessWorlds.resolve(player, target, errors);
+            if (world != null && !player.getWorld().equals(world)) {
                 Location at = player.getLocation();
                 player.teleport(new Location(world, at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch()));
             }
         }
         if (spec.has("position")) {
-            errors.addAll(teleport(player, spec.getAsJsonObject("position")));
-            errors.addAll(ensureSafeSurface(player));
+            JsonObject position = spec.getAsJsonObject("position");
+            errors.addAll(teleport(player, position));
+            double wantedY = position.has("y") ? position.get("y").getAsDouble() : player.getLocation().getY();
+            int routeY = position.has("route_y")
+                ? (int) Math.floor(position.get("route_y").getAsDouble())
+                : (int) Math.floor(wantedY);
+            boolean deep = routeY < 0;
+            errors.addAll(HarnessWorlds.ensureSafeStand(player, deep, routeY));
         }
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
@@ -114,7 +119,7 @@ public final class TripSetup {
         }
         if (spec.has("dimension")) {
             String target = spec.get("dimension").getAsString();
-            if (!player.getWorld().getName().equals(target)) {
+            if (!HarnessWorlds.sameDimension(player, target)) {
                 errors.add("dimension wanted " + target + " got " + player.getWorld().getName());
             }
         }
@@ -131,7 +136,12 @@ public final class TripSetup {
             errors.addAll(verifyWorld(player.getWorld(), spec.getAsJsonObject("world")));
         }
         if (spec.has("position")) {
-            errors.addAll(verifySafeSurface(player));
+            JsonObject position = spec.getAsJsonObject("position");
+            double wantedY = position.has("y") ? position.get("y").getAsDouble() : player.getLocation().getY();
+            int routeY = position.has("route_y")
+                ? (int) Math.floor(position.get("route_y").getAsDouble())
+                : (int) Math.floor(wantedY);
+            errors.addAll(routeY < 0 ? List.of() : verifySafeSurface(player));
         }
         return errors;
     }
