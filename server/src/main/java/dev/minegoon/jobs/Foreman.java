@@ -642,7 +642,7 @@ public final class Foreman {
                 return true;
             }
         }
-        boolean packing = !enderMissionReady(task) || inspector.have(ItemSet.of(Material.ENDER_EYE)) < 8;
+        boolean packing = !enderMissionReady(task) || inspector.have(ItemSet.of(Material.ENDER_EYE)) < 4;
         return (packing && supply(task, job)) || (packing && kit(task, job));
     }
 
@@ -658,6 +658,14 @@ public final class Foreman {
     private boolean replace(Task task, Material worn) {
         String name = ItemSet.key(worn).replace('_', ' ');
         Set<Lender.Kind> kind = kinds(Set.of(worn));
+        if (inspector.have(ItemSet.of(worn)) < 1 && Tag.ITEMS_PICKAXES.isTagged(worn)) {
+            List<Step> urgent = provision(ItemSet.of(worn), 1);
+            if (urgent != null && !urgent.isEmpty()) {
+                board.addAllFront(task.id(), urgent);
+                say("My " + name + " broke — making another before I dig again.");
+                return true;
+            }
+        }
         List<Step> steps = provision(ItemSet.of(worn), held(worn) + 1);
         if (steps == null && undecided(kind).isEmpty()) {
             say("My " + name + " is about to break and I can't make another yet, so I'll use it up.");
@@ -996,7 +1004,7 @@ public final class Foreman {
                 body.main().call(this::inventory))) {
             ItemSet items = ItemSet.of(shortfall.items());
             if (task.goal() == Material.IRON_INGOT) {
-                if (shortfall.optional()) {
+                if (shortfall.optional() && !items.storageKey().contains("pickaxe")) {
                     continue;
                 }
                 String key = items.storageKey();
@@ -1375,6 +1383,9 @@ public final class Foreman {
             int missing = task.count() - have;
             return held(Material.GOLD_INGOT) >= missing;
         }
+        if (goal == Material.WHEAT || goal == Material.BREAD) {
+            return held(Material.BONE_MEAL) >= 4;
+        }
         return false;
     }
 
@@ -1618,7 +1629,11 @@ public final class Foreman {
     /** A mission's task leaves handing the items over to the mission. */
     private List<Step> steps(long taskId, Set<String> avoid) throws Planner.Unplannable {
         Task task = board.task(taskId).orElseThrow();
-        List<Step> steps = planner.plan(task.goalItems(), task.count(), body.main().call(this::inventory), avoid);
+        Set<String> planningAvoid = new HashSet<>(avoid);
+        if ((task.goal() == Material.WHEAT || task.goal() == Material.BREAD) && held(Material.BONE_MEAL) >= 4) {
+            planningAvoid.add("hunt:bone");
+        }
+        List<Step> steps = planner.plan(task.goalItems(), task.count(), body.main().call(this::inventory), planningAvoid);
         steps = dropSideToolCrafts(task, steps);
         boolean skipHandover = task.missionId() != null || task.owner() == null;
         return skipHandover ? steps.stream().filter(step -> !(step instanceof Step.Deliver)).toList() : steps;

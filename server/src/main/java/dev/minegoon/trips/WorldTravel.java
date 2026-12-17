@@ -307,7 +307,7 @@ public final class WorldTravel {
             for (int[] cell : OBSIDIAN_FRAME) {
                 Pos anchor = block.offset(-cell[0], -cell[1], 0);
                 int count = countFrameObsidian(anchor);
-                if (count > bestCount && count >= 2) {
+                if (count > bestCount && count >= 1) {
                     bestCount = count;
                     best = anchor;
                 }

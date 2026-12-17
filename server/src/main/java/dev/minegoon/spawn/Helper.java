@@ -181,7 +181,12 @@ public final class Helper implements Listener {
     }
 
     public void say(String text) {
-        Bukkit.broadcast(Component.text("<" + name + "> " + text));
+        Component line = Component.text("<" + name + "> " + text);
+        if (Bukkit.isPrimaryThread()) {
+            Bukkit.broadcast(line);
+        } else {
+            Bukkit.getScheduler().runTask(plugin, () -> Bukkit.broadcast(line));
+        }
         onSay.accept(text);
     }
 

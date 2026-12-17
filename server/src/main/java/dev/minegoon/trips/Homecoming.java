@@ -25,6 +25,7 @@ public final class Homecoming {
     private static final double ARRIVED = 3;
     private static final double CLOSE_ENOUGH = 8;
     private static final int MAX_LEGS = 6;
+    private static final int MAX_CLIMB_LEGS = 48;
     private static final int CLIMB = 32;
     private static final int PICKUP_DELAY = 20;
 
@@ -81,7 +82,7 @@ public final class Homecoming {
         int escapes = fighter.escapes();
         Checkpoint wary = () -> {
             checkpoint.check();
-            if (fighter.escapes() != escapes) {
+            if (fighter.escapes() > escapes + 2) {
                 throw new ActionFailed("there are too many monsters where I died");
             }
         };
@@ -117,19 +118,29 @@ public final class Homecoming {
     public Location goBack(UUID player, Location fallback) {
         Location target = null;
         int legs = 0;
-        while (legs < MAX_LEGS) {
+        int maxLegs = MAX_LEGS;
+        while (legs < maxLegs) {
             target = body.main().call(() -> whereIs(player, fallback));
             if (target == null) {
                 throw new ActionFailed("I can't find you in this world");
+            }
+            Pos feet = mover.feet();
+            int aimY = target.getBlockY();
+            if (feet.y() < aimY - 12) {
+                maxLegs = Math.max(maxLegs, MAX_CLIMB_LEGS);
             }
             boolean walked = mover.walk(Goal.near(Pos.of(target), ARRIVED - 0.5), homeward);
             if (within(player, fallback, ARRIVED)) {
                 return target;
             }
             if (walked) {
+                legs = Math.max(0, legs - 1);
                 continue;
             }
-            if (climbToward(Pos.of(target)) || digTowardSurface(target.getBlockY() + 2)) {
+            if (feet.y() < aimY - 8 && (digTowardSurface(aimY + 2) || climbToward(Pos.of(target)))) {
+                continue;
+            }
+            if (climbToward(Pos.of(target)) || digTowardSurface(aimY + 2)) {
                 continue;
             }
             legs++;

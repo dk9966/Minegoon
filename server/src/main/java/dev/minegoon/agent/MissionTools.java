@@ -164,11 +164,22 @@ public final class MissionTools {
             && !goals.members().contains(Material.ENDER_EYE)) {
             throw new Args.Refused("with eyes of ender held, use follow_ender_eye — not get_items for " + goals.name());
         }
-        if (inspector.have(ItemSet.of(Material.ENDER_EYE)) >= 8 && orders.none()
+        if (inspector.have(ItemSet.of(Material.ENDER_EYE)) >= 4 && orders.none()
             && goals.members().stream().noneMatch(m -> m == Material.ENDER_EYE || m == Material.BLAZE_POWDER)
             && (request.contains("portal") || request.contains("stronghold") || request.contains("end"))) {
             throw new Args.Refused("with eyes of ender ready, use follow_ender_eye or activate_end_portal — not get_items "
                 + "for " + goals.name());
+        }
+        if (mission.plan() != null && mission.plan().doneWhen().stream()
+                .anyMatch(check -> check.kind() == Mission.Check.Kind.MILESTONE
+                    && "nether_fortress".equals(check.item()))
+            && !goals.members().contains(Material.BLAZE_ROD) && orders.none()) {
+            throw new Args.Refused("fortress step needs spawner_profiler and walking the Nether — not get_items for "
+                + goals.name());
+        }
+        if (depthMission && goals.members().contains(Material.DIAMOND) && orders.none()) {
+            throw new Args.Refused("diamond at depth needs get_items with search cave and peak after you are deep "
+                + "enough — not " + goals.name() + " from the surface");
         }
         Long carrying = mission.pending().map(Mission.Line::task).orElse(null);
         long taskId = carrying != null ? carrying : foreman.post(new Request(mission.owner(), mission.ownerName(),

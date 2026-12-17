@@ -142,6 +142,9 @@ def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:
         dist = max(abs(block[0] - SPAWN_BLOCK[0]), abs(block[2] - SPAWN_BLOCK[1]))
         if dist > int(spec.get("radius", 8)):
             return f"ended {dist} blocks from spawn"
+        # Surface spawn: horizontal-only was a false pass when the helper stayed deep under spawn.
+        if block[1] < 45:
+            return f"ended at y {block[1]}, need to be near the surface (y >= 45)"
         blocks = [p["block"] for p in record.get("samples") or [] if p.get("block")]
         first = blocks[0]
         start = max(abs(first[0] - SPAWN_BLOCK[0]), abs(first[2] - SPAWN_BLOCK[1]))

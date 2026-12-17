@@ -304,7 +304,8 @@ public final class PathExecutor {
                 }
             }
             step = steps.get(index);
-            if (++stepTicks > steps.get(furthest).cost() + STEP_SLACK) {
+            int slack = step.move() == Move.PILLAR ? 35 : STEP_SLACK;
+            if (++stepTicks > steps.get(furthest).cost() + slack) {
                 flaky(step.to());
                 return new Failed("too long on " + step + ", " + state(player));
             }

@@ -113,7 +113,7 @@ public final class Gatherer {
                 candidates.clear();
                 candidates.addAll(vision.blocks(minable, MAX_CANDIDATES,
                     takeable(skipped, step.ripe()).and(candidate -> search.reachable(candidate.pos()))
-                        .and(this::ironOreHeightOk)));
+                        .and(this::ironOreHeightOk).and(candidate -> shallowStoneFor(step, candidate))));
                 minedSinceLook = 0;
                 Pos side = sideOre(step.blocks(), skipped);
                 if (side != null) {
@@ -338,15 +338,17 @@ public final class Gatherer {
             int before = count(pearls);
             body.main().run(() -> {
                 Player player = body.player();
-                if (!Hands.hold(player, Material.GOLD_INGOT)) {
-                    return;
-                }
+                Hands.hold(player, Material.GOLD_INGOT);
                 player.dropItem(false);
             });
-            for (int tick = 0; tick < 120 && count(pearls) <= before; tick++) {
+            body.main().run(this::wearGoldArmor);
+            for (int tick = 0; tick < 160 && count(pearls) < target; tick++) {
                 body.main().sleep(5);
                 retreat.check();
-                pickup.collect(at, 6, retreat);
+                pickup.collect(at, 10, retreat);
+                if (count(pearls) > before) {
+                    break;
+                }
             }
             if (count(pearls) > before) {
                 search.found();
@@ -425,6 +427,20 @@ public final class Gatherer {
     }
 
     /** Shallow iron is near y 16; skip deepslate iron when already far underground by mistake. */
+    /** Stone pickaxe goals need overworld stone/cobble, not deepslate underground. */
+    private boolean shallowStoneFor(Step.Gather step, Vision.Candidate candidate) {
+        boolean wantsCobble = step.blocks().contains(Material.COBBLESTONE)
+            || step.blocks().contains(Material.STONE);
+        if (!wantsCobble || step.item().contains(Material.DEEPSLATE)) {
+            return true;
+        }
+        Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
+        if (type == Material.DEEPSLATE || type == Material.COBBLED_DEEPSLATE) {
+            return false;
+        }
+        return candidate.pos().y() >= -8 || mover.feet().y() >= 40;
+    }
+
     private boolean ironOreHeightOk(Vision.Candidate candidate) {
         Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
         if (type != Material.IRON_ORE && type != Material.DEEPSLATE_IRON_ORE) {

@@ -378,10 +378,14 @@ public final class Fighter {
         return last;
     }
 
-    /** Destroy healing crystals with a bow before closing on the dragon. */
+    /** Destroy healing crystals with a bow from the ground; never pillar to the bedrock cage. */
     private void breakEndCrystals() {
-        for (int pass = 0; pass < 48; pass++) {
-            List<UUID> crystals = body.main().call(() -> body.player().getNearbyEntities(80, 64, 80).stream()
+        Pos feet = mover.feet();
+        if (feet.y() > 95) {
+            body.main().sleep(40);
+        }
+        for (int pass = 0; pass < 24; pass++) {
+            List<UUID> crystals = body.main().call(() -> body.player().getNearbyEntities(80, 80, 80).stream()
                 .filter(EnderCrystal.class::isInstance)
                 .filter(entity -> !entity.isDead())
                 .map(Entity::getUniqueId)
@@ -391,17 +395,7 @@ public final class Fighter {
             }
             for (UUID crystal : crystals) {
                 fightOnce(crystal);
-                body.main().sleep(5);
-            }
-            if (body.main().call(() -> body.player().getNearbyEntities(80, 64, 80).stream()
-                .noneMatch(EnderCrystal.class::isInstance))) {
-                continue;
-            }
-            for (int pillar = 0; pillar < 6; pillar++) {
-                if (!mover.pillar()) {
-                    break;
-                }
-                body.main().sleep(5);
+                body.main().sleep(8);
             }
         }
     }
