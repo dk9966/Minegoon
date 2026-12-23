@@ -15,8 +15,10 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.bukkit.HeightMap;
 import org.bukkit.Material;
 import org.bukkit.Tag;
+import org.bukkit.World;
 import org.bukkit.block.data.type.Farmland;
 
 /**
@@ -28,7 +30,7 @@ public final class CropPlot {
     private static final int MAX_RADIUS = 3;
     private static final int WATER_NEAR = 3;
     private static final int WATER_FAR = 48;
-    private static final int WATER_SCAN_BUDGET = 4096;
+    private static final int SURFACE_FINE_RADIUS = 16;
     private static final Set<Material> SOIL = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK, Material.FARMLAND);
 
     private final Body body;
@@ -196,39 +198,65 @@ public final class CropPlot {
     }
 
     private Pos nearestWater(Pos anchor, int radius) {
+        int cap = Math.min(radius, WATER_FAR);
         return body.main().call(() -> {
+            World world = body.world();
             var live = body.live();
-            Pos best = null;
-            double bestDist = Double.MAX_VALUE;
-            int checked = 0;
-            for (int ring = 0; ring <= radius && checked < WATER_SCAN_BUDGET; ring++) {
-                for (int dx = -ring; dx <= ring; dx++) {
-                    for (int dz = -ring; dz <= ring; dz++) {
-                        if (ring > 0 && Math.abs(dx) != ring && Math.abs(dz) != ring) {
-                            continue;
-                        }
-                        for (int dy = -1; dy <= 1; dy++) {
-                            if (++checked > WATER_SCAN_BUDGET) {
-                                return best;
-                            }
-                            int x = anchor.x() + dx;
-                            int y = anchor.y() + dy;
-                            int z = anchor.z() + dz;
-                            if (!Blocks.water(live.type(x, y, z))) {
-                                continue;
-                            }
-                            Pos cell = new Pos(x, y, z);
-                            double dist = cell.distanceSquared(anchor);
-                            if (dist < bestDist) {
-                                bestDist = dist;
-                                best = cell;
-                            }
-                        }
-                    }
-                }
+            WaterPick pick = new WaterPick();
+            int ax = anchor.x();
+            int az = anchor.z();
+            for (int ring = 0; ring <= Math.min(cap, SURFACE_FINE_RADIUS); ring++) {
+                scanWaterRing(ax, az, ring, 1, world, live, anchor, pick);
             }
-            return best;
+            for (int ring = SURFACE_FINE_RADIUS + 2; ring <= cap; ring += 2) {
+                scanWaterRing(ax, az, ring, 2, world, live, anchor, pick);
+            }
+            return pick.best;
         });
+    }
+
+    private static final class WaterPick {
+        private Pos best;
+        private double bestDist = Double.MAX_VALUE;
+
+        private void offer(Pos cell, Pos anchor) {
+            double dist = cell.distanceSquared(anchor);
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = cell;
+            }
+        }
+    }
+
+    private static void scanWaterRing(int ax, int az, int ring, int stride, World world,
+                                      dev.minegoon.world.BlockReader live, Pos anchor, WaterPick pick) {
+        if (ring == 0) {
+            offerWaterColumn(ax, az, world, live, anchor, pick);
+            return;
+        }
+        for (int dx = -ring; dx <= ring; dx += stride) {
+            offerWaterColumn(ax + dx, az - ring, world, live, anchor, pick);
+            offerWaterColumn(ax + dx, az + ring, world, live, anchor, pick);
+        }
+        for (int dz = -ring + stride; dz <= ring - stride; dz += stride) {
+            offerWaterColumn(ax - ring, az + dz, world, live, anchor, pick);
+            offerWaterColumn(ax + ring, az + dz, world, live, anchor, pick);
+        }
+    }
+
+    private static void offerWaterColumn(int x, int z, World world, dev.minegoon.world.BlockReader live, Pos anchor,
+                                           WaterPick pick) {
+        if (!world.isChunkLoaded(x >> 4, z >> 4)) {
+            return;
+        }
+        int topY = world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES);
+        for (int dy = -1; dy <= 1; dy++) {
+            int y = topY + dy;
+            if (!Blocks.water(live.type(x, y, z))) {
+                continue;
+            }
+            pick.offer(new Pos(x, y, z), anchor);
+        }
     }
 
     private void pourSourceNear(Pos soil, Checkpoint checkpoint) {

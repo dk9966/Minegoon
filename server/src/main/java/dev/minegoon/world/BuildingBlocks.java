@@ -25,19 +25,24 @@ public final class BuildingBlocks {
         if (material == null) {
             return false;
         }
-        String name = material.name();
-        if (name.equals("AIR") || name.equals("CAVE_AIR") || name.equals("VOID_AIR")) {
+        if (!material.isBlock()) {
             return false;
         }
-        if (name.endsWith("_SWORD") || name.endsWith("_PICKAXE") || name.endsWith("_AXE")
-            || name.endsWith("_HOE") || name.endsWith("_SHOVEL") || name.endsWith("_HELMET")
-            || name.endsWith("_CHESTPLATE") || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")
-            || name.contains("BUCKET") || name.equals("SHEARS") || name.equals("FLINT_AND_STEEL")
-            || name.equals("FISHING_ROD") || name.equals("BOW") || name.equals("ARROW")
-            || name.equals("SHIELD") || name.equals("TRIDENT") || name.equals("CROSSBOW")) {
+        if (!material.isSolid() || !material.isOccluding()) {
             return false;
         }
-        return isPathPlaceableName(name);
+        return isPathPlaceableName(material.name());
+    }
+
+    /**
+     * Same rules as {@link #isPathPlaceable(Material)} without touching {@link Material} APIs
+     * (for unit tests when the registries are not bootstrapped).
+     */
+    static boolean isPathPlaceableTraits(boolean block, boolean solid, boolean occluding, String materialName) {
+        if (!block || !solid || !occluding) {
+            return false;
+        }
+        return isPathPlaceableName(materialName);
     }
 
     /** Name-based filter for tests and for cheap rejection before touch the world. */

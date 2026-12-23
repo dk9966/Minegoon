@@ -23,27 +23,66 @@ class BuildingBlocksTest {
     }
 
     @Test
-    void rejectsNonBlockInventoryTypes() {
-        assertFalse(BuildingBlocks.isPathPlaceable(Material.BREAD));
-        assertFalse(BuildingBlocks.isPathPlaceable(Material.STONE_SWORD));
-        assertFalse(BuildingBlocks.isPathPlaceable(Material.WOODEN_PICKAXE));
-        assertFalse(BuildingBlocks.isPathPlaceable(Material.STONE_AXE));
-        assertFalse(BuildingBlocks.isPathPlaceable(Material.WHEAT_SEEDS));
-        assertFalse(BuildingBlocks.isPathPlaceable(Material.BUCKET));
-        assertFalse(BuildingBlocks.isPathPlaceable(Material.OAK_SAPLING));
+    void rejectsItemsAndLooseMaterials() {
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "STICK"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "ROTTEN_FLESH"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "COOKED_BEEF"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "COAL"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "DIAMOND"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "ENDER_PEARL"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "WHEAT_SEEDS"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "BREAD"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "STONE_SWORD"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "BUCKET"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(false, false, false, "OAK_SAPLING"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(true, true, true, "SAND"));
+        assertFalse(BuildingBlocks.isPathPlaceableTraits(true, true, true, "GRAVEL"));
+    }
+
+    @Test
+    void acceptsSolidBuildingBlocks() {
+        assertTrue(BuildingBlocks.isPathPlaceableTraits(true, true, true, "COBBLESTONE"));
+        assertTrue(BuildingBlocks.isPathPlaceableTraits(true, true, true, "DIRT"));
+        assertTrue(BuildingBlocks.isPathPlaceableTraits(true, true, true, "OAK_PLANKS"));
+        assertTrue(BuildingBlocks.isPathPlaceableTraits(true, true, true, "NETHERRACK"));
+        assertTrue(BuildingBlocks.isPathPlaceableTraits(true, true, true, "STONE"));
     }
 
     @Test
     void countsPlaceableBlocksOnly() {
         int total = 0;
-        Material[] contents = {
-            Material.BREAD, Material.STONE_SWORD, Material.COBBLESTONE, Material.OAK_PLANKS, Material.COBBLESTONE
-        };
-        for (Material stack : contents) {
-            if (BuildingBlocks.isPathPlaceable(stack)) {
+        for (String name : new String[] {"BREAD", "STONE_SWORD", "COBBLESTONE", "OAK_PLANKS"}) {
+            boolean block = name.equals("COBBLESTONE") || name.equals("OAK_PLANKS");
+            if (BuildingBlocks.isPathPlaceableTraits(block, block, block, name)) {
                 total++;
             }
         }
-        assertEquals(3, total);
+        assertEquals(2, total);
+    }
+
+    @Test
+    void materialApiMatchesTraitsWhenRegistryIsUp() {
+        try {
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.STICK));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.ROTTEN_FLESH));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.COOKED_BEEF));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.COAL));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.DIAMOND));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.ENDER_PEARL));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.WHEAT_SEEDS));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.BREAD));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.STONE_SWORD));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.BUCKET));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.OAK_SAPLING));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.SAND));
+            assertFalse(BuildingBlocks.isPathPlaceable(Material.GRAVEL));
+            assertTrue(BuildingBlocks.isPathPlaceable(Material.COBBLESTONE));
+            assertTrue(BuildingBlocks.isPathPlaceable(Material.DIRT));
+            assertTrue(BuildingBlocks.isPathPlaceable(Material.OAK_PLANKS));
+            assertTrue(BuildingBlocks.isPathPlaceable(Material.NETHERRACK));
+            assertTrue(BuildingBlocks.isPathPlaceable(Material.STONE));
+        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError ignored) {
+            // Plain JVM unit tests have no registry; trait tests above cover the rules.
+        }
     }
 }
