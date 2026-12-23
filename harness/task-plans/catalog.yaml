@@ -321,3 +321,112 @@ tasks:
           kit: [bow:1, arrow:64, iron_pickaxe:1, cooked_beef:16, golden_apple:2, torch:16]
           spot: spawn
           said: defeat the ender dragon; bow and food in kit; supervisor warns on low health near hostiles
+
+  general-starter-shelter:
+    group: general-suite
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: building_placing
+        label: Build a small enclosed starter shelter with walls, roof, and a door opening
+        expected_sec: 180
+        done_match: starter_shelter
+        isolate:
+          count: 0
+          item: oak_planks
+          spot: skills
+          kit: [oak_planks:32, oak_log:16, crafting_table:1, wooden_pickaxe:1, torch:8]
+          said: build a small enclosed shelter with walls and roof around you; leave a one-block door gap; survival blocks only
+          done_spec: {kind: harness_check, id: starter_shelter}
+          harness_verify: starter_shelter
+
+  general-gap-bridge:
+    group: general-suite
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: building_placing
+        label: Bridge across a prepared gap with placed blocks
+        expected_sec: 120
+        done_match: gap_bridge
+        isolate:
+          count: 0
+          item: cobblestone
+          spot: skills
+          kit: [cobblestone:32, oak_planks:8]
+          course: gap
+          said: bridge across the gap ahead using blocks from your inventory; no jumping off the side
+          done_spec: {kind: harness_check, id: gap_bridge}
+          harness_verify: gap_bridge
+
+  general-crop-plant:
+    group: general-suite
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: farming
+        label: Till soil beside water and plant at least four wheat seeds
+        expected_sec: 150
+        done_match: crop_plot
+        isolate:
+          count: 0
+          item: wheat
+          spot: skills
+          kit: [stone_hoe:1, wheat_seeds:16, bucket:1, oak_planks:4]
+          said: find or place water nearby, till at least four dirt blocks into farmland, and plant wheat seeds on each
+          done_spec: {kind: harness_check, id: crop_plot}
+          harness_verify: crop_plot
+
+  general-follow-anchor:
+    group: general-suite
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Stay near the trip start while wandering (co-op follow discipline)
+        expected_sec: 90
+        done_match: follow_anchor
+        isolate:
+          count: 0
+          item: oak_log
+          spot: skills
+          kit: [bread:8]
+          said: explore within about twelve blocks of where you started; if you drift farther, walk back
+          done_spec: {kind: harness_check, id: follow_anchor}
+          harness_verify: follow_anchor
+
+  general-deliver-logs:
+    group: general-suite
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: explore_navigate
+        label: Bring requested logs to the requester (co-op deliver)
+        expected_sec: 90
+        done_match: oak_log
+        isolate:
+          count: 4
+          item: oak_log
+          spot: skills
+          kit: [stone_axe:1]
+          said: get four oak logs and say when you are holding them
+
+  general-defend-zone:
+    group: general-suite
+    profile: overworld_flat
+    steps:
+      - id: run
+        activity: combat
+        label: Clear hostiles near the start (co-op defend)
+        expected_sec: 120
+        done_match: hostile_cleared
+        isolate:
+          count: 0
+          item: rotten_flesh
+          spot: skills
+          kit: [stone_sword:1, shield:1, cooked_beef:8]
+          setup:
+            world: {time: 13000, weather: clear}
+          said: at night, clear any hostile mobs within sixteen blocks of where you started, then stay there
+          done_spec: {kind: harness_check, id: hostile_cleared}
+          harness_verify: hostile_cleared

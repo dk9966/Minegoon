@@ -78,6 +78,16 @@ def _dimensions(record: dict[str, Any]) -> list[str]:
 
 
 _MILESTONE = re.compile(r"\[harness\] milestone:([a-z0-9_]+)")
+_HARNESS_CHECK = re.compile(r"\[harness\] check:([a-z0-9_]+)")
+
+
+def _harness_checks(record: dict[str, Any]) -> set[str]:
+    found: set[str] = set()
+    for line in record.get("chat") or []:
+        m = _HARNESS_CHECK.search(str(line))
+        if m:
+            found.add(m.group(1))
+    return found
 
 
 def _milestones(record: dict[str, Any]) -> set[str]:
@@ -93,6 +103,18 @@ def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:
     """Check a route-plan done condition that is not a plain inventory count."""
     outcome = str(record.get("outcome") or "").lower()
     kind = spec.get("kind")
+    if kind == "harness_check":
+        want = str(spec.get("id", ""))
+        got = _harness_checks(record)
+        spoofed = [
+            call for call in record.get("calls") or []
+            if str(call.get("tool")) == "say" and "check:" in str(call.get("args", "")).lower()
+        ]
+        if spoofed:
+            return f"harness check {want} line came from the say tool, not the game; outcome {outcome}"
+        if want in got:
+            return ""
+        return f"harness check {want} not emitted (chat has {', '.join(sorted(got)) or 'none'}); outcome {outcome}"
     if kind == "milestone":
         want = str(spec.get("id", ""))
         got = _milestones(record)

@@ -110,6 +110,9 @@ public final class MissionRunner {
         Call finish with a one-sentence summary once the request is done; it checks done_when first. Call
         give_up with the reason when the request cannot be done in survival or keeps failing. Both are said in
         chat for you, so use say only for something the player needs to hear now.
+        Do not call finish after only inventory, status, or look_around: search and explore steps must keep
+        moving until done_when passes or you give_up with a real reason. Sub-tasks must not replace the
+        player's main goal from the plan.
         """;
 
     private final ModelClient model;

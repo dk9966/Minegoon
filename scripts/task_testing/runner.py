@@ -74,6 +74,10 @@ def task_from_spec(
             return problem
 
         check = _check
+    done_spec = spec.get("done_spec")
+    harness_verify = spec.get("harness_verify")
+    if not harness_verify and isinstance(done_spec, dict) and done_spec.get("kind") == "harness_check":
+        harness_verify = str(done_spec.get("id", ""))
     return lt.Task(
         id=task_id,
         count=count,
@@ -82,6 +86,8 @@ def task_from_spec(
         kit=tuple(spec.get("kit") or ()),
         impossible=impossible,
         said=spec.get("said"),
+        course=spec.get("course"),
+        harness_verify=harness_verify or None,
         check=check,
     )
 
@@ -139,20 +145,20 @@ def _bad_setup_record(
         "repeat": repeat,
         "spot": spot,
         "worker": lane.name,
-        "outcome": "bad_setup",
+        "outcome": "setup_error",
         "success": False,
         "seconds": 0,
         "deaths": 0,
         "model_calls": 0,
         "reason": reason,
         "inventory": lt.inventory(lane.helper),
-        "events": [{"kind": "bad_setup", "detail": reason}],
+        "events": [{"kind": "setup_error", "detail": reason}],
         "samples": [],
         "task_id": plan.id,
         "mode": mode,
         "step_id": step.id if step else None,
         "pass_id": pass_id,
-        "first_wrong": "bad setup",
+        "first_wrong": "setup_error",
         "top_waster": reason[:160],
         "step_slow": False,
         "step_timings": [],
@@ -181,6 +187,12 @@ def run_trip(
     setup_reason = ""
     if step and step.isolate:
         setup_ok, setup_reason = apply_trip_setup(lane, step.isolate, spot, lt)
+    if setup_ok and step and step.isolate.get("course"):
+        try:
+            lt.carve(lane, str(step.isolate["course"]))
+        except RuntimeError as error:
+            setup_ok = False
+            setup_reason = str(error)
     if not setup_ok:
         enriched = _bad_setup_record(
             lane=lane,

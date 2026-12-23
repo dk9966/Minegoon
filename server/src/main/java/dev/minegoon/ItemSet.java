@@ -55,6 +55,15 @@ public record ItemSet(Set<Material> members) {
         return members.containsAll(other.members);
     }
 
+    public boolean intersects(ItemSet other) {
+        for (Material member : members) {
+            if (other.contains(member)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public ItemSet union(ItemSet other) {
         EnumSet<Material> all = EnumSet.copyOf(members);
         all.addAll(other.members);

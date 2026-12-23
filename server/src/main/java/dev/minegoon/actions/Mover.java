@@ -121,13 +121,10 @@ public final class Mover {
                 closest = left;
                 setbacks = 0;
             } else {
-                if (tunneler != null && tunneler.armed() && goal.focus().y() > feet().y() + 3
-                    && setbacks == MAX_SETBACKS - 1 && feet().y() < 55) {
-                    if (tunneler.up(Math.min(goal.focus().y(), feet().y() + 16), 16, checkpoint)) {
-                        setbacks = 0;
-                        closest = Math.min(closest, goal.estimate(feet()));
-                        continue;
-                    }
+                if (recoverFromStall(goal, checkpoint, setbacks)) {
+                    setbacks = 0;
+                    closest = Math.min(closest, goal.estimate(feet()));
+                    continue;
                 }
                 setbacks++;
             }
@@ -227,6 +224,35 @@ public final class Mover {
 
     private boolean reached(Goal goal, Pos feet) {
         return body.main().call(() -> goal.reached(body.live(), feet));
+    }
+
+    /**
+     * Local recovery before counting a no-progress leg: emergency upward dig,
+     * pillar, step back, or a single block down when boxed in.
+     */
+    private boolean recoverFromStall(Goal goal, Checkpoint checkpoint, int setbacks) {
+        checkpoint.check();
+        if (tunneler != null && tunneler.armed() && goal.focus().y() > feet().y() + 2) {
+            int target = Math.min(goal.focus().y(), feet().y() + (setbacks >= MAX_SETBACKS - 2 ? 24 : 12));
+            if (tunneler.up(target, 12, checkpoint)) {
+                return true;
+            }
+        }
+        Pos before = feet();
+        if (goal.focus().y() > before.y() + 1 && pillar() && feet().y() > before.y()) {
+            return true;
+        }
+        if (digDown() && feet().y() < before.y()) {
+            return true;
+        }
+        int[][] back = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : back) {
+            Pos away = before.offset(d[0], 0, d[1]);
+            if (stepTo(away) && !away.equals(before)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

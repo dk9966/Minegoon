@@ -306,6 +306,12 @@ def plans_source() -> str:
 
 
 def load_task_plans() -> tuple[dict[str, WorldProfile], dict[str, TaskPlan]]:
+    profiles, catalog_tasks = load_catalog()
     if plans_source() == "route-plans":
-        return load_route_tasks()
-    return load_catalog()
+        _, route_tasks = load_route_tasks()
+        merged = dict(route_tasks)
+        for task_id, plan in catalog_tasks.items():
+            if plan.group in ("general", "general-suite"):
+                merged[task_id] = plan
+        return profiles, merged
+    return profiles, catalog_tasks

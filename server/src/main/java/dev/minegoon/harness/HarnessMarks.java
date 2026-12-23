@@ -12,8 +12,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class HarnessMarks {
 
     public static final String PREFIX = "[harness] milestone:";
+    public static final String CHECK_PREFIX = "[harness] check:";
 
     private static final Set<String> EMITTED = ConcurrentHashMap.newKeySet();
+    private static final Set<String> CHECKS = ConcurrentHashMap.newKeySet();
 
     private HarnessMarks() {
     }
@@ -21,6 +23,15 @@ public final class HarnessMarks {
     /** Clears harness milestones at the start of each lab trip so later steps cannot inherit them. */
     public static void beginTrip() {
         EMITTED.clear();
+        CHECKS.clear();
+    }
+
+    /** Emits once per trip when a structural harness check passes. */
+    public static void check(Helper helper, String id) {
+        if (id == null || id.isBlank() || !CHECKS.add(id.toLowerCase(Locale.ROOT))) {
+            return;
+        }
+        helper.say(CHECK_PREFIX + id.toLowerCase(Locale.ROOT));
     }
 
     /** Emits once per trip for {@code id} (e.g. nether_fortress, stronghold, ender_dragon). */

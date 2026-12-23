@@ -143,6 +143,21 @@ def test_milestone_goal_check():
     assert "not emitted" in done_spec_problem(spec, {"outcome": "done", "chat": []})
 
 
+def test_milestone_passes_on_timeout_outcome():
+    from task_testing.goal_check import done_spec_problem
+
+    spec = {"kind": "milestone", "id": "ender_dragon"}
+    record = {"outcome": "timeout", "chat": ["[harness] milestone:ender_dragon"], "calls": []}
+    assert done_spec_problem(spec, record) == ""
+
+
+def test_harness_check_goal():
+    from task_testing.goal_check import done_spec_problem
+
+    spec = {"kind": "harness_check", "id": "starter_shelter"}
+    assert done_spec_problem(spec, {"outcome": "timeout", "chat": ["[harness] check:starter_shelter"]}) == ""
+
+
 def test_failure_memory_learns():
     ensure_harness_db()
     record_from_trip(

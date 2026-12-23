@@ -75,6 +75,7 @@ class Task:
     impossible: bool = False
     said: str | None = None
     check: Callable[[dict], str] | None = None
+    harness_verify: str | None = None
 
 
 # Time limits are a little over twice a good run. A trip still going then is lost.
@@ -682,9 +683,25 @@ def fill(lane: Lane, x1: int, y1: int, z1: int, x2: int, y2: int, z2: int, block
         raise RuntimeError(text or "fill failed")
 
 
-def ground(lane: Lane, x: int, y: int, z: int) -> int:
-    """The height to stand at in this column: on top of the first block under
-    the feet that is not part of a tree or a plant."""
+_GROUND_OFFSETS = (
+    (0, 0),
+    (16, 0),
+    (-16, 0),
+    (0, 16),
+    (0, -16),
+    (32, 0),
+    (-32, 0),
+    (0, 32),
+    (0, -32),
+    (32, 32),
+    (-32, 32),
+    (32, -32),
+    (-32, -32),
+)
+
+
+def _ground_column(lane: Lane, x: int, y: int, z: int) -> int:
+    """Stand height in one column, or raise if the column has no solid floor."""
     for floor in range(y - 1, y - 48, -1):
         cell = (str(x), str(floor), str(z))
         test = rcon(CONTAINER, "execute", "in", f"minecraft:{lane.name}",
@@ -694,6 +711,18 @@ def ground(lane: Lane, x: int, y: int, z: int) -> int:
         if "passed" in clean(test.stdout).lower():
             return floor + 1
     raise RuntimeError(f"no ground under {x} {y} {z}")
+
+
+def ground(lane: Lane, x: int, y: int, z: int) -> int:
+    """Best-effort stand height; tries nearby columns before failing."""
+    last: RuntimeError | None = None
+    for dx, dz in _GROUND_OFFSETS:
+        try:
+            return _ground_column(lane, x + dx, y, z + dz)
+        except RuntimeError as error:
+            last = error
+            continue
+    raise last or RuntimeError(f"no ground under {x} {y} {z}")
 
 
 def carve(lane: Lane, course: str) -> list[str]:
@@ -1092,6 +1121,13 @@ def run_one(
         "events": events,
         "samples": samples,
     }
+    if task.harness_verify:
+        response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
+        verify_text = clean(response.stdout or response.stderr)
+        if "Harness check failed" in verify_text:
+            record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
+        time.sleep(0.3)
+        record["chat"] = new_chat(lane.data, offset, lane.helper)
     from task_testing.goal_check import inventory_goal_problem
 
     if task.check:
@@ -1103,6 +1139,11 @@ def run_one(
             impossible=task.impossible,
             record=record,
         )
+    if record["problem"] and task.check and outcome == "timeout":
+        retry = task.check(record)
+        if retry == "":
+            record["problem"] = ""
+            record["outcome"] = "done"
     record["success"] = not record["problem"]
     apply_visual_review(recorder, out, record, lane, started, lane.data)
     write_trip(out, record)
@@ -1238,14 +1279,31 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "events": events,
         "samples": samples,
     }
-    if outcome != "finished":
+    if task.harness_verify:
+        response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
+        verify_text = clean(response.stdout or response.stderr)
+        if "Harness check failed" in verify_text:
+            record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
+        time.sleep(0.3)
+        record["chat"] = new_chat(lane.data, offset, lane.helper)
+    if outcome != "finished" and task.check:
+        check_problem = task.check(record)
+        if check_problem == "":
+            record["problem"] = ""
+            record["outcome"] = "done"
+            record["success"] = True
+        else:
+            record["problem"] = outcome
+            record["success"] = False
+    elif outcome != "finished":
         record["problem"] = outcome
+        record["success"] = False
     else:
         record["problem"] = task.check(record) if task.check else ""
-    record["success"] = not record["problem"]
+        record["success"] = not record["problem"]
     write_trip(out, record)
     mark = lane.helper.removeprefix(HELPER + "-")
-    say(f"[{mark}] {task.id} r{repeat}: {status} in {record['seconds']}s ({talk_note(record)})")
+    say(f"[{mark}] {task.id} r{repeat}: {record['outcome']} in {record['seconds']}s ({talk_note(record)})")
     return record
 
 

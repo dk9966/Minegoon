@@ -9,12 +9,7 @@ from .setup import normalize_trip_setup, read_setup_result, write_trip_setup
 
 
 def _surface_y(lt, lane, x: int, z: int) -> float:
-    """Best-effort surface height; if the column is bad, try neighbours before giving up."""
-    for dx, dz in ((0, 0), (16, 0), (-16, 0), (0, 16), (0, -16), (32, 32), (-32, 32)):
-        try:
-            return float(lt.ground(lane, x + dx, 64, z + dz))
-        except RuntimeError:
-            continue
+    """Best-effort surface height; lt.ground() already tries nearby columns."""
     return float(lt.ground(lane, x, 64, z))
 
 

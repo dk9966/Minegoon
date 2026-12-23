@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -143,6 +144,18 @@ public final class MissionTools {
         int holding = inspector.have(goals);
         if (holding >= count) {
             return Receipt.confirmed("get_items", "Already holding " + holding + " " + goals.name() + ".");
+        }
+        if (mission.plan() != null) {
+            List<ItemSet> primary = mission.plan().doneWhen().stream()
+                .filter(check -> check.kind() == Mission.Check.Kind.HAVE)
+                .map(check -> ItemSet.resolve(check.item()).orElse(null))
+                .filter(Objects::nonNull)
+                .toList();
+            if (!primary.isEmpty() && primary.stream().noneMatch(goals::intersects)) {
+                throw new Args.Refused("the mission is for "
+                    + primary.stream().map(ItemSet::name).collect(Collectors.joining(", "))
+                    + ", not " + goals.name() + "; finish or amend the mission instead");
+            }
         }
         String request = mission.request().toLowerCase(Locale.ROOT);
         if (request.contains("back to spawn") || request.contains("return home")) {

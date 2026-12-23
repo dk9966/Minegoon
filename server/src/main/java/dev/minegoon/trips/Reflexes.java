@@ -75,6 +75,10 @@ public final class Reflexes {
             winded = false;
             return;
         }
+        if (player.getFireTicks() > 0 && !player.isInWater()) {
+            escape(player);
+            return;
+        }
         if (player.isInLava() || FakePlayer.grounded(player) && Blocks.harmful(FakePlayer.under(player).getType())) {
             escape(player);
             return;

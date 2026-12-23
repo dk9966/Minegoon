@@ -302,6 +302,40 @@ public final class Session {
         sender.sendMessage("Wrote " + file.getFileName() + " for " + helper.name() + ".");
     }
 
+    /** Lab harness: run a structural check and emit {@code [harness] check:<id>} on success. */
+    public void harnessVerify(CommandSender sender, String checkId) {
+        if (!settings.lab()) {
+            sender.sendMessage("Harness verify only works on the practice server (lab: true in config.yml).");
+            return;
+        }
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        org.bukkit.Location anchor = helper.player().getLocation();
+        Path spec = folder.resolve("trip-setup.json");
+        if (Files.exists(spec)) {
+            try {
+                com.google.gson.JsonObject json = com.google.gson.JsonParser.parseString(Files.readString(spec))
+                    .getAsJsonObject();
+                if (json.has("position")) {
+                    com.google.gson.JsonObject pos = json.getAsJsonObject("position");
+                    org.bukkit.World world = helper.player().getWorld();
+                    anchor = new org.bukkit.Location(world, pos.get("x").getAsDouble(), pos.get("y").getAsDouble(),
+                        pos.get("z").getAsDouble());
+                }
+            } catch (Exception ignored) {
+                // Fall back to the helper's current position.
+            }
+        }
+        java.util.List<String> errors = dev.minegoon.harness.HarnessVerifier.run(helper, checkId, anchor);
+        if (errors.isEmpty()) {
+            sender.sendMessage("Harness check OK: " + checkId);
+        } else {
+            sender.sendMessage("Harness check failed: " + String.join("; ", errors));
+        }
+    }
+
     /** Stops work on this lane, with a reason recorded in results (harness timeouts, player stop, etc.). */
     public void haltTrip(CommandSender sender, String reason) {
         foreman.stop(reason);
