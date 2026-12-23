@@ -1,5 +1,6 @@
 package dev.minegoon.actions;
 
+import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
@@ -100,7 +101,14 @@ public final class Pickup {
     }
 
     private static boolean takeable(Item item, Player self) {
+        if (HarnessLab.isHarnessDrop(item)) {
+            return false;
+        }
         UUID owner = item.getOwner();
+        UUID thrower = item.getThrower();
+        if (HarnessLab.isHarnessDrop(item) && thrower != null && thrower.equals(self.getUniqueId())) {
+            return false;
+        }
         return item.getPickupDelay() < NEVER && (owner == null || owner.equals(self.getUniqueId()));
     }
 

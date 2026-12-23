@@ -19,10 +19,14 @@ import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.spawn.Helper;
+import dev.minegoon.trips.Builder;
+import dev.minegoon.trips.EntitySight;
 import dev.minegoon.trips.FarmBuilder;
 import dev.minegoon.trips.Fighter;
+import dev.minegoon.trips.Interactor;
 import dev.minegoon.trips.MobFarm;
 import dev.minegoon.trips.WorldTravel;
+import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import io.papermc.paper.registry.RegistryAccess;
@@ -46,6 +50,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.EntityType;
 
 /**
@@ -72,6 +77,12 @@ public final class MissionTools {
           "player": {"type": "string", "description": "Leave empty for the player who started the mission"}
         }}""";
 
+    private static final String BLOCK_SPOT = """
+        {"type": "object", "properties": {
+          "x": {"type": "integer"}, "y": {"type": "integer"}, "z": {"type": "integer"},
+          "block": {"type": "string", "description": "Block id to place, such as oak_planks or cobblestone"}
+        }, "required": ["x", "y", "z", "block"]}""";
+
     private final Foreman foreman;
     private final RoutePlans routePlans;
     private final Foreman.Crew crew;
@@ -85,11 +96,14 @@ public final class MissionTools {
     private final Predicate<String> knownBiome;
     private final Notebook notebook;
     private final WorldTravel worldTravel;
+    private final Builder builder;
+    private final Interactor interactor;
+    private final EntitySight entities;
 
     public MissionTools(Foreman foreman, RoutePlans routePlans, Foreman.Crew crew, MissionBoard missions,
                         Inspector inspector, Vision vision, Senses senses, Helper helper, Questions questions,
                         Reactions reactions, Predicate<String> knownBiome, Notebook notebook,
-                        WorldTravel worldTravel) {
+                        WorldTravel worldTravel, Builder builder, Interactor interactor, EntitySight entities) {
         this.foreman = foreman;
         this.routePlans = routePlans;
         this.crew = crew;
@@ -103,13 +117,17 @@ public final class MissionTools {
         this.knownBiome = knownBiome;
         this.notebook = notebook;
         this.worldTravel = worldTravel;
+        this.builder = builder;
+        this.interactor = interactor;
+        this.entities = entities;
     }
 
     public List<Tool<Mission>> all() {
         List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
             fight(), buildMobFarm(), planPreview(), buildNetherPortal(), followEnderEye(), activateEndPortal(),
-            senses.lookAroundTool(), senses.inventoryTool(), senses.spawnerProfilerTool(), say(),
-            askPlayer(questions, reactions, Questions.WAIT)));
+            placeBlock(), bridgeGap(), fillBox(), useItemOnBlock(), tillSoil(), plantCrop(), useBucket(),
+            nearbyEntities(), followEntity(), senses.lookAroundTool(), senses.inventoryTool(), senses.spawnerProfilerTool(),
+            say(), askPlayer(questions, reactions, Questions.WAIT)));
         if (notebook != null) {
             tools.add(markPlace());
             tools.add(pinNote());
@@ -320,6 +338,186 @@ public final class MissionTools {
             });
     }
 
+    private Tool<Mission> placeBlock() {
+        return Tool.of("place_block", """
+            Walks into survival reach and places one block from the inventory at a spot, using normal placement \
+            (not build_mob_farm or nether portal builders). Use for walls, floors, roofs, and pillars.""",
+            BLOCK_SPOT, (args, mission) -> {
+                Pos cell = spot(args);
+                Material block = blockMaterial(args.text("block"));
+                try {
+                    builder.placeBlock(cell, block, checkpoint());
+                    return Receipt.confirmed("place_block", "Placed " + ItemSet.key(block) + " at " + cell + ".");
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("place_block", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> bridgeGap() {
+        return Tool.of("bridge_gap", """
+            Sneak-bridges across air along one horizontal axis from where the helper stands, placing blocks on the \
+            floor level ahead (east/west/north/south). Use to cross gaps when the course or terrain needs a span.""", """
+            {"type": "object", "properties": {
+              "axis": {"type": "string", "enum": ["east", "west", "north", "south"]},
+              "length": {"type": "integer", "minimum": 1, "maximum": 16},
+              "block": {"type": "string", "description": "Block id to bridge with, such as cobblestone"}
+            }, "required": ["length", "block"]}""", (args, mission) -> {
+                Material block = blockMaterial(args.text("block"));
+                String axis = args.text("axis", "east");
+                int length = args.number("length", 1, 16);
+                try {
+                    int placed = builder.bridgeGap(axis, length, block, checkpoint());
+                    return Receipt.confirmed("bridge_gap", "Bridged " + placed + " blocks along " + axis + ".");
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("bridge_gap", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> fillBox() {
+        return Tool.of("fill_box", """
+            Fills an axis-aligned box with one block type, optional hollow shell only, placing each cell with \
+            place_block rules. Use for enclosed shelters (hollow true) or solid floors.""", """
+            {"type": "object", "properties": {
+              "x1": {"type": "integer"}, "y1": {"type": "integer"}, "z1": {"type": "integer"},
+              "x2": {"type": "integer"}, "y2": {"type": "integer"}, "z2": {"type": "integer"},
+              "block": {"type": "string"},
+              "hollow": {"type": "boolean"}
+            }, "required": ["x1", "y1", "z1", "x2", "y2", "z2", "block"]}""", (args, mission) -> {
+                Pos from = new Pos(args.number("x1", -30_000_000, 30_000_000),
+                    args.number("y1", -64, 320), args.number("z1", -30_000_000, 30_000_000));
+                Pos to = new Pos(args.number("x2", -30_000_000, 30_000_000),
+                    args.number("y2", -64, 320), args.number("z2", -30_000_000, 30_000_000));
+                boolean hollow = args.bool("hollow", false);
+                Material block = blockMaterial(args.text("block"));
+                try {
+                    int placed = builder.fillBox(from, to, block, hollow, checkpoint());
+                    if (placed == 0) {
+                        return Receipt.refused("fill_box", "Placed no " + ItemSet.key(block)
+                            + "; cells may be unreachable or lack a face to place against.");
+                    }
+                    return Receipt.confirmed("fill_box", "Placed " + placed + " " + ItemSet.key(block)
+                        + (hollow ? " (hollow shell)." : "."));
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("fill_box", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> useItemOnBlock() {
+        return Tool.of("use_item_on_block", """
+            Walks to a block and right-clicks it with an item from the inventory (hoe till, seeds on farmland, \
+            flint and steel, buckets, and similar).""", """
+            {"type": "object", "properties": {
+              "x": {"type": "integer"}, "y": {"type": "integer"}, "z": {"type": "integer"},
+              "item": {"type": "string"},
+              "face": {"type": "string", "enum": ["up", "down", "north", "south", "east", "west"]}
+            }, "required": ["x", "y", "z", "item"]}""", (args, mission) -> {
+                Pos cell = spot(args);
+                Material item = args.item("item");
+                BlockFace face = face(args.text("face", "up"));
+                try {
+                    interactor.useItemOnBlock(cell, item, face, checkpoint());
+                    return Receipt.confirmed("use_item_on_block", "Used " + ItemSet.key(item) + " on " + cell + ".");
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("use_item_on_block", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> tillSoil() {
+        return Tool.of("till_soil", "Tills one dirt or grass block into farmland with a hoe in the inventory.", """
+            {"type": "object", "properties": {
+              "x": {"type": "integer"}, "y": {"type": "integer"}, "z": {"type": "integer"}
+            }, "required": ["x", "y", "z"]}""", (args, mission) -> {
+                Pos cell = spot(args);
+                try {
+                    interactor.tillSoil(cell, checkpoint());
+                    return Receipt.confirmed("till_soil", "Tilled " + cell + ".");
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("till_soil", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> plantCrop() {
+        return Tool.of("plant_crop", """
+            Plants seeds or crop items on farmland at the block below the crop (the soil block, not the air above).""",
+            """
+            {"type": "object", "properties": {
+              "x": {"type": "integer"}, "y": {"type": "integer"}, "z": {"type": "integer"},
+              "seed": {"type": "string", "description": "Such as wheat_seeds, carrot, potato, beetroot_seeds"}
+            }, "required": ["x", "y", "z", "seed"]}""", (args, mission) -> {
+                Pos cell = spot(args);
+                Material seed = args.item("seed");
+                try {
+                    interactor.plantCrop(cell, seed, checkpoint());
+                    return Receipt.confirmed("plant_crop", "Planted " + ItemSet.key(seed) + " at " + cell + ".");
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("plant_crop", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> useBucket() {
+        return Tool.of("use_bucket", """
+            Pours a filled bucket (water_bucket or lava_bucket) onto a block, or scoops a source block with an empty \
+            bucket (empty bucket becomes water_bucket). Use pour false and aim at the water source to scoop.""", """
+            {"type": "object", "properties": {
+              "x": {"type": "integer"}, "y": {"type": "integer"}, "z": {"type": "integer"},
+              "pour": {"type": "boolean", "description": "True to pour, false to scoop; default true"}
+            }, "required": ["x", "y", "z"]}""", (args, mission) -> {
+                Pos cell = spot(args);
+                boolean pour = args.bool("pour", true);
+                try {
+                    interactor.useBucket(cell, pour, checkpoint());
+                    return Receipt.confirmed("use_bucket", pour ? "Poured at " + cell + "." : "Scooped at " + cell + ".");
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("use_bucket", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> nearbyEntities() {
+        return Tool.of("nearby_entities", """
+            Lists entities near the helper: kind, custom name if any, short id handle, distance, and coordinates. \
+            Use before follow_entity to find armor stands, players, and mobs.""", """
+            {"type": "object", "properties": {
+              "radius": {"type": "integer", "minimum": 4, "maximum": 48}
+            }}""", (args, mission) -> {
+                int radius = args.number("radius", 4, 48, 24);
+                List<EntitySight.Sight> seen = entities.nearby(radius);
+                String text = seen.isEmpty() ? "No entities within " + (int) radius + " blocks."
+                    : seen.stream().map(EntitySight.Sight::line).collect(Collectors.joining("; ")) + ".";
+                return Receipt.confirmed("nearby_entities", text);
+            });
+    }
+
+    private Tool<Mission> followEntity() {
+        return Tool.of("follow_entity", """
+            Follows any entity (player, armor stand, mob, …) matched by short id, custom name, or type, staying \
+            within range while it moves. Use nearby_entities first when unsure of the target. Not for players you \
+            can name in come_to — either works for players.""", """
+            {"type": "object", "properties": {
+              "entity": {"type": "string", "description": "Name, type id, or uuid prefix from nearby_entities"},
+              "within": {"type": "integer", "minimum": 2, "maximum": 16},
+              "seconds": {"type": "integer", "minimum": 5, "maximum": 300}
+            }, "required": ["entity"]}""", (args, mission) -> {
+                String token = args.text("entity");
+                int within = args.number("within", 2, 16, 8);
+                int seconds = args.number("seconds", 5, 300, 45);
+                UUID id = entities.resolve(token).orElseThrow(() -> new Args.Refused("no entity matches " + token));
+                try {
+                    crew.homecoming().followEntity(id, within, seconds, checkpoint());
+                    return Receipt.confirmed("follow_entity", "Followed " + token + " within " + within
+                        + " blocks for " + seconds + " seconds.");
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("follow_entity", failed.getMessage());
+                }
+            });
+    }
+
     private Tool<Mission> buildMobFarm() {
         String bill = MobFarm.bill().entrySet().stream()
             .map(entry -> entry.getValue() + " " + ItemSet.key(FarmBuilder.fetched(entry.getKey())))
@@ -490,6 +688,34 @@ public final class MissionTools {
                     answer.cancel(false);
                 }
             });
+    }
+
+    private static Pos spot(Args args) {
+        return new Pos(args.number("x", -30_000_000, 30_000_000), args.number("y", -64, 320),
+            args.number("z", -30_000_000, 30_000_000));
+    }
+
+    private static Material blockMaterial(String id) {
+        Material block = Material.matchMaterial(id);
+        if (block == null || !block.isBlock()) {
+            throw new Args.Refused("there is no placeable block called " + id);
+        }
+        return block;
+    }
+
+    private static BlockFace face(String name) {
+        return switch (name.toLowerCase(Locale.ROOT)) {
+            case "down" -> BlockFace.DOWN;
+            case "north" -> BlockFace.NORTH;
+            case "south" -> BlockFace.SOUTH;
+            case "east" -> BlockFace.EAST;
+            case "west" -> BlockFace.WEST;
+            default -> BlockFace.UP;
+        };
+    }
+
+    private dev.minegoon.actions.Checkpoint checkpoint() {
+        return crew.retreat()::check;
     }
 
     private UUID player(Args args, Mission mission) {

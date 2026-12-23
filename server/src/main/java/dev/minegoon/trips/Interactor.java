@@ -1,0 +1,189 @@
+package dev.minegoon.trips;
+
+import dev.minegoon.ItemSet;
+import dev.minegoon.actions.ActionFailed;
+import dev.minegoon.actions.Body;
+import dev.minegoon.actions.Checkpoint;
+import dev.minegoon.actions.Hands;
+import dev.minegoon.actions.Look;
+import dev.minegoon.actions.Mover;
+import dev.minegoon.spawn.FakePlayer;
+import dev.minegoon.world.Blocks;
+import dev.minegoon.world.Goal;
+import dev.minegoon.world.Pos;
+import org.bukkit.Material;
+import org.bukkit.Tag;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Player;
+
+/** Right-clicks blocks with tools: buckets, hoes, seeds, and general items. */
+public final class Interactor {
+
+    private final Body body;
+    private final Mover mover;
+
+    public Interactor(Body body, Mover mover) {
+        this.body = body;
+        this.mover = mover;
+    }
+
+  /** Walks into reach and uses the held item on a block face. */
+    public void useItemOnBlock(Pos cell, Material item, BlockFace face, Checkpoint checkpoint) {
+        if (!mover.walk(Goal.reach(cell), checkpoint)) {
+            throw new ActionFailed("could not reach " + cell);
+        }
+        if (!body.main().call(() -> {
+            Player player = body.player();
+            if (!Hands.hold(player, item)) {
+                return false;
+            }
+            Block block = cell.block(player.getWorld());
+            Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
+            return FakePlayer.useOn(player, block, face == null ? BlockFace.UP : face);
+        })) {
+            throw new ActionFailed("using " + ItemSet.key(item) + " on " + cell + " did nothing");
+        }
+    }
+
+    public void tillSoil(Pos cell, Checkpoint checkpoint) {
+        Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        if (there == Material.FARMLAND) {
+            return;
+        }
+        if (there != Material.DIRT && there != Material.GRASS_BLOCK) {
+            throw new ActionFailed("cannot till " + ItemSet.key(there) + " at " + cell);
+        }
+        Material hoe = body.main().call(() -> {
+            for (Material tool : Tag.ITEMS_HOES.getValues()) {
+                if (Hands.hold(body.player(), tool)) {
+                    return tool;
+                }
+            }
+            return null;
+        });
+        if (hoe == null) {
+            throw new ActionFailed("need a hoe in the inventory to till soil");
+        }
+        useItemOnBlock(cell, hoe, BlockFace.UP, checkpoint);
+        Material after = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        if (after != Material.FARMLAND) {
+            throw new ActionFailed("tilling at " + cell + " did not make farmland");
+        }
+    }
+
+    public void plantCrop(Pos farmland, Material seed, Checkpoint checkpoint) {
+        Material ground = body.main().call(() -> body.live().type(farmland.x(), farmland.y(), farmland.z()));
+        if (ground != Material.FARMLAND) {
+            throw new ActionFailed("no farmland at " + farmland);
+        }
+        Pos above = farmland.offset(0, 1, 0);
+        Material cover = body.main().call(() -> body.live().type(above.x(), above.y(), above.z()));
+        if (!cover.isAir() && !Blocks.passable(cover)) {
+            throw new ActionFailed("no room above " + farmland + " to plant");
+        }
+        useItemOnBlock(farmland, seed, BlockFace.UP, checkpoint);
+        Material crop = body.main().call(() -> body.live().type(above.x(), above.y(), above.z()));
+        if (!isCropBlock(crop)) {
+            throw new ActionFailed("planting " + ItemSet.key(seed) + " at " + farmland + " left " + ItemSet.key(crop));
+        }
+    }
+
+    public void useBucket(Pos cell, boolean pour, Checkpoint checkpoint) {
+        if (pour) {
+            pourBucket(cell, checkpoint);
+        } else {
+            scoopBucket(cell, checkpoint);
+        }
+    }
+
+    private void pourBucket(Pos cell, Checkpoint checkpoint) {
+        Material held = body.main().call(() -> {
+            Player player = body.player();
+            if (Hands.hold(player, Material.WATER_BUCKET)) {
+                return Material.WATER_BUCKET;
+            }
+            if (Hands.hold(player, Material.LAVA_BUCKET)) {
+                return Material.LAVA_BUCKET;
+            }
+            return null;
+        });
+        if (held == null) {
+            throw new ActionFailed("need a water or lava bucket to pour");
+        }
+        if (!mover.walk(Goal.reach(cell), checkpoint)) {
+            throw new ActionFailed("could not reach " + cell + " to pour");
+        }
+        int filledBefore = body.main().call(() -> bucketFilledCount());
+        int emptyBefore = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
+        pourAt(cell, held, BlockFace.UP, false);
+        int filledAfter = body.main().call(() -> bucketFilledCount());
+        int emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
+        if (filledAfter >= filledBefore || emptyAfter <= emptyBefore) {
+            pourAt(cell, held, BlockFace.UP, true);
+            filledAfter = body.main().call(() -> bucketFilledCount());
+            emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
+        }
+        if (filledAfter >= filledBefore || emptyAfter <= emptyBefore) {
+            throw new ActionFailed("pouring at " + cell + " did not empty the bucket");
+        }
+    }
+
+    private void pourAt(Pos cell, Material held, BlockFace face, boolean useOn) {
+        body.main().run(() -> {
+            Player player = body.player();
+            if (!Hands.hold(player, held)) {
+                throw new ActionFailed("could not hold " + ItemSet.key(held));
+            }
+            Block block = cell.block(player.getWorld());
+            Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
+            if (useOn) {
+                FakePlayer.useOn(player, block, face);
+            } else {
+                FakePlayer.use(player);
+            }
+        });
+    }
+
+    private void scoopBucket(Pos cell, Checkpoint checkpoint) {
+        if (!body.main().call(() -> Hands.hold(body.player(), Material.BUCKET))) {
+            throw new ActionFailed("need an empty bucket to scoop");
+        }
+        int emptyBefore = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
+        int filledBefore = body.main().call(() -> bucketFilledCount());
+        if (!mover.walk(Goal.reach(cell), checkpoint)) {
+            throw new ActionFailed("could not reach " + cell + " to scoop");
+        }
+        boolean scooped = body.main().call(() -> {
+            Player player = body.player();
+            if (!Hands.hold(player, Material.BUCKET)) {
+                return false;
+            }
+            Block block = cell.block(player.getWorld());
+            Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
+            return FakePlayer.use(player);
+        });
+        if (!scooped) {
+            throw new ActionFailed("scooping at " + cell + " did nothing");
+        }
+        int emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
+        int filledAfter = body.main().call(() -> bucketFilledCount());
+        if (filledAfter <= filledBefore && emptyAfter >= emptyBefore) {
+            throw new ActionFailed("scooping at " + cell + " did not fill the bucket");
+        }
+    }
+
+    private int bucketFilledCount() {
+        return Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET))
+            + Hands.count(body.player(), ItemSet.of(Material.LAVA_BUCKET));
+    }
+
+    private static boolean isCropBlock(Material type) {
+        if (type == null || !type.isBlock()) {
+            return false;
+        }
+        return type == Material.WHEAT || type == Material.CARROTS || type == Material.POTATOES
+            || type == Material.BEETROOTS || type == Material.NETHER_WART
+            || Tag.CROPS.isTagged(type) || Tag.SAPLINGS.isTagged(type);
+    }
+}

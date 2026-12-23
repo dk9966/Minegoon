@@ -98,6 +98,10 @@ def apply_end_policy(data: Path, profile: WorldProfile) -> None:
 
 
 def boot_lab(jar: Path, profile: WorldProfile, container: str = lt.CONTAINER) -> Path:
+    if lt.STARTED:
+        lt.say(f"Stopping previous lab server before switching world profile")
+        lt.stop_started()
+        lt.STARTED.clear()
     data = lt.LAB / container
     lt.say(f"Preparing {container} ({profile.name})")
     carried = lt.carry_over(data) if data.exists() else {}

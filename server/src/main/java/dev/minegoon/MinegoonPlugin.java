@@ -5,6 +5,7 @@ import dev.minegoon.chat.LaneCommand;
 import dev.minegoon.harness.HarnessAdvancementListener;
 import dev.minegoon.harness.HarnessCombatListener;
 import dev.minegoon.harness.HarnessLab;
+import dev.minegoon.harness.HarnessPickupGuard;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.knowledge.RoutePlans;
@@ -78,6 +79,7 @@ public final class MinegoonPlugin extends JavaPlugin {
         HarnessLab.install(this);
         getServer().getPluginManager().registerEvents(new HarnessAdvancementListener(sessions), this);
         getServer().getPluginManager().registerEvents(new HarnessCombatListener(sessions), this);
+        getServer().getPluginManager().registerEvents(new HarnessPickupGuard(), this);
         PluginCommand command = Objects.requireNonNull(getCommand("minegoon"));
         command.setExecutor(executor(settings));
         command.setTabCompleter(executor(settings));

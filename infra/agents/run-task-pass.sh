@@ -10,7 +10,14 @@
 set -euo pipefail
 
 PASS_ID="${1:?pass id}"
-MODE="${2:-quick}"
+shift || true
+MODE="quick"
+EXTRA=()
+if [[ $# -gt 0 && "$1" != --* ]]; then
+  MODE="$1"
+  shift
+fi
+EXTRA=("$@")
 REPO="${REPO:-/srv/agents/repos/Minegoon}"
 RUNS="${RUNS:-/srv/agents/runs/minegoon}"
 JAVA_HOME="${JAVA_HOME:-$(ls -d /usr/lib/jvm/java-25-* 2>/dev/null | head -1)}"
@@ -47,9 +54,9 @@ fi
 
 run_tests() {
   case "$MODE" in
-    quick) scripts/task-tests.sh quick ;;
-    full-steps) scripts/task-tests.sh "$PASS_ID" ;;
-    *) scripts/task-tests.sh "$PASS_ID" "$MODE" ;;
+    quick) scripts/task-tests.sh quick "${EXTRA[@]}" ;;
+    full-steps) scripts/task-tests.sh "$PASS_ID" "${EXTRA[@]}" ;;
+    *) scripts/task-tests.sh "$PASS_ID" "$MODE" "${EXTRA[@]}" ;;
   esac
 }
 

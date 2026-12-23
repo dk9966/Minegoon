@@ -16,6 +16,10 @@ import dev.minegoon.agent.Steward;
 import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
+import dev.minegoon.actions.SurvivalPlace;
+import dev.minegoon.trips.Builder;
+import dev.minegoon.trips.EntitySight;
+import dev.minegoon.trips.Interactor;
 import dev.minegoon.actions.Pickup;
 import dev.minegoon.actions.Placer;
 import dev.minegoon.chat.AdminCommand;
@@ -531,6 +535,7 @@ public final class Session {
         Knowledge knowledge = shared.knowledge();
         Miner miner = new Miner(body);
         Placer placer = new Placer(body);
+        SurvivalPlace survivalPlace = new SurvivalPlace(body);
         mover = new Mover(body, miner, placer);
         Pickup pickup = new Pickup(body, mover);
         Vision vision = new Vision(main, helper::player, FakePlayer.VIEW_CHUNKS * 16);
@@ -588,9 +593,12 @@ public final class Session {
         supervisor = new Supervisor(helper, notebook, board, fighter::engaged, fighter::running,
             System::currentTimeMillis);
         WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper, miner, tunneler);
+        Builder structural = new Builder(body, mover, survivalPlace);
+        Interactor interactor = new Interactor(body, mover);
+        EntitySight entitySight = new EntitySight(main, helper);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
-                reactions, Names::biome, notebook, worldTravel).all(),
+                reactions, Names::biome, notebook, worldTravel, structural, interactor, entitySight).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
             helper::name, fires, notebook, supervisor,
             () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());
