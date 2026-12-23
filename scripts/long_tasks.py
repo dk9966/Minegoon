@@ -713,16 +713,23 @@ def _ground_column(lane: Lane, x: int, y: int, z: int) -> int:
     raise RuntimeError(f"no ground under {x} {y} {z}")
 
 
-def ground(lane: Lane, x: int, y: int, z: int) -> int:
-    """Best-effort stand height; tries nearby columns before failing."""
+def ground_stand(lane: Lane, x: int, y: int, z: int) -> tuple[int, int, int]:
+    """Stand column and height; uses neighbour (nx, nz) when the requested column has no floor."""
     last: RuntimeError | None = None
     for dx, dz in _GROUND_OFFSETS:
+        nx, nz = x + dx, z + dz
         try:
-            return _ground_column(lane, x + dx, y, z + dz)
+            return nx, nz, _ground_column(lane, nx, y, nz)
         except RuntimeError as error:
             last = error
             continue
     raise last or RuntimeError(f"no ground under {x} {y} {z}")
+
+
+def ground(lane: Lane, x: int, y: int, z: int) -> int:
+    """Best-effort stand height; tries nearby columns before failing."""
+    _, _, stand = ground_stand(lane, x, y, z)
+    return stand
 
 
 def carve(lane: Lane, course: str) -> list[str]:

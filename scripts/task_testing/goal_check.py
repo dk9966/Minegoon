@@ -103,6 +103,22 @@ def done_spec_problem(spec: dict[str, Any], record: dict[str, Any]) -> str:
     """Check a route-plan done condition that is not a plain inventory count."""
     outcome = str(record.get("outcome") or "").lower()
     kind = spec.get("kind")
+    if kind == "deliver_near":
+        item = str(spec.get("item", ""))
+        need = int(spec.get("count", 1))
+        radius = int(spec.get("radius", 8))
+        delivered = _delivered(record, lambda name: name == item)
+        if delivered < need:
+            return f"delivered {delivered}/{need} {item} (need Here you go chat line)"
+        samples = [p for p in record.get("samples") or [] if p.get("block")]
+        if len(samples) < 2:
+            return "no position samples for delivery spot"
+        start = samples[0]["block"]
+        end = samples[-1]["block"]
+        start_dist = max(abs(end[0] - start[0]), abs(end[2] - start[2]))
+        if start_dist > radius:
+            return f"ended {start_dist} blocks from start after delivery (radius {radius})"
+        return ""
     if kind == "harness_check":
         want = str(spec.get("id", ""))
         got = _harness_checks(record)

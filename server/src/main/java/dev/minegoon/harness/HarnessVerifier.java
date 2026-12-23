@@ -24,6 +24,8 @@ public final class HarnessVerifier {
     private static final int SHELTER_HEIGHT = 3;
     private static final int BRIDGE_LEN = 5;
     private static final int FOLLOW_RADIUS = 12;
+    private static final double MIN_FOLLOW_PATH = 24;
+    private static final int MIN_NEAR_PATROL_SAMPLES = 3;
 
     private HarnessVerifier() {
     }
@@ -108,14 +110,15 @@ public final class HarnessVerifier {
         int ax = anchor.getBlockX();
         int ay = anchor.getBlockY();
         int az = anchor.getBlockZ();
+        int floorY = ay - 1;
         int solid = 0;
         int overAir = 0;
         for (int dx = 1; dx <= BRIDGE_LEN; dx++) {
-            Material at = world.getBlockAt(ax + dx, ay, az).getType();
-            Material under = world.getBlockAt(ax + dx, ay - 1, az).getType();
-            if (!Blocks.passable(at) && !Blocks.water(at)) {
+            Material floor = world.getBlockAt(ax + dx, floorY, az).getType();
+            Material below = world.getBlockAt(ax + dx, floorY - 1, az).getType();
+            if (!Blocks.passable(floor) && !Blocks.water(floor)) {
                 solid++;
-                if (Blocks.passable(under) || Blocks.water(under)) {
+                if (Blocks.passable(below) || Blocks.water(below)) {
                     overAir++;
                 }
             }
@@ -134,18 +137,19 @@ public final class HarnessVerifier {
         int ax = anchor.getBlockX();
         int ay = anchor.getBlockY();
         int az = anchor.getBlockZ();
+        int soilY = ay - 1;
         int farmland = 0;
         int crops = 0;
         int moist = 0;
         for (int dx = -3; dx <= 3; dx++) {
             for (int dz = -3; dz <= 3; dz++) {
-                Block block = world.getBlockAt(ax + dx, ay, az + dz);
+                Block block = world.getBlockAt(ax + dx, soilY, az + dz);
                 if (block.getType() == Material.FARMLAND) {
                     farmland++;
                     if (block.getBlockData() instanceof Farmland farm && farm.getMoisture() > 0) {
                         moist++;
                     }
-                    Material above = world.getBlockAt(ax + dx, ay + 1, az + dz).getType();
+                    Material above = world.getBlockAt(ax + dx, ay, az + dz).getType();
                     if (above == Material.WHEAT || above == Material.CARROTS || above == Material.POTATOES
                         || above == Material.BEETROOTS) {
                         crops++;
@@ -166,25 +170,45 @@ public final class HarnessVerifier {
         return errors;
     }
 
-    /** Helper ended within range of the trip anchor (follow / co-op). */
+    /** Followed a moving patrol marker and moved a real distance, not standing still. */
     private static List<String> followErrors(Player player, Location anchor) {
-        if (player.getLocation().distance(anchor) > FOLLOW_RADIUS) {
-            return List.of("ended " + Math.round(player.getLocation().distance(anchor)) + " blocks from anchor");
+        List<String> errors = new ArrayList<>();
+        if (!HarnessLab.patrolActive()) {
+            errors.add("harness patrol marker not configured");
+            return errors;
         }
-        return List.of();
+        if (HarnessLab.pathBlocks() < MIN_FOLLOW_PATH) {
+            errors.add("moved only " + Math.round(HarnessLab.pathBlocks()) + " blocks, need at least "
+                + (int) MIN_FOLLOW_PATH);
+        }
+        if (HarnessLab.nearPatrolSamples() < MIN_NEAR_PATROL_SAMPLES) {
+            errors.add("near moving marker only " + HarnessLab.nearPatrolSamples() + " samples, need "
+                + MIN_NEAR_PATROL_SAMPLES);
+        }
+        Location patrol = HarnessLab.patrolLocation(player.getWorld());
+        if (patrol != null && player.getLocation().distance(patrol) > FOLLOW_RADIUS) {
+            errors.add("ended " + Math.round(player.getLocation().distance(patrol)) + " blocks from moving marker");
+        }
+        return errors;
     }
 
-    /** No hostiles within range of the anchor after a defend task. */
+    /** Killed harness-spawned hostiles, not an empty night with no mobs. */
     private static List<String> hostileErrors(World world, Location anchor) {
-        int count = 0;
+        List<String> errors = new ArrayList<>();
+        if (HarnessLab.hostilesSpawned() < 1) {
+            errors.add("no harness hostiles were spawned in setup");
+            return errors;
+        }
+        if (HarnessLab.hostilesKilled() < HarnessLab.hostilesSpawned()) {
+            errors.add("killed " + HarnessLab.hostilesKilled() + " of " + HarnessLab.hostilesSpawned()
+                + " harness hostiles");
+        }
         for (Entity entity : world.getNearbyEntities(anchor, 16, 8, 16)) {
-            if (entity instanceof Monster monster && !monster.isDead()) {
-                count++;
+            if (entity instanceof Monster monster && !monster.isDead() && HarnessLab.isHarnessMob(monster)) {
+                errors.add("harness hostile still alive near anchor");
+                break;
             }
         }
-        if (count > 0) {
-            return List.of("hostiles still near anchor: " + count);
-        }
-        return List.of();
+        return errors;
     }
 }

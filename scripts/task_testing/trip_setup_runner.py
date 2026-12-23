@@ -8,13 +8,24 @@ from typing import Any
 from .setup import normalize_trip_setup, read_setup_result, write_trip_setup
 
 
-def _surface_y(lt, lane, x: int, z: int) -> float:
-    """Best-effort surface height; lt.ground() already tries nearby columns."""
-    return float(lt.ground(lane, x, 64, z))
+def _place_on_ground(lt, lane, x: int, z: int) -> tuple[bool, str, dict[str, float]]:
+    """Resolve a stand on solid ground, shifting to a neighbour column when needed."""
+    try:
+        nx, nz, y = lt.ground_stand(lane, x, 64, z)
+        return True, "", {"x": nx + 0.5, "y": float(y), "z": nz + 0.5}
+    except RuntimeError as error:
+        return False, str(error), {}
 
 
 def apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -> tuple[bool, str]:
     """Reset lane, place helper, apply plan setup via plugin; verify before the trip clock."""
+    try:
+        return _apply_trip_setup(lane, isolate, spot, lt)
+    except RuntimeError as error:
+        return False, str(error)
+
+
+def _apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -> tuple[bool, str]:
     lt.prepare_lane(lane)
     dimension = str(isolate.get("dimension") or lane.name)
     spec = normalize_trip_setup(isolate, dimension=dimension)
@@ -37,31 +48,40 @@ def apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -
         if route_y is not None and float(route_y) < 0:
             spec["position"] = {"x": x + 0.5, "y": float(route_y), "z": z + 0.5, "route_y": float(route_y)}
         else:
-            y = _surface_y(lt, lane, int(x), int(z))
-            spec["position"] = {"x": x + 0.5, "y": y, "z": z + 0.5}
+            ok, reason, pos = _place_on_ground(lt, lane, int(x), int(z))
+            if not ok:
+                return False, reason
+            spec["position"] = pos
     elif placeholder:
         route_y = position.pop("route_y", None)
         x, z = spot
         if other_world:
             y = float(route_y) if route_y is not None else 70.0
+            pos = {"x": x + 0.5, "y": y, "z": z + 0.5}
         else:
             lt.move_to(lane, spot)
-            # Deep starts (negative route y) keep their depth; otherwise stand on the surface.
-            y = float(route_y) if route_y is not None and float(route_y) < 0 else float(lt.ground(lane, x, 64, z))
-        pos = {"x": x + 0.5, "y": y, "z": z + 0.5}
+            if route_y is not None and float(route_y) < 0:
+                pos = {"x": x + 0.5, "y": float(route_y), "z": z + 0.5, "route_y": float(route_y)}
+            else:
+                ok, reason, pos = _place_on_ground(lt, lane, x, z)
+                if not ok:
+                    return False, reason
         if route_y is not None and float(route_y) < 0:
             pos["route_y"] = float(route_y)
-        elif float(y) < 0:
-            pos["route_y"] = float(y)
+        elif float(pos["y"]) < 0:
+            pos["route_y"] = float(pos["y"])
         spec["position"] = pos
     elif not spec.get("position"):
         x, z = spot
         if other_world:
             y = 70.0 if other_world == "world_nether" else 64.0
+            spec["position"] = {"x": x + 0.5, "y": float(y), "z": z + 0.5}
         else:
             lt.move_to(lane, spot)
-            y = lt.ground(lane, x, 64, z)
-        spec["position"] = {"x": x + 0.5, "y": float(y), "z": z + 0.5}
+            ok, reason, pos = _place_on_ground(lt, lane, x, z)
+            if not ok:
+                return False, reason
+            spec["position"] = pos
     if other_world:
         # The plugin sets difficulty on the lane overworld before moving the helper,
         # so the Nether/End kept the server default (fix-loop-4 ender_kill_dragon:

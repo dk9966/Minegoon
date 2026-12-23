@@ -108,6 +108,9 @@ public final class TripSetup {
         if (spec.has("effects")) {
             errors.addAll(applyEffects(player, spec.getAsJsonArray("effects")));
         }
+        if (errors.isEmpty() && spec.has("harness")) {
+            HarnessLab.begin(helper, spec.getAsJsonObject("harness"), player.getLocation());
+        }
         return errors;
     }
 

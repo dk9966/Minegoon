@@ -86,7 +86,6 @@ def task_from_spec(
         kit=tuple(spec.get("kit") or ()),
         impossible=impossible,
         said=spec.get("said"),
-        course=spec.get("course"),
         harness_verify=harness_verify or None,
         check=check,
     )

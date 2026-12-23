@@ -151,6 +151,24 @@ def test_milestone_passes_on_timeout_outcome():
     assert done_spec_problem(spec, record) == ""
 
 
+def test_deliver_near_requires_handoff_at_start():
+    from task_testing.goal_check import done_spec_problem
+
+    spec = {"kind": "deliver_near", "item": "oak_log", "count": 4, "radius": 8}
+    far = {
+        "outcome": "done",
+        "chat": ["Here you go: 4 oak_log"],
+        "samples": [{"block": [0, 64, 0]}, {"block": [40, 64, 40]}],
+    }
+    assert "blocks from start" in done_spec_problem(spec, far)
+    near = {
+        "outcome": "done",
+        "chat": ["Here you go: 4 oak_log"],
+        "samples": [{"block": [0, 64, 0]}, {"block": [2, 64, 1]}],
+    }
+    assert done_spec_problem(spec, near) == ""
+
+
 def test_harness_check_goal():
     from task_testing.goal_check import done_spec_problem
 

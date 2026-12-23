@@ -24,6 +24,7 @@ public final class HarnessMarks {
     public static void beginTrip() {
         EMITTED.clear();
         CHECKS.clear();
+        HarnessLab.reset();
     }
 
     /** Emits once per trip when a structural harness check passes. */

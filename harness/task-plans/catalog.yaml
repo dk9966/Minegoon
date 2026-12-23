@@ -383,33 +383,37 @@ tasks:
     steps:
       - id: run
         activity: explore_navigate
-        label: Stay near the trip start while wandering (co-op follow discipline)
-        expected_sec: 90
+        label: Follow the moving harness marker across the patrol route
+        expected_sec: 120
         done_match: follow_anchor
         isolate:
           count: 0
           item: oak_log
           spot: skills
           kit: [bread:8]
-          said: explore within about twelve blocks of where you started; if you drift farther, walk back
+          setup:
+            harness:
+              patrol: [[10, 0], [10, 10], [0, 10], [-10, 10], [-10, 0]]
+          said: follow the harness marker as it moves; stay within eight blocks of it and keep moving — do not stand still
           done_spec: {kind: harness_check, id: follow_anchor}
           harness_verify: follow_anchor
 
   general-deliver-logs:
     group: general-suite
-    profile: overworld_flat
+    profile: full_dimensions
     steps:
       - id: run
         activity: explore_navigate
-        label: Bring requested logs to the requester (co-op deliver)
-        expected_sec: 90
+        label: Chop oak logs and deliver them at the trip start (co-op deliver)
+        expected_sec: 150
         done_match: oak_log
         isolate:
           count: 4
           item: oak_log
-          spot: skills
-          kit: [stone_axe:1]
-          said: get four oak logs and say when you are holding them
+          spot: spawn
+          kit: [stone_axe:1, bread:4]
+          said: chop four oak logs from nearby trees, return to where you started, and hand them over with bring_back
+          done_spec: {kind: deliver_near, item: oak_log, count: 4, radius: 8}
 
   general-defend-zone:
     group: general-suite
@@ -417,7 +421,7 @@ tasks:
     steps:
       - id: run
         activity: combat
-        label: Clear hostiles near the start (co-op defend)
+        label: Kill harness-spawned hostiles near the start (co-op defend)
         expected_sec: 120
         done_match: hostile_cleared
         isolate:
@@ -427,6 +431,8 @@ tasks:
           kit: [stone_sword:1, shield:1, cooked_beef:8]
           setup:
             world: {time: 13000, weather: clear}
-          said: at night, clear any hostile mobs within sixteen blocks of where you started, then stay there
+            harness:
+              hostiles: [{type: zombie, dx: 7, dz: 3, count: 2}]
+          said: kill the zombies that spawned near you, then stay within sixteen blocks of where you started
           done_spec: {kind: harness_check, id: hostile_cleared}
           harness_verify: hostile_cleared

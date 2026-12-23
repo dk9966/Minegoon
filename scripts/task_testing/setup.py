@@ -81,6 +81,8 @@ def normalize_trip_setup(isolate: dict[str, Any], *, dimension: str) -> dict[str
         spec["position"] = raw["position"]
     if raw.get("memory"):
         spec["memory"] = raw["memory"]
+    if raw.get("harness"):
+        spec["harness"] = raw["harness"]
     return spec
 
 
