@@ -1,6 +1,7 @@
 package dev.minegoon.actions;
 
 import dev.minegoon.safety.BreakPolicy;
+import dev.minegoon.trips.CropPlot;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Clearance;
@@ -51,7 +52,10 @@ public final class Digging implements Clearance {
         if (Blocks.passable(material)) {
             return 0;
         }
-        if (!policy.mayBreak(world, x, y, z) || floodsIfOpened(world, x, y, z)) {
+        if (!policy.mayBreak(world, x, y, z)) {
+            return IMPOSSIBLE;
+        }
+        if (floodsIfOpened(world, x, y, z) && !shallowSurfaceTillableWithWater(world, x, y, z)) {
             return IMPOSSIBLE;
         }
         return cache.computeIfAbsent(world.data(x, y, z), data -> {
@@ -86,7 +90,25 @@ public final class Digging implements Clearance {
         if (lavaBeside(world, x, y, z)) {
             return true;
         }
-        return !allowAdjacentWater && waterBeside(world, x, y, z);
+        if (allowAdjacentWater || shallowSurfaceTillableWithWater(world, x, y, z)) {
+            return false;
+        }
+        return waterBeside(world, x, y, z);
+    }
+
+    /**
+     * Surface grass or dirt with shallow water beside it (not lava). Safe for a one-block farm
+     * hole and for route digs that would otherwise retry forever on jungle edges.
+     */
+    public static boolean shallowSurfaceTillableWithWater(BlockReader world, int x, int y, int z) {
+        Material block = world.type(x, y, z);
+        if (!CropPlot.isTillableGround(block)) {
+            return false;
+        }
+        if (lavaBeside(world, x, y, z)) {
+            return false;
+        }
+        return waterBeside(world, x, y, z);
     }
 
     /** Lava next to this block. Water the body is already in does not count. */

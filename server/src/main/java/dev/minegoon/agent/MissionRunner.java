@@ -250,7 +250,7 @@ public final class MissionRunner {
             case FINISH -> {
                 String summary = new Args(call.arguments()).text("summary");
                 end(id, Task.Status.DONE, summary);
-                say.accept(summary);
+                say.accept(PlayerMessages.polishFinish(summary));
             }
             case GIVE_UP -> {
                 String reason = new Args(call.arguments()).text("reason");

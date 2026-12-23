@@ -40,6 +40,31 @@ public interface Goal {
         };
     }
 
+    /** Like {@link #near} but routes avoid pillar jumps (still allows normal steps). */
+    static Goal nearWithoutPillar(Pos target, double range) {
+        return new Goal() {
+            @Override
+            public boolean reached(BlockReader world, Pos feet) {
+                return feet.distanceSquared(target) <= range * range;
+            }
+
+            @Override
+            public double estimate(Pos feet) {
+                return Costs.estimate(feet, target);
+            }
+
+            @Override
+            public Pos focus() {
+                return target;
+            }
+
+            @Override
+            public boolean allowPillar() {
+                return false;
+            }
+        };
+    }
+
     /** Like {@link #near} but keeps to walking paths without pillar steps. */
     static Goal horizontalNear(Pos target, double range) {
         return new Goal() {

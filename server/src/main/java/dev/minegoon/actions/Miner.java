@@ -85,8 +85,10 @@ public final class Miner {
         if (pos.y() < player.getLocation().getBlockY() && live.type(pos.x(), pos.y() - 1, pos.z()) == Material.LAVA) {
             throw new ActionFailed("lava under " + name + " at " + pos);
         }
+        boolean permitWater = allowAdjacentWater
+            || Digging.shallowSurfaceTillableWithWater(live, pos.x(), pos.y(), pos.z());
         if (throughWater ? Digging.lavaBeside(live, pos.x(), pos.y(), pos.z())
-                : Digging.miningHazard(live, pos.x(), pos.y(), pos.z(), allowAdjacentWater)) {
+                : Digging.miningHazard(live, pos.x(), pos.y(), pos.z(), permitWater)) {
             String liquid = Digging.lavaBeside(live, pos.x(), pos.y(), pos.z()) ? "lava" : "water";
             throw new ActionFailed(liquid + " behind " + name + " at " + pos);
         }

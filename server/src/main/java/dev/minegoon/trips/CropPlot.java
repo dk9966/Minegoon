@@ -59,19 +59,21 @@ public final class CropPlot {
         int reach = Math.min(Math.max(radius, 1), MAX_RADIUS);
         returnToAnchor(anchor, checkpoint);
         PlotPatch patch = findPatch(anchor, reach, plots);
-        prepareWater(patch, anchor, checkpoint);
-        int planted = 0;
-        for (Pos soil : patch.tillable()) {
-            if (planted >= plots) {
-                break;
+        Pos waterCell = prepareWater(patch, anchor, checkpoint);
+        int planted = plantAroundWater(waterCell, patch, plots, seed, checkpoint);
+        if (planted < plots) {
+            for (Pos soil : patch.tillable()) {
+                if (planted >= plots) {
+                    break;
+                }
+                checkpoint.check();
+                clearCover(soil, checkpoint);
+                if (!tryTillAndPlant(soil, seed, checkpoint)) {
+                    continue;
+                }
+                verifyPlot(soil, seed);
+                planted++;
             }
-            checkpoint.check();
-            clearCover(soil, checkpoint);
-            if (!tryTillAndPlant(soil, seed, checkpoint)) {
-                continue;
-            }
-            verifyPlot(soil, seed);
-            planted++;
         }
         if (planted < plots) {
             throw new ActionFailed("only tilled and planted " + planted + " of " + plots + " near " + patch.center());
@@ -143,13 +145,14 @@ public final class CropPlot {
         });
     }
 
-    private void prepareWater(PlotPatch patch, Pos tripAnchor, Checkpoint checkpoint) {
+    private Pos prepareWater(PlotPatch patch, Pos tripAnchor, Checkpoint checkpoint) {
         Pos center = patch.center();
         if (body.main().call(() -> hasMoistureNear(center, 4))) {
-            return;
+            return center;
         }
-        if (existingWaterNearPatch(patch, 4)) {
-            return;
+        Pos existing = nearestWaterCell(center, 4);
+        if (existing != null) {
+            return existing;
         }
         returnToAnchor(tripAnchor, checkpoint);
         Pos hole = digWaterHole(patch, checkpoint);
@@ -160,12 +163,67 @@ public final class CropPlot {
         returnToAnchor(tripAnchor, checkpoint);
         clearColumnAbove(hole, checkpoint);
         interactor.pourWaterSource(hole, checkpoint);
-        if (!body.main().call(() -> Blocks.water(body.live().type(hole.x(), hole.y(), hole.z())))) {
-            throw new ActionFailed("pouring at " + hole + " left no water source");
+        final Pos dug = hole;
+        Material poured = body.main().call(() -> body.live().type(dug.x(), dug.y(), dug.z()));
+        Pos waterCell = dug;
+        if (!Blocks.water(poured)) {
+            Material below = body.main().call(() -> body.live().type(dug.x(), dug.y() - 1, dug.z()));
+            if (!Blocks.water(below)) {
+                throw new ActionFailed("pouring at " + dug + " left no water source");
+            }
+            waterCell = dug.offset(0, -1, 0);
         }
+        final Pos moistCheck = waterCell;
         if (!body.main().call(() -> hasMoistureNear(center, 4))) {
-            throw new ActionFailed("water at " + hole + " did not moisten farmland near " + center);
+            throw new ActionFailed("water at " + moistCheck + " did not moisten farmland near " + center);
         }
+        return waterCell;
+    }
+
+    private int plantAroundWater(Pos water, PlotPatch patch, int plots, Material seed, Checkpoint checkpoint) {
+        int soilY = patch.center().y();
+        List<Pos> ring = new ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                int x = water.x() + dx;
+                int z = water.z() + dz;
+                int y = body.main().call(() -> soilSurfaceY(body.live(), x, z, soilY + 1));
+                if (y != soilY) {
+                    continue;
+                }
+                Material type = body.main().call(() -> body.live().type(x, y, z));
+                if (!isTillableGround(type) && type != Material.FARMLAND) {
+                    continue;
+                }
+                ring.add(new Pos(x, y, z));
+            }
+        }
+        ring.sort(Comparator.comparingDouble(p -> p.distanceSquared(water)));
+        int planted = 0;
+        for (Pos soil : ring) {
+            if (planted >= plots) {
+                break;
+            }
+            checkpoint.check();
+            clearCover(soil, checkpoint);
+            if (!tryTillAndPlant(soil, seed, checkpoint)) {
+                continue;
+            }
+            verifyPlot(soil, seed);
+            planted++;
+        }
+        return planted;
+    }
+
+    private Pos nearestWaterCell(Pos center, int radius) {
+        Pos water = nearestWater(center, radius);
+        if (water == null || water.distanceSquared(center) > radius * radius) {
+            return null;
+        }
+        return water;
     }
 
     private void fillBucketIfNeeded(Pos anchor, Checkpoint checkpoint) {

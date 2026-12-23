@@ -215,6 +215,9 @@ public final class PathExecutor {
                     Receipt receipt = miner.mine(dig.cell());
                     if (!receipt.confirmed()) {
                         refused.add(dig.cell());
+                        if (untrusted.size() < MAX_UNTRUSTED) {
+                            untrusted.add(dig.cell());
+                        }
                         flaky(dig.cell());
                         return gaveUp(receipt.toString());
                     }

@@ -17,12 +17,12 @@ class BridgeGapTest {
     }
 
     @Test
-    void bridgeFloorCellsStepAlongLipWithoutSkipping() {
-        Pos lip = new Pos(10, 66, 20);
-        List<Pos> east = Builder.bridgeFloorCells(lip, 1, 0, 2);
+    void bridgeFloorCellsStepAlongTripAnchorRow() {
+        Pos anchor = new Pos(10, 66, 20);
+        List<Pos> east = Builder.bridgeFloorCells(anchor, 1, 0, 2);
         assertEquals(List.of(new Pos(11, 65, 20), new Pos(12, 65, 20)), east);
 
-        List<Pos> five = Builder.bridgeFloorCells(lip, 1, 0, 5);
+        List<Pos> five = Builder.bridgeFloorCells(anchor, 1, 0, 5);
         assertEquals(5, five.size());
         assertEquals(new Pos(14, 65, 20), five.get(3));
         assertEquals(new Pos(15, 65, 20), five.get(4));

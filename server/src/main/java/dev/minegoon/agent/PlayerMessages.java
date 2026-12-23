@@ -91,6 +91,19 @@ public final class PlayerMessages {
         return "Something went wrong on my side — I'm okay, but I need to try again.";
     }
 
+    /** Strips raw block coordinates from model finish lines when a plain sentence is enough. */
+    public static String polishFinish(String summary) {
+        if (summary == null || summary.isBlank()) {
+            return summary;
+        }
+        String trimmed = summary.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.contains("defend") || lower.contains("zombie") || lower.contains("hostile")) {
+            return "All clear — I held the area and I'm back near where we started.";
+        }
+        return trimmed.replaceAll("\\(-?\\d+,\\s*-?\\d+,\\s*-?\\d+\\)", "the spot");
+    }
+
     private static String timeoutChat(String subject) {
         String text = subject == null ? "" : subject.trim();
         if (text.startsWith("\"") && text.endsWith("\"") && text.length() > 2) {

@@ -32,6 +32,7 @@ public final class Homecoming {
     private static final double CHASE_HORIZON = 5.5;
     private static final double SPRINT_IF_FARTHER = 5;
     private static final double RETARGET_DRIFT = 3;
+    private static final long STUCK_MS = 2000;
     private static final int MAX_LEGS = 6;
     private static final int MAX_CLIMB_LEGS = 48;
     private static final int CLIMB = 32;
@@ -85,6 +86,8 @@ public final class Homecoming {
                              Checkpoint checkpoint) {
         long deadline = maxSeconds > 0 ? System.currentTimeMillis() + maxSeconds * 1000L : Long.MAX_VALUE;
         double hold = Math.max(2, within - 2);
+        long lastProgress = System.currentTimeMillis();
+        Pos lastFeet = body.main().call(() -> Pos.of(body.player().getLocation()));
         while (continueWhile.getAsBoolean() && System.currentTimeMillis() < deadline) {
             checkpoint.check();
             if (Thread.currentThread().isInterrupted()) {
@@ -99,6 +102,10 @@ public final class Homecoming {
                 throw new ActionFailed("lost sight of the entity to follow");
             }
             Pos feet = body.main().call(() -> Pos.of(body.player().getLocation()));
+            if (!feet.equals(lastFeet)) {
+                lastFeet = feet;
+                lastProgress = System.currentTimeMillis();
+            }
             Pos aim = Pos.of(target);
             double distSq = distanceSquared(feet, aim);
             if (distSq <= hold * hold) {
@@ -106,31 +113,25 @@ public final class Homecoming {
                 continue;
             }
             double goalRadius = Math.min(within - 0.5, Math.max(1.5, hold + 0.5));
+            boolean stuck = System.currentTimeMillis() - lastProgress >= STUCK_MS;
+            if (stuck) {
+                chaseDirect(aim, goalRadius, checkpoint);
+                lastProgress = System.currentTimeMillis();
+                lastFeet = mover.feet();
+                continue;
+            }
             Pos legAim = horizon(feet, aim, CHASE_HORIZON);
             double separation = Math.sqrt(distSq);
             if (separation > SPRINT_IF_FARTHER) {
                 body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, false, true)));
             }
-            Goal step = Goal.horizontalNear(legAim, goalRadius);
-            Pos locked = legAim;
-            Checkpoint retarget = () -> {
-                checkpoint.check();
-                Location live = body.main().call(() -> {
-                    Entity entity = Bukkit.getEntity(entityId);
-                    return entity != null && entity.isValid() ? entity.getLocation() : null;
-                });
-                if (live != null && distanceSquared(locked, Pos.of(live)) > RETARGET_DRIFT * RETARGET_DRIFT) {
-                    throw new ActionFailed("retarget");
-                }
-            };
-            try {
-                if (!mover.walk(step, retarget)) {
-                    body.main().sleep(1);
-                }
-            } catch (ActionFailed offCourse) {
-                if (!"retarget".equals(offCourse.getMessage())) {
-                    throw offCourse;
-                }
+            if (!chaseLeg(legAim, aim, goalRadius, entityId, checkpoint)) {
+                chaseDirect(aim, goalRadius, checkpoint);
+            }
+            Pos now = mover.feet();
+            if (!now.equals(lastFeet)) {
+                lastFeet = now;
+                lastProgress = System.currentTimeMillis();
             }
         }
         if (!continueWhile.getAsBoolean()) {
@@ -157,6 +158,44 @@ public final class Homecoming {
         double dy = feet.y() - target.y();
         double dz = feet.z() - target.z();
         return dx * dx + dy * dy + dz * dz;
+    }
+
+    private boolean chaseLeg(Pos legAim, Pos liveAim, double goalRadius, UUID entityId, Checkpoint checkpoint) {
+        Goal step = Goal.horizontalNear(legAim, goalRadius);
+        Pos locked = legAim;
+        Checkpoint retarget = () -> {
+            checkpoint.check();
+            Location live = body.main().call(() -> {
+                Entity entity = Bukkit.getEntity(entityId);
+                return entity != null && entity.isValid() ? entity.getLocation() : null;
+            });
+            if (live != null && distanceSquared(locked, Pos.of(live)) > RETARGET_DRIFT * RETARGET_DRIFT) {
+                throw new ActionFailed("retarget");
+            }
+        };
+        try {
+            return mover.walk(step, retarget);
+        } catch (ActionFailed offCourse) {
+            if ("retarget".equals(offCourse.getMessage())) {
+                return false;
+            }
+            throw offCourse;
+        }
+    }
+
+    private void chaseDirect(Pos aim, double goalRadius, Checkpoint checkpoint) {
+        if (mover.walk(Goal.near(aim, goalRadius), checkpoint)) {
+            return;
+        }
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        Pos feet = mover.feet();
+        for (int[] d : dirs) {
+            Pos tryCell = feet.offset(d[0], 0, d[1]);
+            if (mover.stepTo(tryCell)) {
+                return;
+            }
+        }
+        body.main().sleep(2);
     }
 
     /** A short-horizon point toward {@code target}, at most {@code maxBlocks} away. */

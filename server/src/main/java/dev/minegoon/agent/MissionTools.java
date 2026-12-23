@@ -426,7 +426,8 @@ public final class MissionTools {
                 String axis = args.text("axis", "");
                 int length = args.number("length", 1, 16);
                 try {
-                    Builder.BridgeResult result = builder.bridgeGap(axis, length, block, checkpoint());
+                    Builder.BridgeResult result = builder.bridgeGap(homeFeet(mission), axis, length, block,
+                        checkpoint());
                     return Receipt.confirmed("bridge_gap", "Bridged " + result.spansOverAir() + " blocks along "
                         + result.direction() + ".");
                 } catch (ActionFailed failed) {

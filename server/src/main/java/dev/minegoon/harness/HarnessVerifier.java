@@ -17,7 +17,8 @@ import org.bukkit.entity.Player;
 
 /**
  * Lab-only structural checks for general benchmark tasks. On success the helper
- * says {@code [harness] check:<id>} once — same trust rules as {@link HarnessMarks}.
+ * On success {@link HarnessMarks#check} logs {@code [harness] check:<id>} to the server
+ * log only (not player chat) — same trust rules as milestones.
  */
 public final class HarnessVerifier {
 
