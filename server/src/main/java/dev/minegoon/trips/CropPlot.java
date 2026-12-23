@@ -31,8 +31,8 @@ public final class CropPlot {
     private static final int WATER_NEAR = 3;
     private static final int WATER_FAR = 48;
     private static final int SURFACE_FINE_RADIUS = 16;
-    private static final Set<Material> SOIL = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK, Material.DIRT_PATH,
-        Material.FARMLAND);
+
+    private static final Set<Material> TILLABLE = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK);
 
     private final Body body;
     private final Mover mover;
@@ -56,127 +56,114 @@ public final class CropPlot {
         }
         int reach = Math.min(Math.max(radius, 1), MAX_RADIUS);
         returnToAnchor(anchor, checkpoint);
-        List<Pos> soil = soilNear(anchor, reach);
-        if (soil.size() < plots) {
-            throw new ActionFailed("only " + soil.size() + " soil blocks within " + reach + " of " + anchor);
-        }
-        ensureWater(soil.getFirst(), anchor, checkpoint);
+        PlotPatch patch = findPatch(anchor, reach, plots);
+        prepareWater(patch, anchor, checkpoint);
         int planted = 0;
-        for (int i = 0; i < plots && i < soil.size(); i++) {
+        for (Pos soil : patch.tillable()) {
+            if (planted >= plots) {
+                break;
+            }
             checkpoint.check();
-            Pos cell = soil.get(i);
-            clearCover(cell, checkpoint);
-            interactor.tillSoil(cell, checkpoint);
-            interactor.plantCrop(cell, seed, checkpoint);
-            verifyPlot(cell, seed);
+            clearCover(soil, checkpoint);
+            if (!tryTillAndPlant(soil, seed, checkpoint)) {
+                continue;
+            }
+            verifyPlot(soil, seed);
             planted++;
         }
-        verifyField(anchor, reach, plots, seed);
+        if (planted < plots) {
+            throw new ActionFailed("only tilled and planted " + planted + " of " + plots + " near " + patch.center());
+        }
+        verifyField(patch.center(), reach, plots, seed);
         return planted;
     }
 
-    private List<Pos> soilNear(Pos anchor, int radius) {
-        List<Pos> found = new ArrayList<>();
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                int x = anchor.x() + dx;
-                int z = anchor.z() + dz;
-                Pos cell = surfaceSoil(x, z, anchor.y());
-                if (cell == null) {
-                    continue;
-                }
-                int y = cell.y();
-                Material type = body.main().call(() -> body.live().type(x, y, z));
-                if (!SOIL.contains(type)) {
-                    continue;
-                }
-                Pos above = cell.offset(0, 1, 0);
-                Material cover = body.main().call(() -> body.live().type(above.x(), above.y(), above.z()));
-                if (!Blocks.passable(cover) && !cover.isAir()) {
-                    continue;
-                }
-                if (!cover.isAir() && !body.main().call(() -> body.policy().mayBreak(body.live(), above.x(), above.y(), above.z()))) {
-                    continue;
-                }
-                found.add(cell);
-            }
-        }
-        found.sort(Comparator.comparingDouble(p -> p.distanceSquared(anchor)));
-        return found;
+    /** Ground block that a hoe can turn into farmland. */
+    public static boolean isTillableGround(Material type) {
+        return type != null && TILLABLE.contains(type);
     }
 
-    private void ensureWater(Pos soil, Pos tripAnchor, Checkpoint checkpoint) {
-        if (body.main().call(() -> hasMoistureNear(soil, 4))) {
-            return;
-        }
-        Pos stand = new Pos(tripAnchor.x(), tripAnchor.y(), tripAnchor.z());
-        returnToAnchor(stand, checkpoint);
-        fillBucketNearAnchor(stand, checkpoint);
-        if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
-            pourSourceNear(soil, checkpoint);
-            if (body.main().call(() -> hasMoistureNear(soil, 4))) {
-                return;
+    /** Soil block Y at a column, searching around feet height. */
+    public static int soilSurfaceY(dev.minegoon.world.BlockReader live, int x, int z, int feetY) {
+        for (int y = feetY + 1; y >= feetY - 6; y--) {
+            Material type = live.type(x, y, z);
+            if (isTillableGround(type) || type == Material.FARMLAND || type == Material.DIRT_PATH) {
+                return y;
             }
         }
-        throw new ActionFailed("no moist farmland water within reach of " + soil);
+        return Integer.MIN_VALUE;
     }
 
-    private void returnToAnchor(Pos anchor, Checkpoint checkpoint) {
-        Pos feet = mover.feet();
-        if (feet.distanceSquared(anchor) > 9) {
-            if (!mover.walk(Goal.near(anchor, 3), checkpoint)) {
-                throw new ActionFailed("could not get back to the plot near " + anchor);
-            }
-        }
+    record PlotPatch(Pos center, List<Pos> tillable) {
     }
 
-    private Pos surfaceSoil(int x, int z, int aroundY) {
+    private PlotPatch findPatch(Pos tripFeet, int radius, int need) {
         return body.main().call(() -> {
-            for (int y = aroundY + 2; y >= aroundY - 4; y--) {
-                Material type = body.live().type(x, y, z);
-                if (SOIL.contains(type)) {
-                    return new Pos(x, y, z);
+            int soilY = soilSurfaceY(body.live(), tripFeet.x(), tripFeet.z(), tripFeet.y());
+            if (soilY == Integer.MIN_VALUE) {
+                throw new ActionFailed("no soil surface near " + tripFeet);
+            }
+            Pos center = new Pos(tripFeet.x(), soilY, tripFeet.z());
+            Material centerType = body.live().type(center.x(), center.y(), center.z());
+            if (centerType == Material.DIRT_PATH) {
+                throw new ActionFailed("need grass or dirt for a plot at " + center + ", not dirt path");
+            }
+            List<Pos> tillable = new ArrayList<>();
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    int x = center.x() + dx;
+                    int z = center.z() + dz;
+                    int y = soilSurfaceY(body.live(), x, z, tripFeet.y());
+                    if (y != soilY) {
+                        continue;
+                    }
+                    Material type = body.live().type(x, y, z);
+                    if (!isTillableGround(type)) {
+                        continue;
+                    }
+                    Pos above = new Pos(x, y + 1, z);
+                    Material cover = body.live().type(above.x(), above.y(), above.z());
+                    if (!cover.isAir() && !Blocks.passable(cover) && !isFoliage(cover)
+                        && cover != Material.SNOW && !Tag.REPLACEABLE.isTagged(cover)) {
+                        continue;
+                    }
+                    tillable.add(new Pos(x, y, z));
                 }
             }
-            return null;
+            tillable.sort(Comparator.comparingDouble(p -> p.distanceSquared(center)));
+            if (tillable.size() < need) {
+                throw new ActionFailed("only " + tillable.size() + " tillable blocks beside " + center + ", need " + need);
+            }
+            return new PlotPatch(center, tillable);
         });
     }
 
-    private void verifyField(Pos anchor, int radius, int plots, Material seed) {
-        int farmland = 0;
-        int crops = 0;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                int x = anchor.x() + dx;
-                int z = anchor.z() + dz;
-                Pos cell = surfaceSoil(x, z, anchor.y());
-                if (cell == null) {
-                    continue;
-                }
-                Material ground = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-                if (ground == Material.FARMLAND) {
-                    farmland++;
-                    Material above = body.main().call(() -> body.live().type(cell.x(), cell.y() + 1, cell.z()));
-                    if (!above.isAir() && above != seed && !above.name().endsWith("_SEEDS")) {
-                        crops++;
-                    } else if (above != Material.AIR) {
-                        crops++;
-                    }
-                }
-            }
+    private void prepareWater(PlotPatch patch, Pos tripAnchor, Checkpoint checkpoint) {
+        Pos center = patch.center();
+        if (body.main().call(() -> hasMoistureNear(center, 4))) {
+            return;
         }
-        if (farmland < plots) {
-            throw new ActionFailed("only " + farmland + " farmland blocks near " + anchor + ", need " + plots);
+        returnToAnchor(tripAnchor, checkpoint);
+        Pos hole = digWaterHole(center, checkpoint);
+        fillBucketIfNeeded(tripAnchor, checkpoint);
+        if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
+            throw new ActionFailed("need a filled water bucket at the plot near " + center);
         }
-        if (crops < plots) {
-            throw new ActionFailed("only " + crops + " crops planted near " + anchor + ", need " + plots);
+        returnToAnchor(tripAnchor, checkpoint);
+        clearColumnAbove(hole, checkpoint);
+        interactor.pourWaterSource(hole, checkpoint);
+        if (!body.main().call(() -> Blocks.water(body.live().type(hole.x(), hole.y(), hole.z())))) {
+            throw new ActionFailed("pouring at " + hole + " left no water source");
+        }
+        if (!body.main().call(() -> hasMoistureNear(center, 4))) {
+            throw new ActionFailed("water at " + hole + " did not moisten farmland near " + center);
         }
     }
 
-    private void fillBucketNearAnchor(Pos anchor, Checkpoint checkpoint) {
-        if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)) > 0)) {
-            return;
-        }
+    private void fillBucketIfNeeded(Pos anchor, Checkpoint checkpoint) {
         if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
             return;
         }
@@ -201,6 +188,51 @@ public final class CropPlot {
         }
         interactor.useBucket(water, false, checkpoint);
         verifyWaterBucket("scooping at " + water);
+    }
+
+    private boolean tryTillAndPlant(Pos soil, Material seed, Checkpoint checkpoint) {
+        try {
+            interactor.tillSoil(soil, checkpoint);
+            interactor.plantCrop(soil, seed, checkpoint);
+            return true;
+        } catch (ActionFailed failed) {
+            return false;
+        }
+    }
+
+    private void returnToAnchor(Pos anchor, Checkpoint checkpoint) {
+        Pos feet = mover.feet();
+        if (feet.distanceSquared(anchor) > 9) {
+            if (!mover.walk(Goal.near(anchor, 3), checkpoint)) {
+                throw new ActionFailed("could not get back to the plot near " + anchor);
+            }
+        }
+    }
+
+    private void verifyField(Pos center, int radius, int plots, Material seed) {
+        int farmland = 0;
+        int crops = 0;
+        int soilY = center.y();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int x = center.x() + dx;
+                int z = center.z() + dz;
+                Material ground = body.main().call(() -> body.live().type(x, soilY, z));
+                if (ground == Material.FARMLAND) {
+                    farmland++;
+                    Material above = body.main().call(() -> body.live().type(x, soilY + 1, z));
+                    if (above != Material.AIR) {
+                        crops++;
+                    }
+                }
+            }
+        }
+        if (farmland < plots) {
+            throw new ActionFailed("only " + farmland + " farmland blocks near " + center + ", need " + plots);
+        }
+        if (crops < plots) {
+            throw new ActionFailed("only " + crops + " crops planted near " + center + ", need " + plots);
+        }
     }
 
     private void verifyWaterBucket(String step) {
@@ -272,21 +304,6 @@ public final class CropPlot {
         }
     }
 
-    private void pourSourceNear(Pos soil, Checkpoint checkpoint) {
-        if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
-            throw new ActionFailed("need a water bucket to place a source near " + soil);
-        }
-        Pos hole = digWaterHole(soil, checkpoint);
-        clearColumnAbove(hole, checkpoint);
-        interactor.pourWaterSource(hole, checkpoint);
-        if (!body.main().call(() -> Blocks.water(body.live().type(hole.x(), hole.y(), hole.z())))) {
-            throw new ActionFailed("pouring at " + hole + " left no water source");
-        }
-        if (!body.main().call(() -> hasMoistureNear(soil, 4))) {
-            throw new ActionFailed("water at " + hole + " did not moisten farmland near " + soil);
-        }
-    }
-
     private void clearColumnAbove(Pos cell, Checkpoint checkpoint) {
         for (int dy = 1; dy <= 3; dy++) {
             Pos above = cell.offset(0, dy, 0);
@@ -306,36 +323,35 @@ public final class CropPlot {
         }
     }
 
-  /** One-block air cell at soil level beside the plot, dug out of dirt or grass if needed. */
-    private Pos digWaterHole(Pos soil, Checkpoint checkpoint) {
-        int y = soil.y();
-        int[][] offsets = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
-        for (int[] d : offsets) {
-            Pos cell = new Pos(soil.x() + d[0], y, soil.z() + d[1]);
-            Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-            if (Blocks.passable(there) || Blocks.water(there)) {
-                return cell;
-            }
-            if (SOIL.contains(there) && body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), y, cell.z()))) {
-                checkpoint.check();
-                if (!miner.mine(cell).confirmed()) {
-                    continue;
-                }
-                Material after = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-                if (Blocks.passable(after)) {
-                    return cell;
-                }
-            }
+    private Pos digWaterHole(Pos center, Checkpoint checkpoint) {
+        Material there = body.main().call(() -> body.live().type(center.x(), center.y(), center.z()));
+        if (Blocks.passable(there) || Blocks.water(there)) {
+            return center;
         }
-        throw new ActionFailed("no room to dig a water hole beside " + soil);
+        if (!isTillableGround(there) && there != Material.DIRT && there != Material.GRASS_BLOCK) {
+            throw new ActionFailed("cannot dig a water hole through " + ItemSet.key(there) + " at " + center);
+        }
+        Material below = body.main().call(() -> body.live().type(center.x(), center.y() - 1, center.z()));
+        if (Blocks.passable(below) && !Blocks.water(below)) {
+            throw new ActionFailed("water hole at " + center + " has no solid block below");
+        }
+        checkpoint.check();
+        if (!miner.mine(center).confirmed()) {
+            throw new ActionFailed("could not dig a water hole at " + center);
+        }
+        Material after = body.main().call(() -> body.live().type(center.x(), center.y(), center.z()));
+        if (!Blocks.passable(after)) {
+            throw new ActionFailed("digging at " + center + " did not open a hole for water");
+        }
+        return center;
     }
 
     private boolean hasMoistureNear(Pos soil, int radius) {
+        int y = soil.y();
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
                 int x = soil.x() + dx;
                 int z = soil.z() + dz;
-                int y = soil.y();
                 if (Blocks.water(body.live().type(x, y, z))) {
                     return true;
                 }

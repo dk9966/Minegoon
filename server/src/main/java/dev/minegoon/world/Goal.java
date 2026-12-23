@@ -16,6 +16,11 @@ public interface Goal {
     /** The point the search aims its world snapshot at. */
     Pos focus();
 
+    /** When false, routes avoid pillar-up moves (e.g. following a marker over flat terrain). */
+    default boolean allowPillar() {
+        return true;
+    }
+
     static Goal near(Pos target, double range) {
         return new Goal() {
             @Override
@@ -31,6 +36,31 @@ public interface Goal {
             @Override
             public Pos focus() {
                 return target;
+            }
+        };
+    }
+
+    /** Like {@link #near} but keeps to walking paths without pillar steps. */
+    static Goal horizontalNear(Pos target, double range) {
+        return new Goal() {
+            @Override
+            public boolean reached(BlockReader world, Pos feet) {
+                return feet.distanceSquared(target) <= range * range;
+            }
+
+            @Override
+            public double estimate(Pos feet) {
+                return Costs.estimate(feet, target);
+            }
+
+            @Override
+            public Pos focus() {
+                return target;
+            }
+
+            @Override
+            public boolean allowPillar() {
+                return false;
             }
         };
     }

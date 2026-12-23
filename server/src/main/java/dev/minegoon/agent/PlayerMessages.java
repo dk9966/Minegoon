@@ -19,11 +19,52 @@ public final class PlayerMessages {
 
     /** One opening line when a mission plan is saved. */
     public static String missionOpening(Mission mission, String firstAim) {
-        String aim = firstAim == null || firstAim.isBlank() ? mission.request() : firstAim.trim();
+        String request = mission.request() == null ? "" : mission.request().trim();
+        String ack = naturalAck(request);
+        if (ack != null) {
+            return ack;
+        }
+        String aim = firstAim == null || firstAim.isBlank() ? request : firstAim.trim();
         if (aim.endsWith(".")) {
             aim = aim.substring(0, aim.length() - 1);
         }
+        if (aim.isBlank() || aim.length() > 80 || aim.matches("(?i).*(\\d+\\s+oak[_ ]plank|enough plank).*")) {
+            return "On it.";
+        }
         return "On it — " + aim + ".";
+    }
+
+    static String naturalAck(String request) {
+        if (request == null || request.isBlank()) {
+            return "On it.";
+        }
+        String lower = request.toLowerCase(Locale.ROOT);
+        if (lower.contains("shelter") || lower.contains("enclosed") && lower.contains("wall")) {
+            return "On it — building your starter shelter.";
+        }
+        if (lower.contains("follow") && (lower.contains("marker") || lower.contains("patrol"))) {
+            return "On it — I'll keep up with the marker.";
+        }
+        if (lower.contains("bridge") && lower.contains("gap")) {
+            return "On it — bridging the gap.";
+        }
+        if (lower.contains("wheat") || lower.contains("farmland") || lower.contains("till") && lower.contains("plant")) {
+            return "On it — setting up the farm plot.";
+        }
+        if (lower.contains("zombie") || lower.contains("defend") || lower.contains("sixteen blocks")) {
+            return "On it — holding the area.";
+        }
+        Matcher logs = Pattern.compile("(\\d+)\\s+oak\\s+log").matcher(lower);
+        if (logs.find()) {
+            return "On it — grabbing " + logs.group(1) + " oak logs for you.";
+        }
+        if (lower.contains("chop") && lower.contains("log")) {
+            return "On it — grabbing those oak logs for you.";
+        }
+        if (lower.contains("hand them") || lower.contains("bring_back") || lower.contains("deliver")) {
+            return "On it.";
+        }
+        return null;
     }
 
     public static String missionStopped(Mission mission, String internalReason) {

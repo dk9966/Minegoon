@@ -63,6 +63,8 @@ public final class Mover {
     private Boatwright boatwright = Boatwright.NONE;
     /** Making a boat failed on this walk, so its routes go without one. */
     private volatile boolean boatless;
+    /** A pillar step stalled; replan without pillars for the rest of this walk. */
+    private boolean avoidPillar;
 
     public Mover(Body body, Miner miner, Placer placer) {
         this.body = body;
@@ -90,6 +92,7 @@ public final class Mover {
     public boolean walk(Goal goal, Checkpoint checkpoint) {
         executor.reopen();
         boatless = false;
+        avoidPillar = false;
         Lookahead ahead = new Lookahead(goal);
         Set<Pos> favored = Set.of();
         int setbacks = 0;
@@ -112,9 +115,13 @@ public final class Mover {
             }
             if (path != null) {
                 Path walking = path;
+                boolean hadPillar = walking.steps().stream().anyMatch(step -> step.move() == Move.PILLAR);
                 Runnable planNext = walking.complete() ? null
                     : () -> ahead.begin(walking.end(), cells(walking), endsAfloat(walking));
                 if (!executor.follow(walking, checkpoint, planNext)) {
+                    if (hadPillar) {
+                        avoidPillar = true;
+                    }
                     favored = cells(walking);
                 }
             }
@@ -244,7 +251,7 @@ public final class Mover {
             }
         }
         Pos before = feet();
-        if (goal.focus().y() > before.y() + 1 && pillar() && feet().y() > before.y()) {
+        if (goal.allowPillar() && goal.focus().y() > before.y() + 1 && pillar() && feet().y() > before.y()) {
             return true;
         }
         if (digDown() && feet().y() < before.y()) {
@@ -276,9 +283,10 @@ public final class Mover {
             Player player = body.player();
             boolean gentle = body.policy().isGentle();
             double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
+            boolean pillars = goal.allowPillar() && !avoidPillar;
             Kit kit = new Kit(gentle ? 0 : BuildingBlocks.countInInventory(player),
                 !gentle && player.getInventory().contains(Material.WATER_BUCKET), true, boat, aboard,
-                player.getRemainingAir());
+                player.getRemainingAir(), pillars);
             return new Means(Digging.of(player, body.policy()), kit);
         });
         return Pathfinder.find(executor.untrusting(Terrain.of(view, executor.closing(means.digging()))), means.kit(), start, goal, favored,

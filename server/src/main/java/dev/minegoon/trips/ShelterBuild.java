@@ -51,4 +51,18 @@ public final class ShelterBuild {
         ordered.addAll(roof);
         return ordered;
     }
+
+    /** Wall layers bottom-up, then the roof, so the builder never climbs unfinished walls. */
+    public static List<List<Pos>> layers(int centerX, int centerY, int centerZ, int radius, int height) {
+        List<Pos> all = cells(centerX, centerY, centerZ, radius, height);
+        int y0 = centerY;
+        int y1 = centerY + height - 1;
+        List<List<Pos>> out = new ArrayList<>();
+        for (int y = y0; y < y1; y++) {
+            int layerY = y;
+            out.add(all.stream().filter(p -> p.y() == layerY).toList());
+        }
+        out.add(all.stream().filter(p -> p.y() == y1).toList());
+        return out;
+    }
 }

@@ -93,9 +93,11 @@ public final class MissionRunner {
         follow_ender_eye with the eyes you hold — walk toward each throw, do not mine stone for filler work.
         For the End use activate_end_portal. To bring items back to spawn after a deep trip, use come_to — not
         another get_items diamond run.
-        For starter shelters use build_hollow_box around the trip start, not fill_box. Bridge gaps with bridge_gap
-        (omit axis to auto-detect the span direction). For crop tasks use setup_crop_plot within three blocks of the
-        trip start before individual till_soil or plant_crop; you may still use use_bucket to pour or scoop water.
+        For starter shelters use build_hollow_box around the trip start with the planks and logs already in the kit \
+        (a 5×5×3 hollow box needs about 64 oak planks — craft from oak_log in the inventory; never get_items for \
+        dozens of planks or set done_when to torch). Bridge gaps with bridge_gap (omit axis to auto-detect the span \
+        direction). For crop tasks use setup_crop_plot within three blocks of the trip start before individual \
+        till_soil or plant_crop; you may still use use_bucket to pour or scoop water.
         For armor stands and moving markers, call nearby_entities then follow_entity with no seconds argument so it
         keeps running until the mission ends or the harness check passes — never pass seconds: 60 on an escort.
         come_to only names online players.

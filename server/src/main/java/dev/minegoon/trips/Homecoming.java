@@ -102,7 +102,7 @@ public final class Homecoming {
                 continue;
             }
             double goalRadius = Math.min(within - 0.5, Math.max(1.5, hold + 0.5));
-            if (!mover.walk(Goal.near(aim, goalRadius), checkpoint)) {
+            if (!mover.walk(Goal.horizontalNear(aim, goalRadius), checkpoint)) {
                 body.main().sleep(1);
             }
         }

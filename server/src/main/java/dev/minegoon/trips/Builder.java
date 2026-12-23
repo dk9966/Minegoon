@@ -30,6 +30,7 @@ public final class Builder {
     private static final int GAP_SEARCH = 12;
     private static final int MAX_FILL = 512;
     private static final int MAX_FILL_PASSES = 12;
+    private static final long SHELTER_BUDGET_MS = 90_000;
     private static final int SHELTER_RADIUS = 3;
     private static final int SHELTER_HEIGHT = 3;
     private static final FakePlayer.Controls SNEAK_STILL = new FakePlayer.Controls(0, 0, false, false, true);
@@ -79,12 +80,12 @@ public final class Builder {
         int dx = edge.dx();
         int dz = edge.dz();
         String label = axisLabel(dx, dz);
-        Pos start = edge.stand();
-        int floorY = start.y() - 1;
+        Pos lip = edge.stand();
+        int floorY = lip.y() - 1;
         int placedOverAir = 0;
         for (int step = 1; step <= length; step++) {
             checkpoint.check();
-            Pos cell = new Pos(start.x() + dx * step, floorY, start.z() + dz * step);
+            Pos cell = new Pos(lip.x() + dx * step, floorY, lip.z() + dz * step);
             clearBlockingFoliage(cell.offset(0, 1, 0), checkpoint);
             clearBlockingFoliage(cell.offset(0, 2, 0), checkpoint);
             if (!needsBridge(cell)) {
@@ -93,12 +94,18 @@ public final class Builder {
                 }
                 continue;
             }
+            if (!body.main().call(() -> deckSpansOpenAir(body.live(), cell.x(), floorY, cell.z()))) {
+                continue;
+            }
             bridgeOne(cell, material, dx, dz, checkpoint);
-            if (!body.main().call(() -> openDropBelow(body.live(), cell.x(), floorY, cell.z()) >= 2)
-                && !spansAir(cell)) {
-                throw new ActionFailed("bridge at " + cell + " did not span open air");
+            if (!body.main().call(() -> deckSpansOpenAir(body.live(), cell.x(), floorY, cell.z()))) {
+                throw new ActionFailed("bridge at " + cell + " did not span open air beneath the deck");
             }
             placedOverAir++;
+            lip = cell.offset(0, 1, 0);
+            if (!mover.walk(Goal.near(lip, 1.1), checkpoint)) {
+                throw new ActionFailed("could not step onto the bridge at " + cell);
+            }
         }
         if (placedOverAir == 0) {
             throw new ActionFailed("bridge placed no spans over open air along " + label
@@ -138,37 +145,92 @@ public final class Builder {
         if (radius < 2 || radius > 6 || height < 2 || height > 6) {
             throw new ActionFailed("shelter radius 2..6, height 2..6");
         }
-        List<Pos> pending = new ArrayList<>(ShelterBuild.cells(center.x(), center.y(), center.z(), radius, height));
+        long deadline = System.currentTimeMillis() + SHELTER_BUDGET_MS;
+        Pos base = body.main().call(() -> footprintCenter(center));
+        clearFootprint(base, radius, checkpoint);
+        List<List<Pos>> layers = ShelterBuild.layers(base.x(), base.y(), base.z(), radius, height);
         int placed = 0;
         String lastFail = null;
-        for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
-            Iterator<Pos> cells = pending.iterator();
-            while (cells.hasNext()) {
-                Pos cell = cells.next();
-                Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-                if (there == material) {
-                    cells.remove();
-                    continue;
+        for (List<Pos> layer : layers) {
+            List<Pos> pending = new ArrayList<>(layer);
+            for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
+                if (System.currentTimeMillis() > deadline) {
+                    throw new ActionFailed("shelter build timed out after " + (placed) + " "
+                        + ItemSet.key(material) + " placed, " + pending.size() + " cells left (last: "
+                        + (lastFail == null ? "blocked" : lastFail) + ")");
                 }
-                checkpoint.check();
-                try {
-                    stepOutOfPlacement(cell, checkpoint);
-                    placeBlock(cell, material, checkpoint);
-                    placed++;
-                    cells.remove();
-                } catch (ActionFailed failed) {
-                    lastFail = failed.getMessage();
+                Iterator<Pos> cells = pending.iterator();
+                while (cells.hasNext()) {
+                    Pos cell = cells.next();
+                    checkpoint.check();
+                    Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+                    if (there == material) {
+                        cells.remove();
+                        continue;
+                    }
+                    ensureBlocks(material, checkpoint);
+                    try {
+                        stepOutOfPlacement(cell, checkpoint);
+                        placeBlock(cell, material, checkpoint);
+                        placed++;
+                        cells.remove();
+                    } catch (ActionFailed failed) {
+                        lastFail = failed.getMessage();
+                    }
                 }
             }
+            if (!pending.isEmpty()) {
+                String detail = lastFail == null || lastFail.isBlank() ? "could not reach or place the layer"
+                    : lastFail;
+                throw new ActionFailed("shelter incomplete at " + pending.getFirst() + " (" + pending.size()
+                    + " cells left, " + placed + " placed): " + detail);
+            }
         }
-        if (!pending.isEmpty()) {
-            String detail = lastFail == null || lastFail.isBlank() ? "could not reach or place the remaining blocks"
-                : lastFail;
-            throw new ActionFailed("shelter incomplete at " + pending.getFirst() + " (" + pending.size()
-                + " cells left): " + detail);
-        }
-        verifyShelter(center, radius, height, material);
+        verifyShelter(base, radius, height, material);
         return placed;
+    }
+
+    private Pos footprintCenter(Pos feetOrCenter) {
+        int y = soilSurfaceY(body.live(), feetOrCenter.x(), feetOrCenter.z(), feetOrCenter.y());
+        if (y == Integer.MIN_VALUE) {
+            return feetOrCenter;
+        }
+        return new Pos(feetOrCenter.x(), y, feetOrCenter.z());
+    }
+
+    private static int soilSurfaceY(dev.minegoon.world.BlockReader live, int x, int z, int aroundY) {
+        for (int y = aroundY + 1; y >= aroundY - 6; y--) {
+            Material type = live.type(x, y, z);
+            if (!Blocks.passable(type) && !Blocks.water(type)) {
+                return y;
+            }
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private void clearFootprint(Pos base, int radius, Checkpoint checkpoint) {
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                Pos above = base.offset(dx, 1, dz);
+                clearBlockingFoliage(above, checkpoint);
+            }
+        }
+    }
+
+    private void ensureBlocks(Material material, Checkpoint checkpoint) {
+        if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(material)) > 0)) {
+            return;
+        }
+        if (material == Material.OAK_PLANKS && body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.OAK_LOG)) >= 1)) {
+            throw new ActionFailed("out of " + ItemSet.key(material) + " — craft planks from oak_log in inventory first");
+        }
+        throw new ActionFailed("out of " + ItemSet.key(material) + " for the shelter");
+    }
+
+    /** Floor block has open air or fluid beneath it (harness-style deck span). */
+    static boolean deckSpansOpenAir(dev.minegoon.world.BlockReader types, int x, int floorY, int z) {
+        Material below = types.type(x, floorY - 1, z);
+        return Blocks.passable(below) || Blocks.water(below);
     }
 
     /**
@@ -321,8 +383,8 @@ public final class Builder {
                     Pos stand = new Pos(x, floorY + 1, z);
                     GapEdge edge = new GapEdge(stand, face[0], face[1], spans);
                     double dist = stand.distanceSquared(feet);
-                    if (best == null || dist < best.stand().distanceSquared(feet)
-                        || dist == best.stand().distanceSquared(feet) && spans > best.airSpans()) {
+                    if (best == null || spans > best.airSpans()
+                        || spans == best.airSpans() && dist < best.stand().distanceSquared(feet)) {
                         best = edge;
                     }
                 }

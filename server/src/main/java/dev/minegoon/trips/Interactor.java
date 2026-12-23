@@ -50,17 +50,18 @@ public final class Interactor {
     }
 
     public void tillSoil(Pos cell, Checkpoint checkpoint) {
-        Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        Pos soil = body.main().call(() -> resolveSoilCell(cell));
+        Material there = body.main().call(() -> body.live().type(soil.x(), soil.y(), soil.z()));
         if (there == Material.FARMLAND) {
             return;
         }
         if (there == Material.DIRT_PATH) {
             throw new ActionFailed("cannot till dirt path at " + cell + " — use grass or dirt");
         }
-        if (there != Material.DIRT && there != Material.GRASS_BLOCK) {
-            throw new ActionFailed("cannot till " + ItemSet.key(there) + " at " + cell);
+        if (!CropPlot.isTillableGround(there)) {
+            throw new ActionFailed("cannot till " + ItemSet.key(there) + " at " + soil + " (need grass_block or dirt)");
         }
-        clearTillCover(cell, checkpoint);
+        clearTillCover(soil, checkpoint);
         Material hoe = body.main().call(() -> {
             for (Material tool : Tag.ITEMS_HOES.getValues()) {
                 if (Hands.hold(body.player(), tool)) {
@@ -72,10 +73,10 @@ public final class Interactor {
         if (hoe == null) {
             throw new ActionFailed("need a hoe in the inventory to till soil");
         }
-        useItemOnBlock(cell, hoe, BlockFace.UP, checkpoint);
-        Material after = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        useItemOnBlock(soil, hoe, BlockFace.UP, checkpoint);
+        Material after = body.main().call(() -> body.live().type(soil.x(), soil.y(), soil.z()));
         if (after != Material.FARMLAND) {
-            throw new ActionFailed("tilling at " + cell + " did not make farmland");
+            throw new ActionFailed("tilling at " + soil + " did not make farmland");
         }
     }
 
@@ -215,6 +216,19 @@ public final class Interactor {
     private int bucketFilledCount() {
         return Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET))
             + Hands.count(body.player(), ItemSet.of(Material.LAVA_BUCKET));
+    }
+
+    private Pos resolveSoilCell(Pos cell) {
+        Material there = body.live().type(cell.x(), cell.y(), cell.z());
+        if (CropPlot.isTillableGround(there) || there == Material.FARMLAND) {
+            return cell;
+        }
+        Pos below = cell.offset(0, -1, 0);
+        Material ground = body.live().type(below.x(), below.y(), below.z());
+        if (CropPlot.isTillableGround(ground)) {
+            return below;
+        }
+        return cell;
     }
 
     private static boolean isCropBlock(Material type) {

@@ -766,28 +766,23 @@ public final class Fighter {
             }
             double max = leashStayDistance();
             double dist = horizontalDistance(self, anchor);
-            if (dist >= max && wanted.forward() < 0) {
-                return new Controls(0, wanted.strafe(), wanted.jump(), false);
+            if (dist > max) {
+                return towardAnchor(self, anchor);
             }
-            if (dist > zoneLeashRadius) {
-                float toward = towardAnchor(self, anchor);
-                return new Controls(Math.max(wanted.forward(), toward), wanted.strafe(), wanted.jump(), wanted.sprint());
+            if (dist >= max && wanted.forward() < 0) {
+                return towardAnchor(self, anchor);
             }
             return wanted;
         }
 
-        private static float towardAnchor(Player self, Location anchor) {
+        private Controls towardAnchor(Player self, Location anchor) {
             Vector to = anchor.toVector().subtract(self.getLocation().toVector()).setY(0);
             if (to.lengthSquared() < 1e-6) {
-                return 0;
+                return new Controls(0, 0, false, false);
             }
-            Vector facing = self.getLocation().getDirection().setY(0);
-            if (facing.lengthSquared() < 1e-6) {
-                return 1;
-            }
-            facing.normalize();
-            to.normalize();
-            return to.dot(facing) > 0.25 ? 1f : 0.6f;
+            float yaw = (float) Math.toDegrees(Math.atan2(-to.getX(), to.getZ()));
+            FakePlayer.face(self, yaw, 0);
+            return new Controls(1, 0, false, true);
         }
 
         private static double horizontalDistance(Player self, Location anchor) {

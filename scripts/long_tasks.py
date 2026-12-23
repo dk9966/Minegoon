@@ -786,7 +786,8 @@ def carve(lane: Lane, course: str) -> list[str]:
     if course == "gap":
         fill(lane, x + 3, y - 4, z - 10, x + 4, y - 4, z + 10, "stone")
         fill(lane, x + 3, y - 3, z - 10, x + 4, y - 1, z + 10, "air")
-        return [str(x + 8), str(y), str(z)]
+        # Start on the west lip so bridging east spans air on +X from trip anchor (harness check).
+        return [str(x + 2), str(y), str(z)]
     if course == "swim":
         # A lake: deep water whose surface is a block below the banks, so getting out means climbing.
         fill(lane, x + 14, y, z - 10, x + 26, y + 8, z + 10, "air")

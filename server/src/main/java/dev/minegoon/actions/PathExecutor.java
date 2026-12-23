@@ -476,6 +476,10 @@ public final class PathExecutor {
                 return new Dig(cell);
             }
             Pos floor = step.floor();
+            if (step.move() == Move.PILLAR && floor != null
+                && (!FakePlayer.grounded(player) || !has(traits(live, floor), STANDABLE))) {
+                return new Failed("pillar needs solid ground underfoot at " + floor + ", not air for " + step);
+            }
             if (atStart && floor != null && step.move() != Move.PILLAR && missingFloor(live, step, floor)) {
                 if (!FakePlayer.grounded(player)) {
                     return GO;

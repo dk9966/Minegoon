@@ -252,7 +252,7 @@ final class Moves {
         }
         if (has(traits(x, y + 1, z), CLIMBABLE)) {
             sink.offer(Move.CLIMB_UP, x, y + 1, z, Costs.LADDER_UP + head, false);
-        } else if (grounded && kit.blocks() > 0 && !has(here, WATER) && has(here, REPLACEABLE)
+        } else if (kit.allowPillar() && grounded && kit.blocks() > 0 && !has(here, WATER) && has(here, REPLACEABLE)
             && !(head > 0 && has(traits(x, y + 3, z), LOOSE))) {
             sink.offer(Move.PILLAR, x, y + 1, z, Costs.JUMP + Costs.PLACE + Costs.JUMP_PENALTY + head, true);
         }
