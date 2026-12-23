@@ -5,6 +5,7 @@ import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Placer;
+import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.spawn.FakePlayer.Controls;
 import dev.minegoon.world.Blocks;
@@ -78,6 +79,9 @@ public final class Fighter {
     private static final int MAX_TICKS = 20 * 90;
     private static final int STALLED_TICKS = 20 * 10;
     private static final double LOST = 32;
+    /** Lab defend tasks: stay near trip spawn while fighting. */
+    private static final int GUARD_ZONE = 16;
+    private static final int GUARD_LEASH = 18;
     /** Getaways and fights in one defence before the trip carries on. */
     private static final int MAX_ROUNDS = 8;
     /** Walks round to a monster the fight cannot reach straight on, before letting it go. */
@@ -187,11 +191,13 @@ public final class Fighter {
             return null;
         }
         Location at = self.getLocation();
+        Location guard = defendAnchor();
         List<LivingEntity> foes = self.getNearbyEntities(GROUP, GROUP / 2, GROUP).stream()
             .filter(entity -> entity instanceof LivingEntity living && !living.isDead())
             .map(LivingEntity.class::cast)
             .filter(foe -> Bestiary.hostileTo(self, foe)
                 && (huntingMe(self, foe) || foe.getLocation().distance(at) <= CLOSE))
+            .filter(foe -> !guardZoneActive() || guard == null || foe.getLocation().distance(guard) <= GUARD_ZONE + 2)
             .filter(self::hasLineOfSight)
             .toList();
         if (foes.isEmpty()) {
@@ -241,10 +247,11 @@ public final class Fighter {
         if (dirX == 0 && dirZ == 0) {
             dirX = 1;
         }
+        int run = guardZoneActive() ? leashRun(feet, dirX, dirZ, RUN) : RUN;
         int started = body.main().call(Bukkit::getCurrentTick);
         running = true;
         try {
-            boolean ran = mover.walk(Goal.away(feet, dirX, dirZ, RUN), () -> {
+            boolean ran = mover.walk(Goal.away(feet, dirX, dirZ, run), () -> {
                 Ended ended = body.main().call(() -> ended(started));
                 if (ended != null) {
                     throw ended;
@@ -469,6 +476,46 @@ public final class Fighter {
             && mob.getTarget().getUniqueId().equals(self.getUniqueId());
     }
 
+    private Location defendAnchor() {
+        return body.helper().spawnPoint();
+    }
+
+    private int leashRun(Pos feet, int dirX, int dirZ, int want) {
+        Location anchor = defendAnchor();
+        if (anchor == null || anchor.getWorld() == null) {
+            return want;
+        }
+        double max = GUARD_LEASH;
+        double dx = dirX;
+        double dz = dirZ;
+        double len = Math.hypot(dx, dz);
+        if (len < 1e-6) {
+            return want;
+        }
+        dx /= len;
+        dz /= len;
+        double ax = anchor.getX();
+        double az = anchor.getZ();
+        double fx = feet.x() + 0.5;
+        double fz = feet.z() + 0.5;
+        double dist = Math.hypot(fx - ax, fz - az);
+        int allowed = (int) Math.floor(Math.max(0, max - dist));
+        return Math.min(want, Math.max(1, allowed));
+    }
+
+    private boolean beyondLeash(Player self) {
+        if (!guardZoneActive()) {
+            return false;
+        }
+        Location anchor = defendAnchor();
+        return anchor != null && anchor.getWorld() != null && anchor.getWorld().equals(self.getWorld())
+            && self.getLocation().distance(anchor) > GUARD_LEASH;
+    }
+
+    private static boolean guardZoneActive() {
+        return HarnessLab.hostilesSpawned() > 0;
+    }
+
     /** One fight's state. Every method runs on the main thread. */
     private final class Duel {
         private final UUID target;
@@ -505,6 +552,10 @@ public final class Fighter {
             Player self = body.helper().player();
             if (self == null || self.isDead()) {
                 died = true;
+                return Beat.OVER;
+            }
+            if (beyondLeash(self)) {
+                fled = true;
                 return Beat.OVER;
             }
             taken += Math.max(0, lastHealth - self.getHealth());

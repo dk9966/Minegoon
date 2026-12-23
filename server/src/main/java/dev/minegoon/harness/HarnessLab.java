@@ -176,6 +176,10 @@ public final class HarnessLab {
         return item.getPersistentDataContainer().has(harnessDropKey(), PersistentDataType.BYTE);
     }
 
+    public static boolean deliverBenchmarkMet(World world, Location origin) {
+        return deliverMaterial != null && countTaggedDeliveries(world, origin, deliverRadius) >= deliverNeed;
+    }
+
     static int countTaggedDeliveries(World world, Location origin, int radius) {
         if (deliverMaterial == null || origin == null || world == null) {
             return 0;

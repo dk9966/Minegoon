@@ -58,6 +58,10 @@ public final class Reactions {
         if (reactModel.isBlank() || !model.enabled()) {
             return "";
         }
+        if (!chat.isEmpty() && chat.getLast().text() != null
+            && PlayerMessages.skipInstantReaction(chat.getLast().text())) {
+            return "";
+        }
         List<String> called = names.get();
         ModelClient.Line reaction;
         try {

@@ -93,7 +93,11 @@ public final class MissionBoard {
 
     /** Ends the call that is still running with its receipt. */
     public void close(long id, Receipt receipt) {
-        editPending(id, line -> line.closed(receipt));
+        close(id, receipt, 0);
+    }
+
+    public void close(long id, Receipt receipt, long durationMs) {
+        editPending(id, line -> line.closed(receipt, durationMs));
     }
 
     /** The running call is fetching this task, so it can carry on with it after a restart or a death. */

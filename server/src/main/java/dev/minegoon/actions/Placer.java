@@ -4,6 +4,7 @@ import dev.minegoon.ItemSet;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.BuildingBlocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.VoidEdge;
@@ -86,11 +87,7 @@ public final class Placer {
 
     /** How many blocks a route may place. Main thread. */
     public static int throwaways(Player player) {
-        int count = 0;
-        for (Material material : THROWAWAY) {
-            count += Hands.count(player, ItemSet.of(material));
-        }
-        return count;
+        return BuildingBlocks.countInInventory(player);
     }
 
     /**
@@ -105,7 +102,8 @@ public final class Placer {
         if (VoidEdge.exposed(body.live(), player.getWorld(), feet)) {
             return false;
         }
-        Material block = THROWAWAY.stream().filter(material -> Hands.hold(player, material)).findFirst().orElse(null);
+        Material block = BuildingBlocks.held(player).stream().filter(material -> Hands.hold(player, material))
+            .findFirst().orElse(null);
         if (block == null) {
             return false;
         }

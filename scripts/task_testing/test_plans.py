@@ -12,6 +12,12 @@ from task_testing.progress_store import append_trip, build_trip_record
 from task_testing.plans import load_catalog
 
 
+def test_general_suite_group_has_six_tasks():
+    _profiles, tasks = load_catalog()
+    general = sorted(task_id for task_id, plan in tasks.items() if plan.group == "general-suite" and plan.enabled)
+    assert len(general) == 6, general
+
+
 def test_catalog_loads():
     _profiles, tasks = load_catalog()
     assert "wooden-pick" in tasks

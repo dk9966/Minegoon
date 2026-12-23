@@ -1,6 +1,7 @@
 package dev.minegoon.harness;
 
 import dev.minegoon.spawn.Helper;
+import org.bukkit.Location;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,6 +47,21 @@ public final class HarnessMarks {
     /** @see #milestone(Helper, String) */
     public static boolean emitted(String id) {
         return id != null && !id.isBlank() && EMITTED.contains(id.toLowerCase(Locale.ROOT));
+    }
+
+    public static boolean checkEmitted(String id) {
+        return id != null && !id.isBlank() && CHECKS.contains(id.toLowerCase(Locale.ROOT));
+    }
+
+    /** Harness structural goals the game already satisfied (chat check or in-world deliver counts). */
+    public static boolean goalSatisfied(String id, Helper helper, Location anchor) {
+        if (checkEmitted(id)) {
+            return true;
+        }
+        if ("deliver_logs".equalsIgnoreCase(id) && helper != null && helper.player() != null && anchor != null) {
+            return HarnessLab.deliverBenchmarkMet(helper.player().getWorld(), anchor);
+        }
+        return false;
     }
 
     public static void advancement(Helper helper, String advancementKey) {

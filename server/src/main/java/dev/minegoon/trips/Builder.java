@@ -11,6 +11,7 @@ import dev.minegoon.actions.SurvivalPlace;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
+import dev.minegoon.world.PlacementStand;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -25,6 +26,7 @@ import org.bukkit.entity.Player;
 public final class Builder {
 
     private static final int MAX_BRIDGE = 16;
+    private static final int GAP_SEARCH = 12;
     private static final int MAX_FILL = 512;
     private static final int MAX_FILL_PASSES = 12;
     private static final int SHELTER_RADIUS = 3;
@@ -63,29 +65,18 @@ public final class Builder {
         if (length < 1 || length > MAX_BRIDGE) {
             throw new ActionFailed("bridge length must be 1.." + MAX_BRIDGE);
         }
-        int dx;
-        int dz;
-        if (axis == null || axis.isBlank()) {
-            int[] picked = detectGapDirection(length);
-            dx = picked[0];
-            dz = picked[1];
-        } else {
-            dx = 0;
-            dz = 0;
-            switch (axis.toLowerCase(Locale.ROOT)) {
-                case "east", "+x", "x" -> dx = 1;
-                case "west", "-x" -> dx = -1;
-                case "south", "+z", "z" -> dz = 1;
-                case "north", "-z" -> dz = -1;
-                default -> throw new ActionFailed("axis is east, west, north, or south");
-            }
+        GapEdge edge = body.main().call(() -> findGapEdge(axis, length));
+        if (!mover.walk(Goal.near(edge.stand(), 1.1), checkpoint)) {
+            throw new ActionFailed("could not reach the gap edge at " + edge.stand());
         }
-        Pos feet = mover.feet();
-        int floorY = feet.y() - 1;
+        int dx = edge.dx();
+        int dz = edge.dz();
+        Pos start = edge.stand();
+        int floorY = start.y() - 1;
         int overAir = 0;
         for (int step = 1; step <= length; step++) {
             checkpoint.check();
-            Pos cell = new Pos(feet.x() + dx * step, floorY, feet.z() + dz * step);
+            Pos cell = new Pos(start.x() + dx * step, floorY, start.z() + dz * step);
             clearBlockingFoliage(cell.offset(0, 1, 0), checkpoint);
             if (spansAir(cell)) {
                 overAir++;
@@ -106,6 +97,10 @@ public final class Builder {
         return overAir;
     }
 
+    /** Solid edge beside a drop, facing across a gap. */
+    record GapEdge(Pos stand, int dx, int dz, int airSpans) {
+    }
+
     /**
      * Hollow starter shelter centered on {@code center}: walls, south doorway gap, roof
      * from edges inward. Verifies wall and roof coverage before returning.
@@ -114,15 +109,30 @@ public final class Builder {
         if (radius < 2 || radius > 6 || height < 2 || height > 6) {
             throw new ActionFailed("shelter radius 2..6, height 2..6");
         }
+        List<Pos> pending = new ArrayList<>(ShelterBuild.cells(center.x(), center.y(), center.z(), radius, height));
         int placed = 0;
-        for (Pos cell : ShelterBuild.cells(center.x(), center.y(), center.z(), radius, height)) {
-            Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-            if (there == material) {
-                continue;
+        for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
+            Iterator<Pos> cells = pending.iterator();
+            while (cells.hasNext()) {
+                Pos cell = cells.next();
+                Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+                if (there == material) {
+                    cells.remove();
+                    continue;
+                }
+                checkpoint.check();
+                try {
+                    placeBlock(cell, material, checkpoint);
+                    placed++;
+                    cells.remove();
+                } catch (ActionFailed ignored) {
+                    // Try again on a later pass once neighbours and doorway exist.
+                }
             }
-            checkpoint.check();
-            placeBlock(cell, material, checkpoint);
-            placed++;
+        }
+        if (!pending.isEmpty()) {
+            throw new ActionFailed("shelter incomplete at " + pending.getFirst() + " (" + pending.size()
+                + " cells left)");
         }
         verifyShelter(center, radius, height, material);
         return placed;
@@ -219,28 +229,50 @@ public final class Builder {
         return depth;
     }
 
-    private int[] detectGapDirection(int length) {
-        return body.main().call(() -> {
-            Pos feet = mover.feet();
-            int floorY = feet.y() - 1;
-            var live = body.live();
-            int best = -1;
-            int bdx = 1;
-            int bdz = 0;
-            int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    private GapEdge findGapEdge(String axis, int length) {
+        Pos feet = mover.feet();
+        int floorY = feet.y() - 1;
+        var live = body.live();
+        int[][] dirs;
+        if (axis == null || axis.isBlank()) {
+            dirs = new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        } else {
+            dirs = switch (axis.toLowerCase(Locale.ROOT)) {
+                case "east", "+x", "x" -> new int[][] {{1, 0}};
+                case "west", "-x" -> new int[][] {{-1, 0}};
+                case "south", "+z", "z" -> new int[][] {{0, 1}};
+                case "north", "-z" -> new int[][] {{0, -1}};
+                default -> throw new ActionFailed("axis is east, west, north, or south");
+            };
+        }
+        GapEdge best = null;
+        for (int step = 1; step <= GAP_SEARCH; step++) {
             for (int[] d : dirs) {
-                int score = scoreGap(live, feet.x(), floorY, feet.z(), d[0], d[1], length);
-                if (score > best) {
-                    best = score;
-                    bdx = d[0];
-                    bdz = d[1];
+                int x = feet.x() + d[0] * step;
+                int z = feet.z() + d[1] * step;
+                Material floor = live.type(x, floorY, z);
+                if (Blocks.passable(floor) || Blocks.water(floor)) {
+                    continue;
+                }
+                if (openDropBelow(live, x, floorY, z) < 2) {
+                    continue;
+                }
+                int spans = scoreGap(live, x, floorY, z, d[0], d[1], length);
+                if (spans < 1) {
+                    continue;
+                }
+                Pos stand = new Pos(x, floorY + 1, z);
+                GapEdge edge = new GapEdge(stand, d[0], d[1], spans);
+                if (best == null || spans > best.airSpans()
+                    || spans == best.airSpans() && stand.distanceSquared(feet) < best.stand().distanceSquared(feet)) {
+                    best = edge;
                 }
             }
-            if (best < 1) {
-                throw new ActionFailed("no gap detected ahead — stand at the ledge facing the span");
-            }
-            return new int[] {bdx, bdz};
-        });
+        }
+        if (best == null) {
+            throw new ActionFailed("no gap edge within " + GAP_SEARCH + " blocks — walk nearer to the ledge");
+        }
+        return best;
     }
 
     private void verifyBlock(Pos cell, Material material) {
@@ -345,15 +377,20 @@ public final class Builder {
     }
 
     private void walkToPlace(Pos cell, Checkpoint checkpoint) {
-        Pos stand = cell.offset(0, 1, 0);
+        Pos feet = mover.feet();
+        Pos stand = body.main().call(() -> PlacementStand.best(body.live(), feet, cell));
+        if (stand == null) {
+            stand = cell.offset(0, 1, 0);
+        }
         clearBlockingFoliage(stand, checkpoint);
         if (body.main().call(() -> inPlaceReach(cell))) {
             return;
         }
-        if (!mover.walk(Goal.reach(cell), checkpoint)) {
-            if (!mover.walk(Goal.near(stand, 2.5), checkpoint)) {
-                throw new ActionFailed("could not reach " + cell + " to place a block");
-            }
+        if (!mover.walk(Goal.near(stand, 1.4), checkpoint)) {
+            throw new ActionFailed("could not reach " + cell + " to place a block");
+        }
+        if (!body.main().call(() -> inPlaceReach(cell))) {
+            throw new ActionFailed("no line of sight to place at " + cell);
         }
     }
 

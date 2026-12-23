@@ -12,6 +12,7 @@ import dev.minegoon.jobs.Gate.Proposal;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Notices;
+import dev.minegoon.agent.PlayerMessages;
 import dev.minegoon.models.Advisor;
 import dev.minegoon.planner.Cookbook;
 import dev.minegoon.planner.Planner;
@@ -348,7 +349,7 @@ public final class Foreman {
         Optional<Task> task = board.current();
         task.ifPresent(stopped -> finish(stopped.id(), Task.Status.CANCELLED, why));
         mission.or(() -> task.map(Task::describe)).ifPresentOrElse(
-            what -> say("Stopped working on " + what + "."),
+            what -> say(PlayerMessages.workStopped(what, why)),
             () -> say("I'm not working on anything."));
     }
 

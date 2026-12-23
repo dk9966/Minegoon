@@ -103,9 +103,20 @@ public final class Results {
         line.put("model_calls", mission.modelCalls());
         line.put("strong_calls", mission.strongCalls());
         line.put("cost", mission.cost());
-        line.put("calls", mission.log().stream().filter(Mission.Line::isCall).map(call -> Map.of(
-            "tool", call.tool(), "args", call.args().toString(),
-            "ok", call.receipt() != null && call.receipt().confirmed())).toList());
+        line.put("calls", mission.log().stream().filter(Mission.Line::isCall).map(call -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("tool", call.tool());
+            row.put("args", call.args().toString());
+            boolean ok = call.receipt() != null && call.receipt().confirmed();
+            row.put("ok", ok);
+            if (call.receipt() != null) {
+                row.put("observed", call.receipt().observed());
+            }
+            if (call.durationMs() != null) {
+                row.put("duration_ms", call.durationMs());
+            }
+            return row;
+        }).toList());
         append(line);
     }
 

@@ -125,6 +125,34 @@ MOVES = (
 )
 
 
+def format_tool_call(call: dict) -> str:
+    status = "ok" if call.get("ok") else "failed"
+    args = call.get("args", "")
+    line = f"  {call.get('tool')} {args} -> {status}"
+    if call.get("duration_ms") is not None:
+        line += f" ({call['duration_ms']}ms)"
+    observed = call.get("observed")
+    if observed:
+        line += f"\n      {observed}"
+    return line
+
+
+def enrich_calls(calls: list[dict] | None) -> list[dict]:
+    if not calls:
+        return []
+    rows = []
+    for call in calls:
+        row = {
+            "tool": call.get("tool"),
+            "args": call.get("args"),
+            "ok": bool(call.get("ok")),
+            "observed": call.get("observed", ""),
+            "duration_ms": call.get("duration_ms"),
+        }
+        rows.append(row)
+    return rows
+
+
 def ended(record: dict, outcome: str) -> str:
     return "" if record["outcome"] == outcome else f"ended {record['outcome']}"
 
@@ -926,6 +954,12 @@ def trip_dir(out: Path, record: dict) -> Path:
 def write_trip(out: Path, record: dict) -> None:
     stem = f"{record['task']}-r{record['repeat']}"
     folder = trip_dir(out, record)
+    record["calls"] = enrich_calls(record.get("calls"))
+    if record.get("mission") and isinstance(record["mission"], dict) and record["mission"].get("calls"):
+        mission = dict(record["mission"])
+        mission["calls"] = enrich_calls(mission.get("calls"))
+        record["mission"] = mission
+    (folder / "tool-calls.json").write_text(json.dumps(record["calls"], indent=2) + "\n")
     (folder / "trip.json").write_text(json.dumps(record, indent=2) + "\n")
     (out / f"{stem}.json").write_text(json.dumps(record, indent=2) + "\n")
     talk = [
@@ -933,7 +967,7 @@ def write_trip(out: Path, record: dict) -> None:
         f"turns {record['turns']}, planner calls {record['strong_calls']}, cost ${record['cost']:.4f}",
         f"problem: {record['problem'] or '-'}",
         "calls:",
-        *(f"  {call['tool']} {call['args']} -> {'ok' if call['ok'] else 'failed'}" for call in record["calls"]),
+        *(format_tool_call(call) for call in record["calls"]),
     ] if record.get("said") else []
     lines = [
         f"{record['task']} repeat {record['repeat']} on {record['worker']}",
@@ -1279,7 +1313,7 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "reason": reason,
         "mission": mission,
         "desk": desk,
-        "calls": (mission or {}).get("calls", []),
+        "calls": enrich_calls((mission or {}).get("calls", [])),
         "stood_still": stood_still(samples),
         "inventory": inventory(lane.helper),
         "chat": new_chat(lane.data, offset, lane.helper),

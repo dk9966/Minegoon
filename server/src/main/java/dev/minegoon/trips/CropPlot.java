@@ -49,6 +49,7 @@ public final class CropPlot {
             throw new ActionFailed("plot count must be 1..9");
         }
         int reach = Math.min(Math.max(radius, 1), MAX_RADIUS);
+        returnToAnchor(anchor, checkpoint);
         List<Pos> soil = soilNear(anchor, reach);
         if (soil.size() < plots) {
             throw new ActionFailed("only " + soil.size() + " soil blocks within " + reach + " of " + anchor);
@@ -64,6 +65,7 @@ public final class CropPlot {
             verifyPlot(cell, seed);
             planted++;
         }
+        verifyField(anchor, reach, plots, seed);
         return planted;
     }
 
@@ -73,8 +75,11 @@ public final class CropPlot {
             for (int dz = -radius; dz <= radius; dz++) {
                 int x = anchor.x() + dx;
                 int z = anchor.z() + dz;
-                int y = anchor.y() - 1;
-                Pos cell = new Pos(x, y, z);
+                Pos cell = surfaceSoil(x, z, anchor.y());
+                if (cell == null) {
+                    continue;
+                }
+                int y = cell.y();
                 Material type = body.main().call(() -> body.live().type(x, y, z));
                 if (!SOIL.contains(type)) {
                     continue;
@@ -99,26 +104,9 @@ public final class CropPlot {
             return;
         }
         Pos stand = new Pos(tripAnchor.x(), tripAnchor.y(), tripAnchor.z());
-        if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)) > 0)) {
-            for (int dx = -8; dx <= 8; dx++) {
-                for (int dz = -8; dz <= 8; dz++) {
-                    int x = soil.x() + dx;
-                    int y = soil.y();
-                    int z = soil.z() + dz;
-                    if (!body.main().call(() -> Blocks.water(body.live().type(x, y, z)))) {
-                        continue;
-                    }
-                    interactor.useBucket(new Pos(x, y, z), false, checkpoint);
-                    returnToAnchor(stand, checkpoint);
-                    pourSourceNear(soil, checkpoint);
-                    if (body.main().call(() -> hasMoistureNear(soil, 4))) {
-                        return;
-                    }
-                }
-            }
-        }
+        returnToAnchor(stand, checkpoint);
+        fillBucketNearAnchor(stand, checkpoint);
         if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
-            returnToAnchor(stand, checkpoint);
             pourSourceNear(soil, checkpoint);
             if (body.main().call(() -> hasMoistureNear(soil, 4))) {
                 return;
@@ -129,9 +117,72 @@ public final class CropPlot {
 
     private void returnToAnchor(Pos anchor, Checkpoint checkpoint) {
         Pos feet = mover.feet();
-        if (feet.distanceSquared(anchor) > 4) {
-            if (!mover.walk(Goal.near(anchor, 2.5), checkpoint)) {
+        if (feet.distanceSquared(anchor) > 9) {
+            if (!mover.walk(Goal.near(anchor, 3), checkpoint)) {
                 throw new ActionFailed("could not get back to the plot near " + anchor);
+            }
+        }
+    }
+
+    private Pos surfaceSoil(int x, int z, int aroundY) {
+        return body.main().call(() -> {
+            for (int y = aroundY + 2; y >= aroundY - 4; y--) {
+                Material type = body.live().type(x, y, z);
+                if (SOIL.contains(type)) {
+                    return new Pos(x, y, z);
+                }
+            }
+            return null;
+        });
+    }
+
+    private void verifyField(Pos anchor, int radius, int plots, Material seed) {
+        int farmland = 0;
+        int crops = 0;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int x = anchor.x() + dx;
+                int z = anchor.z() + dz;
+                Pos cell = surfaceSoil(x, z, anchor.y());
+                if (cell == null) {
+                    continue;
+                }
+                Material ground = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+                if (ground == Material.FARMLAND) {
+                    farmland++;
+                    Material above = body.main().call(() -> body.live().type(cell.x(), cell.y() + 1, cell.z()));
+                    if (!above.isAir() && above != seed && !above.name().endsWith("_SEEDS")) {
+                        crops++;
+                    } else if (above != Material.AIR) {
+                        crops++;
+                    }
+                }
+            }
+        }
+        if (farmland < plots) {
+            throw new ActionFailed("only " + farmland + " farmland blocks near " + anchor + ", need " + plots);
+        }
+        if (crops < plots) {
+            throw new ActionFailed("only " + crops + " crops planted near " + anchor + ", need " + plots);
+        }
+    }
+
+    private void fillBucketNearAnchor(Pos anchor, Checkpoint checkpoint) {
+        if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)) > 0)) {
+            return;
+        }
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    int x = anchor.x() + dx;
+                    int y = anchor.y() + dy;
+                    int z = anchor.z() + dz;
+                    if (!body.main().call(() -> Blocks.water(body.live().type(x, y, z)))) {
+                        continue;
+                    }
+                    interactor.useBucket(new Pos(x, y, z), false, checkpoint);
+                    return;
+                }
             }
         }
     }

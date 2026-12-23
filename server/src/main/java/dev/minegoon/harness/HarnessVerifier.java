@@ -25,6 +25,7 @@ public final class HarnessVerifier {
     private static final int SHELTER_HEIGHT = 3;
     private static final int BRIDGE_LEN = 5;
     private static final int FOLLOW_RADIUS = 12;
+    private static final int DEFEND_RADIUS = 16;
     private static final double MIN_FOLLOW_PATH = 24;
     private static final int MIN_NEAR_PATROL_SAMPLES = 3;
 
@@ -45,7 +46,7 @@ public final class HarnessVerifier {
             case "gap_bridge" -> bridgeErrors(player.getWorld(), anchor);
             case "crop_plot" -> cropErrors(player.getWorld(), anchor);
             case "follow_anchor" -> followErrors(player, anchor);
-            case "hostile_cleared" -> hostileErrors(player.getWorld(), anchor);
+            case "hostile_cleared" -> hostileErrors(player, anchor);
             case "deliver_logs" -> deliverErrors(player, anchor);
             default -> List.of("unknown harness check " + id);
         };
@@ -216,7 +217,8 @@ public final class HarnessVerifier {
     }
 
     /** Killed harness-spawned hostiles, not an empty night with no mobs. */
-    private static List<String> hostileErrors(World world, Location anchor) {
+    private static List<String> hostileErrors(Player helper, Location anchor) {
+        World world = helper.getWorld();
         List<String> errors = new ArrayList<>();
         if (HarnessLab.hostilesSpawned() < 1) {
             errors.add("no harness hostiles were spawned in setup");
@@ -225,6 +227,10 @@ public final class HarnessVerifier {
         if (HarnessLab.hostilesKilled() < HarnessLab.hostilesSpawned()) {
             errors.add("killed " + HarnessLab.hostilesKilled() + " of " + HarnessLab.hostilesSpawned()
                 + " harness hostiles");
+        }
+        if (helper.getLocation().distance(anchor) > DEFEND_RADIUS) {
+            errors.add("ended " + Math.round(helper.getLocation().distance(anchor))
+                + " blocks from defended anchor (radius " + DEFEND_RADIUS + ")");
         }
         for (Entity entity : world.getNearbyEntities(anchor, 16, 8, 16)) {
             if (entity instanceof Monster monster && !monster.isDead() && HarnessLab.isHarnessMob(monster)) {

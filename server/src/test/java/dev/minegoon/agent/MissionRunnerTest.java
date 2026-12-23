@@ -83,7 +83,7 @@ class MissionRunnerTest {
         assertEquals(5, mission.modelCalls());
         assertEquals(2, mission.strongCalls());
         assertEquals(5 * ScriptedModel.COST, mission.cost(), 1e-9);
-        assertEquals(List.of("My plan for \"get 4 logs\": do the work", "All done."), said);
+        assertEquals(List.of("On it — do the work.", "All done."), said);
         assertEquals(List.of(id), ended.stream().map(Mission::id).toList());
     }
 
@@ -109,7 +109,7 @@ class MissionRunnerTest {
                 + "Do: mine iron; smelt it. Watch for: lava: step back.",
             "If night falls: dig in or sleep",
             "If health is low, back off and eat"), steps);
-        assertEquals(List.of("My plan for \"get 4 logs\": Wooden tools; Iron pickaxe", "All done."), said);
+        assertEquals(List.of("On it — Wooden tools.", "All done."), said);
     }
 
     @Test
@@ -297,7 +297,8 @@ class MissionRunnerTest {
         Mission mission = missions.mission(id).orElseThrow();
         assertEquals(Task.Status.BLOCKED, mission.status());
         assertTrue(mission.reason().startsWith(reason), mission.reason());
-        assertTrue(said.getLast().startsWith("I'm stopping \"get 4 logs\""), said.getLast());
+        assertTrue(said.getLast().startsWith("I couldn't finish \"get 4 logs\""), said.getLast());
+        assertFalse(said.getLast().contains("rethink more than"), said.getLast());
     }
 
     private long run(ScriptedModel model, Settings.Agent agent) {

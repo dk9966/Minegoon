@@ -206,7 +206,7 @@ public final class MissionRunner {
         Optional<String> over = overLimit(mission, strong);
         if (over.isPresent()) {
             end(mission.id(), Task.Status.BLOCKED, over.get());
-            say.accept("I'm stopping " + mission.describe() + ": " + over.get() + ".");
+            say.accept(PlayerMessages.missionStopped(mission, over.get()));
             return false;
         }
         String chosen = strong ? agent.plannerModel() : agent.deskModel();
@@ -221,7 +221,7 @@ public final class MissionRunner {
         missions.append(mission.id(), Line.call(call.name(), call.arguments()));
         String who = (strong ? "big " : "small ") + role;
         if (planning && !PLANNING.contains(call.name())) {
-            close(mission.id(), call, Receipt.refused(call.name(), "Write the plan first, with write_plan."), who);
+            close(mission.id(), call, Receipt.refused(call.name(), "Write the plan first, with write_plan."), who, 0);
         } else {
             act(mission.id(), call, who);
         }
@@ -230,8 +230,10 @@ public final class MissionRunner {
 
     /** Runs a call and saves its receipt. A finish or give_up that went through then ends the mission. */
     private void act(long id, ToolCall call, String by) {
+        long started = System.nanoTime();
         Receipt receipt = toolbox.run(call, mission(id));
-        close(id, call, receipt, by);
+        long durationMs = (System.nanoTime() - started) / 1_000_000L;
+        close(id, call, receipt, by, durationMs);
         if (!receipt.confirmed()) {
             return;
         }
@@ -252,7 +254,11 @@ public final class MissionRunner {
     }
 
     private void close(long id, ToolCall call, Receipt receipt, String by) {
-        missions.close(id, receipt);
+        close(id, call, receipt, by, 0);
+    }
+
+    private void close(long id, ToolCall call, Receipt receipt, String by, long durationMs) {
+        missions.close(id, receipt, durationMs);
         String usage = call.usage() == null ? "" : ", %d+%d tokens, cost %.5f".formatted(call.usage().promptTokens(),
             call.usage().completionTokens(), call.usage().cost());
         missions.event(id, by + ": " + call.name() + " " + shorten(call.arguments().toString()) + " -> "
@@ -271,7 +277,7 @@ public final class MissionRunner {
                 }
                 if (attempt == MODEL_TRIES) {
                     end(mission.id(), Task.Status.BLOCKED, "the model could not be reached: " + e.getMessage());
-                    say.accept("I'm stopping " + mission.describe() + ": I can't reach the model.");
+                    say.accept(PlayerMessages.missionStopped(mission, "the model could not be reached"));
                     return null;
                 }
             }
@@ -401,8 +407,8 @@ public final class MissionRunner {
                     });
                 }
                 missions.setPlan(mission.id(), new Mission.Plan(steps, checks));
-                List<String> outline = stages.isEmpty() ? steps : stages.stream().map(s -> s.text("aim")).toList();
-                say.accept("My plan for " + mission.describe() + ": " + String.join("; ", outline));
+                String firstAim = stages.isEmpty() ? steps.getFirst() : stages.getFirst().text("aim");
+                say.accept(PlayerMessages.missionOpening(mission, firstAim));
                 return Receipt.confirmed(WRITE_PLAN, "Plan saved: " + stages.size() + " stages, "
                     + (steps.size() - stages.size()) + " if-thens, " + checks.size() + " checks.");
             });

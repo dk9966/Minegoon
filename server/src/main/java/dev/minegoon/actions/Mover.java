@@ -9,6 +9,7 @@ import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.trips.Tunneler;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.BuildingBlocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.VoidEdge;
@@ -275,7 +276,7 @@ public final class Mover {
             Player player = body.player();
             boolean gentle = body.policy().isGentle();
             double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
-            Kit kit = new Kit(gentle ? 0 : Placer.throwaways(player),
+            Kit kit = new Kit(gentle ? 0 : BuildingBlocks.countInInventory(player),
                 !gentle && player.getInventory().contains(Material.WATER_BUCKET), true, boat, aboard,
                 player.getRemainingAir());
             return new Means(Digging.of(player, body.policy()), kit);

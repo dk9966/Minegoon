@@ -65,7 +65,11 @@ public record Mission(long id, UUID owner, String ownerName, String request, Tas
     }
 
     /** A tool call and, once it ends, its receipt; or a note. A call that fetches records its task. */
-    public record Line(String tool, JsonObject args, Long task, Receipt receipt, String note) {
+    public record Line(String tool, JsonObject args, Long task, Receipt receipt, String note, Long durationMs) {
+
+        public Line(String tool, JsonObject args, Long task, Receipt receipt, String note) {
+            this(tool, args, task, receipt, note, null);
+        }
 
         public static Line call(String tool, JsonObject args) {
             return new Line(tool, args, null, null, null);
@@ -83,12 +87,12 @@ public record Mission(long id, UUID owner, String ownerName, String request, Tas
             return receipt != null && !receipt.confirmed();
         }
 
-        Line closed(Receipt ending) {
-            return new Line(tool, args, task, ending, note);
+        Line closed(Receipt ending, long durationMs) {
+            return new Line(tool, args, task, ending, note, durationMs);
         }
 
         Line fetching(long taskId) {
-            return new Line(tool, args, taskId, receipt, note);
+            return new Line(tool, args, taskId, receipt, note, durationMs);
         }
 
         public String describe() {

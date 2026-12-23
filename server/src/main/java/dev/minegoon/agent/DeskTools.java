@@ -160,7 +160,7 @@ public final class DeskTools {
             (args, heard) -> {
                 Speaker speaker = heard.speaker();
                 foreman.undertake(speaker.id(), speaker.name(), speaker.location(), args.text("request"));
-                return Receipt.confirmed("start_mission", "On it.");
+                return Receipt.confirmed("start_mission", "");
             });
     }
 

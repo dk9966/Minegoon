@@ -1,0 +1,35 @@
+package dev.minegoon.agent;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.minegoon.jobs.Mission;
+import dev.minegoon.jobs.Task;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class PlayerMessagesTest {
+
+    @Test
+    void explainsInternalLimitsInPlainEnglish() {
+        assertTrue(PlayerMessages.explainLimit("I needed to rethink more than 12 times").contains("fresh approach"));
+        assertTrue(PlayerMessages.explainLimit("I used all 40 turns").contains("more steps"));
+    }
+
+    @Test
+    void skipsReactionForMissionRequests() {
+        assertTrue(PlayerMessages.skipInstantReaction("build a starter shelter here"));
+        assertFalse(PlayerMessages.skipInstantReaction("get 5 oak logs"));
+        assertFalse(PlayerMessages.skipInstantReaction("what are you holding?"));
+        assertFalse(PlayerMessages.skipInstantReaction("hey builder, what's up"));
+    }
+
+    @Test
+    void openingIsOneLine() {
+        Mission mission = new Mission(1, UUID.randomUUID(), "Steve", "build shelter", Task.Status.ACTIVE, null,
+            "world", 0, 64, 0, null, List.of(), 0, 0, 0.0, System.currentTimeMillis());
+        assertEquals("On it — hollow starter shelter.", PlayerMessages.missionOpening(mission, "hollow starter shelter."));
+    }
+}
