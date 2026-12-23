@@ -94,9 +94,10 @@ public final class MissionRunner {
         For the End use activate_end_portal. To bring items back to spawn after a deep trip, use come_to — not
         another get_items diamond run.
         For building and bridging in place, use place_block, bridge_gap, and fill_box (hollow true for walled shelters)
-        — not build_mob_farm or build_nether_portal. For farming beside water, use use_bucket to pour, till_soil,
-        plant_crop, or the general use_item_on_block. For armor stands and moving markers, call nearby_entities then
-        follow_entity; come_to only names online players.
+        — not build_mob_farm or build_nether_portal. For farming beside water, use use_bucket: pour true places water
+        from a water_bucket (you get an empty bucket back), pour false scoops a water source into a water_bucket,
+        then till_soil and plant_crop. For armor stands and moving markers, call nearby_entities then follow_entity;
+        come_to only names online players.
         Give get_items a search only when the player said how or where to look. Never strip or branch mine for ores.
         The helper should never die. Every turn, before anything else, read its health, food, the food points it
         carries, and Body in Now. Health only comes back while food is 18 or more, so food is what keeps it

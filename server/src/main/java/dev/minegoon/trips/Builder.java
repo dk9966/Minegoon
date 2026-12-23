@@ -11,6 +11,9 @@ import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -22,6 +25,8 @@ public final class Builder {
 
     private static final int MAX_BRIDGE = 16;
     private static final int MAX_FILL = 512;
+    private static final int MAX_FILL_PASSES = 12;
+    private static final FakePlayer.Controls SNEAK_STILL = new FakePlayer.Controls(0, 0, false, false, true);
 
     private final Body body;
     private final Mover mover;
@@ -60,21 +65,24 @@ public final class Builder {
         }
         Pos feet = mover.feet();
         int floorY = feet.y() - 1;
-        int placed = 0;
+        int bridged = 0;
         for (int step = 1; step <= length; step++) {
             checkpoint.check();
             Pos cell = new Pos(feet.x() + dx * step, floorY, feet.z() + dz * step);
-            Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-            if (!Blocks.passable(there)) {
+            if (spansAir(cell)) {
+                bridged++;
                 continue;
             }
             bridgeOne(cell, material, dx, dz, checkpoint);
-            placed++;
+            if (!spansAir(cell)) {
+                throw new ActionFailed("bridge at " + cell + " did not span air");
+            }
+            bridged++;
         }
-        if (placed == 0) {
-            throw new ActionFailed("bridge placed no blocks");
+        if (bridged == 0) {
+            throw new ActionFailed("bridge placed no spans over air");
         }
-        return placed;
+        return bridged;
     }
 
     /**
@@ -92,7 +100,7 @@ public final class Builder {
         if (volume > MAX_FILL) {
             throw new ActionFailed("box is too large (" + volume + " cells, max " + MAX_FILL + ")");
         }
-        int placed = 0;
+        List<Pos> pending = new ArrayList<>();
         for (int x = x0; x <= x1; x++) {
             for (int y = y0; y <= y1; y++) {
                 for (int z = z0; z <= z1; z++) {
@@ -104,38 +112,72 @@ public final class Builder {
                     int by = y;
                     int bz = z;
                     Material there = body.main().call(() -> body.live().type(bx, by, bz));
-                    if (!Blocks.passable(there)) {
-                        continue;
-                    }
-                    checkpoint.check();
-                    try {
-                        placeBlock(cell, material, checkpoint);
-                        placed++;
-                    } catch (ActionFailed skipped) {
-                        // A blocked cell does not cancel the whole shell.
+                    if (Blocks.passable(there)) {
+                        pending.add(cell);
                     }
                 }
+            }
+        }
+        int placed = 0;
+        for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
+            int passPlaced = 0;
+            Iterator<Pos> cells = pending.iterator();
+            while (cells.hasNext()) {
+                Pos cell = cells.next();
+                Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+                if (!Blocks.passable(there)) {
+                    cells.remove();
+                    continue;
+                }
+                checkpoint.check();
+                try {
+                    placeBlock(cell, material, checkpoint);
+                    passPlaced++;
+                    cells.remove();
+                } catch (ActionFailed skipped) {
+                    // Try again on a later pass once neighbours exist.
+                }
+            }
+            placed += passPlaced;
+            if (passPlaced == 0) {
+                break;
             }
         }
         return placed;
     }
 
+    private boolean spansAir(Pos floor) {
+        return body.main().call(() -> {
+            Material there = body.live().type(floor.x(), floor.y(), floor.z());
+            Material below = body.live().type(floor.x(), floor.y() - 1, floor.z());
+            return !Blocks.passable(there) && !Blocks.water(there)
+                && (Blocks.passable(below) || Blocks.water(below));
+        });
+    }
+
     private void bridgeOne(Pos cell, Material material, int dx, int dz, Checkpoint checkpoint) {
         Pos stand = cell.offset(-dx, 1, -dz);
-        mover.walk(Goal.near(stand, 1.2), checkpoint);
-        body.main().run(() -> {
-            Player player = body.player();
-            player.setSneaking(true);
-            LookToward(player, cell, dx, dz);
-        });
-        for (int attempt = 0; attempt < 3; attempt++) {
-            if (body.main().call(() -> place.place(cell, material))) {
-                body.main().run(() -> body.player().setSneaking(false));
-                return;
+        try (var noPlace = body.policy().gentle()) {
+            if (!mover.walk(Goal.near(stand, 1.2), checkpoint)) {
+                throw new ActionFailed("could not reach the edge to bridge at " + cell);
             }
-            body.main().sleep(2);
         }
-        body.main().run(() -> body.player().setSneaking(false));
+        int before = body.main().call(() -> Hands.count(body.player(), ItemSet.of(material)));
+        for (int attempt = 0; attempt < 4; attempt++) {
+            checkpoint.check();
+            body.main().run(() -> {
+                LookToward(body.player(), cell, dx, dz);
+                body.helper().drive(SNEAK_STILL);
+            });
+            body.main().sleep(1);
+            if (body.main().call(() -> place.place(cell, material))) {
+                int after = body.main().call(() -> Hands.count(body.player(), ItemSet.of(material)));
+                if (after < before || spansAir(cell)) {
+                    return;
+                }
+            }
+            body.main().sleep(1);
+        }
         throw new ActionFailed("could not bridge at " + cell);
     }
 

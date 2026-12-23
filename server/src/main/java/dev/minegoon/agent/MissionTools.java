@@ -393,6 +393,10 @@ public final class MissionTools {
                 Material block = blockMaterial(args.text("block"));
                 try {
                     int placed = builder.fillBox(from, to, block, hollow, checkpoint());
+                    if (placed == 0) {
+                        return Receipt.refused("fill_box", "Placed no " + ItemSet.key(block)
+                            + "; cells may be unreachable or lack a face to place against.");
+                    }
                     return Receipt.confirmed("fill_box", "Placed " + placed + " " + ItemSet.key(block)
                         + (hollow ? " (hollow shell)." : "."));
                 } catch (ActionFailed failed) {
@@ -458,8 +462,8 @@ public final class MissionTools {
 
     private Tool<Mission> useBucket() {
         return Tool.of("use_bucket", """
-            Pours a water or lava bucket onto a block, or scoops fluid with an empty bucket, using normal \
-            bucket rules and reach.""", """
+            Pours a filled bucket (water_bucket or lava_bucket) onto a block, or scoops a source block with an empty \
+            bucket (empty bucket becomes water_bucket). Use pour false and aim at the water source to scoop.""", """
             {"type": "object", "properties": {
               "x": {"type": "integer"}, "y": {"type": "integer"}, "z": {"type": "integer"},
               "pour": {"type": "boolean", "description": "True to pour, false to scoop; default true"}
@@ -502,10 +506,10 @@ public final class MissionTools {
             }, "required": ["entity"]}""", (args, mission) -> {
                 String token = args.text("entity");
                 int within = args.number("within", 2, 16, 8);
-                int seconds = args.number("seconds", 5, 300, 90);
+                int seconds = args.number("seconds", 5, 300, 45);
                 UUID id = entities.resolve(token).orElseThrow(() -> new Args.Refused("no entity matches " + token));
                 try {
-                    crew.homecoming().followEntity(id, within, seconds);
+                    crew.homecoming().followEntity(id, within, seconds, checkpoint());
                     return Receipt.confirmed("follow_entity", "Followed " + token + " within " + within
                         + " blocks for " + seconds + " seconds.");
                 } catch (ActionFailed failed) {

@@ -106,7 +106,7 @@ public final class Pickup {
         }
         UUID owner = item.getOwner();
         UUID thrower = item.getThrower();
-        if (thrower != null && thrower.equals(self.getUniqueId()) && item.getPickupDelay() < NEVER) {
+        if (HarnessLab.isHarnessDrop(item) && thrower != null && thrower.equals(self.getUniqueId())) {
             return false;
         }
         return item.getPickupDelay() < NEVER && (owner == null || owner.equals(self.getUniqueId()));
