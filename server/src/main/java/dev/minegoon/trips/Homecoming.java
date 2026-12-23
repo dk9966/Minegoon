@@ -94,7 +94,7 @@ public final class Homecoming {
                 body.main().sleep(5);
                 continue;
             }
-            mover.walk(Goal.near(Pos.of(target), Math.max(1.5, within - 1.5)), homeward);
+            mover.walk(Goal.near(Pos.of(target), Math.max(1.5, within - 1.5)), checkpoint);
         }
     }
 

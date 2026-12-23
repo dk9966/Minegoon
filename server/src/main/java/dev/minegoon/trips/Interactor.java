@@ -111,14 +111,38 @@ public final class Interactor {
         if (held == null) {
             throw new ActionFailed("need a water or lava bucket to pour");
         }
+        if (!mover.walk(Goal.reach(cell), checkpoint)) {
+            throw new ActionFailed("could not reach " + cell + " to pour");
+        }
         int filledBefore = body.main().call(() -> bucketFilledCount());
         int emptyBefore = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
-        useItemOnBlock(cell, held, BlockFace.UP, checkpoint);
+        pourAt(cell, held, BlockFace.UP, false);
         int filledAfter = body.main().call(() -> bucketFilledCount());
         int emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
         if (filledAfter >= filledBefore || emptyAfter <= emptyBefore) {
+            pourAt(cell, held, BlockFace.UP, true);
+            filledAfter = body.main().call(() -> bucketFilledCount());
+            emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
+        }
+        if (filledAfter >= filledBefore || emptyAfter <= emptyBefore) {
             throw new ActionFailed("pouring at " + cell + " did not empty the bucket");
         }
+    }
+
+    private void pourAt(Pos cell, Material held, BlockFace face, boolean useOn) {
+        body.main().run(() -> {
+            Player player = body.player();
+            if (!Hands.hold(player, held)) {
+                throw new ActionFailed("could not hold " + ItemSet.key(held));
+            }
+            Block block = cell.block(player.getWorld());
+            Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
+            if (useOn) {
+                FakePlayer.useOn(player, block, face);
+            } else {
+                FakePlayer.use(player);
+            }
+        });
     }
 
     private void scoopBucket(Pos cell, Checkpoint checkpoint) {

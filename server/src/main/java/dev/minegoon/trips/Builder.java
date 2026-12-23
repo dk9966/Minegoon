@@ -65,24 +65,27 @@ public final class Builder {
         }
         Pos feet = mover.feet();
         int floorY = feet.y() - 1;
-        int bridged = 0;
+        int overAir = 0;
         for (int step = 1; step <= length; step++) {
             checkpoint.check();
             Pos cell = new Pos(feet.x() + dx * step, floorY, feet.z() + dz * step);
             if (spansAir(cell)) {
-                bridged++;
+                overAir++;
+                continue;
+            }
+            if (!needsBridge(cell)) {
                 continue;
             }
             bridgeOne(cell, material, dx, dz, checkpoint);
             if (!spansAir(cell)) {
                 throw new ActionFailed("bridge at " + cell + " did not span air");
             }
-            bridged++;
+            overAir++;
         }
-        if (bridged == 0) {
+        if (overAir == 0) {
             throw new ActionFailed("bridge placed no spans over air");
         }
-        return bridged;
+        return overAir;
     }
 
     /**
@@ -152,6 +155,14 @@ public final class Builder {
             Material below = body.live().type(floor.x(), floor.y() - 1, floor.z());
             return !Blocks.passable(there) && !Blocks.water(there)
                 && (Blocks.passable(below) || Blocks.water(below));
+        });
+    }
+
+    /** Floor cell that still needs a block placed (air or fluid), not solid approach ground. */
+    private boolean needsBridge(Pos floor) {
+        return body.main().call(() -> {
+            Material there = body.live().type(floor.x(), floor.y(), floor.z());
+            return Blocks.passable(there) || Blocks.water(there);
         });
     }
 
