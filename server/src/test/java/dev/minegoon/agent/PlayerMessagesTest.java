@@ -36,6 +36,14 @@ class PlayerMessagesTest {
     }
 
     @Test
+    void polishFinishStripsCoordinatesWithoutChangingMeaning() {
+        assertEquals("Handled the zombies near.",
+            PlayerMessages.polishFinish("Handled the zombies near (-32, 70, -48)."));
+        assertEquals("Still one hostile left at the edge.",
+            PlayerMessages.polishFinish("Still one hostile left at the edge at -32 70 -48."));
+    }
+
+    @Test
     void openingIsOneLine() {
         Mission mission = new Mission(1, UUID.randomUUID(), "Steve", "build shelter", Task.Status.ACTIVE, null,
             "world", 0, 64, 0, null, List.of(), 0, 0, 0.0, System.currentTimeMillis());

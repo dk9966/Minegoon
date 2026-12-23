@@ -65,23 +65,23 @@ public final class Builder {
      * floor level, stepping forward and sneaking at the edge so each span crosses air.
      * When {@code axis} is blank, picks the direction with the widest air gap ahead.
      */
-    public BridgeResult bridgeGap(Pos tripAnchor, String axis, int length, Material material, Checkpoint checkpoint) {
+    public BridgeResult bridgeGap(String axis, int length, Material material, Checkpoint checkpoint) {
         if (length < 1 || length > MAX_BRIDGE) {
             throw new ActionFailed("bridge length must be 1.." + MAX_BRIDGE);
         }
-        GapEdge edge = body.main().call(() -> findTripGapEdge(tripAnchor, axis, length));
-        Pos lip = edge.stand();
+        GapEdge edge = body.main().call(() -> findGapEdge(axis, length));
+        Pos edgeStand = edge.stand();
         int dx = edge.dx();
         int dz = edge.dz();
         String label = axisLabel(dx, dz);
-        int floorY = lip.y() - 1;
+        int floorY = edgeStand.y() - 1;
         int maxSteps = Math.min(length, edge.airSpans());
         try (var bridgeMode = body.policy().bridgeApproach()) {
-            if (!mover.walk(Goal.nearWithoutPillar(lip, 1.1), checkpoint)) {
-                throw new ActionFailed("could not reach the gap lip at " + lip);
+            if (!mover.walk(Goal.nearWithoutPillar(edgeStand, 1.1), checkpoint)) {
+                throw new ActionFailed("could not reach the gap lip at " + edgeStand);
             }
             int placedOverAir = 0;
-            for (Pos cell : bridgeFloorCells(tripAnchor, dx, dz, maxSteps)) {
+            for (Pos cell : bridgeFloorCells(edgeStand, dx, dz, maxSteps)) {
                 checkpoint.check();
                 if (!body.main().call(() -> chasmDeckNeedsBridge(body.live(), cell.x(), floorY, cell.z()))) {
                     if (placedOverAir > 0) {
@@ -92,8 +92,8 @@ public final class Builder {
                 clearBlockingFoliage(cell.offset(0, 1, 0), checkpoint);
                 clearBlockingFoliage(cell.offset(0, 2, 0), checkpoint);
                 bridgeOne(cell, material, dx, dz, checkpoint);
-                if (!body.main().call(() -> harnessStyleSpan(body.live(), cell.x(), floorY, cell.z()))) {
-                    throw new ActionFailed("bridge at " + cell + " did not span a deep chasm");
+                if (!body.main().call(() -> deckBlockOverDrop(body.live(), cell.x(), floorY, cell.z()))) {
+                    throw new ActionFailed("bridge at " + cell + " did not span open air beneath the deck");
                 }
                 placedOverAir++;
                 if (!stepOntoBridge(cell.offset(0, 1, 0), checkpoint)) {
@@ -101,25 +101,24 @@ public final class Builder {
                 }
             }
             if (placedOverAir < 2) {
-                throw new ActionFailed("bridge placed only " + placedOverAir + " spans over open air along " + label
-                    + " from trip anchor — stand on the west lip of the chasm (+X gap)");
+                throw new ActionFailed("No open gap found nearby to bridge.");
             }
             return new BridgeResult(placedOverAir, label);
         }
     }
 
-    /** Floor cells along the trip anchor row across a gap (+X is dx, shared anchor z). */
-    static List<Pos> bridgeFloorCells(Pos tripAnchor, int dx, int dz, int length) {
-        int floorY = tripAnchor.y() - 1;
+    /** Floor cells outward from a solid lip, one step at a time along {@code dx}/{@code dz}. */
+    static List<Pos> bridgeFloorCells(Pos edgeStand, int dx, int dz, int length) {
+        int floorY = edgeStand.y() - 1;
         List<Pos> cells = new ArrayList<>(length);
         for (int step = 1; step <= length; step++) {
-            cells.add(new Pos(tripAnchor.x() + dx * step, floorY, tripAnchor.z() + dz * step));
+            cells.add(new Pos(edgeStand.x() + dx * step, floorY, edgeStand.z() + dz * step));
         }
         return cells;
     }
 
-    /** Matches {@link dev.minegoon.harness.HarnessVerifier} bridge check: solid deck, open drop below. */
-    static boolean harnessStyleSpan(dev.minegoon.world.BlockReader types, int x, int floorY, int z) {
+    /** Placed deck is solid with open air or fluid directly below. */
+    static boolean deckBlockOverDrop(dev.minegoon.world.BlockReader types, int x, int floorY, int z) {
         Material floor = types.type(x, floorY, z);
         Material below = types.type(x, floorY - 1, z);
         if (Blocks.passable(floor) || Blocks.water(floor)) {
@@ -283,10 +282,10 @@ public final class Builder {
         });
     }
 
-    /** Floor block has open air or fluid beneath it (harness-style deck span). */
+    /** Floor block has a deep open drop beneath it (at least two blocks of air/fluid). */
     static boolean deckSpansOpenAir(dev.minegoon.world.BlockReader types, int x, int floorY, int z) {
         return openDropBelow(types, x, floorY, z) >= 2
-            && (Blocks.passable(types.type(x, floorY, z)) || harnessStyleSpan(types, x, floorY, z));
+            && (Blocks.passable(types.type(x, floorY, z)) || deckBlockOverDrop(types, x, floorY, z));
     }
 
     /**
@@ -403,47 +402,7 @@ public final class Builder {
         return depth;
     }
 
-    private GapEdge findTripGapEdge(Pos tripFeet, String axis, int length) {
-        var live = body.live();
-        int floorY = tripFeet.y() - 1;
-        int ax = tripFeet.x();
-        int az = tripFeet.z();
-        Material lip = live.type(ax, floorY, az);
-        if (Blocks.passable(lip) || Blocks.water(lip)) {
-            throw new ActionFailed("trip anchor " + tripFeet + " has no solid lip to bridge from");
-        }
-        for (int[] dir : bridgeDirections(axis, live, ax, floorY, az, length)) {
-            int spans = gapAlong(live, ax, floorY, az, dir[0], dir[1], length);
-            if (spans >= 2) {
-                return new GapEdge(new Pos(ax, floorY + 1, az), dir[0], dir[1], spans);
-            }
-        }
-        throw new ActionFailed("no chasm at least 2 blocks deep along trip anchor " + tripFeet
-            + " — move to the west lip facing east (+X)");
-    }
-
-    private static int[][] bridgeDirections(String axis, dev.minegoon.world.BlockReader live, int ax, int floorY,
-                                            int az, int length) {
-        if (axis != null && !axis.isBlank()) {
-            return switch (axis.toLowerCase(Locale.ROOT)) {
-                case "east", "+x", "x" -> new int[][] {{1, 0}};
-                case "west", "-x" -> new int[][] {{-1, 0}};
-                case "south", "+z", "z" -> new int[][] {{0, 1}};
-                case "north", "-z" -> new int[][] {{0, -1}};
-                default -> throw new ActionFailed("axis is east, west, north, or south");
-            };
-        }
-        if (gapAlong(live, ax, floorY, az, 1, 0, length) >= 2) {
-            return new int[][] {{1, 0}};
-        }
-        int[][] all = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (int[] dir : all) {
-            if (gapAlong(live, ax, floorY, az, dir[0], dir[1], length) >= 2) {
-                return new int[][] {dir};
-            }
-        }
-        return new int[][] {};
-    }
+    private static final int MIN_CHASM_SPAN = 2;
 
     private GapEdge findGapEdge(String axis, int length) {
         Pos feet = mover.feet();
@@ -475,24 +434,25 @@ public final class Builder {
                 }
                 for (int[] face : dirs) {
                     int spans = gapAlong(live, x, floorY, z, face[0], face[1], length);
-                    if (spans < 1) {
+                    if (spans < MIN_CHASM_SPAN) {
                         continue;
                     }
                     Pos stand = new Pos(x, floorY + 1, z);
                     GapEdge edge = new GapEdge(stand, face[0], face[1], spans);
                     double dist = stand.distanceSquared(feet);
-                    if (best == null || spans > best.airSpans()
-                        || spans == best.airSpans() && dist < best.stand().distanceSquared(feet)) {
+                    if (best == null) {
+                        best = edge;
+                        continue;
+                    }
+                    double bestDist = best.stand().distanceSquared(feet);
+                    if (dist < bestDist || dist == bestDist && spans > best.airSpans()) {
                         best = edge;
                     }
                 }
             }
         }
-        if (best == null) {
-            throw new ActionFailed("no gap edge within " + GAP_SEARCH + " blocks — walk nearer to the ledge");
-        }
-        if (best.airSpans() < 1) {
-            throw new ActionFailed("no open-air gap along the chosen direction — try another axis or move to a cliff");
+        if (best == null || best.airSpans() < MIN_CHASM_SPAN) {
+            throw new ActionFailed("No open gap found nearby to bridge.");
         }
         return best;
     }

@@ -91,17 +91,21 @@ public final class PlayerMessages {
         return "Something went wrong on my side — I'm okay, but I need to try again.";
     }
 
-    /** Strips raw block coordinates from model finish lines when a plain sentence is enough. */
+    /** Strips raw block coordinates from model finish lines; does not change meaning. */
     public static String polishFinish(String summary) {
         if (summary == null || summary.isBlank()) {
             return summary;
         }
-        String trimmed = summary.trim();
-        String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (lower.contains("defend") || lower.contains("zombie") || lower.contains("hostile")) {
-            return "All clear — I held the area and I'm back near where we started.";
+        String cleaned = summary.trim()
+            .replaceAll("\\(-?\\d+,\\s*-?\\d+,\\s*-?\\d+\\)", "")
+            .replaceAll("\\bat\\s+-?\\d+\\s+-?\\d+\\s+-?\\d+\\b", "")
+            .replaceAll("\\s+\\.", ".")
+            .replaceAll("\\s{2,}", " ")
+            .trim();
+        if (cleaned.endsWith(",") || cleaned.endsWith("—")) {
+            cleaned = cleaned.substring(0, cleaned.length() - 1).trim();
         }
-        return trimmed.replaceAll("\\(-?\\d+,\\s*-?\\d+,\\s*-?\\d+\\)", "the spot");
+        return cleaned.isEmpty() ? summary.trim() : cleaned;
     }
 
     private static String timeoutChat(String subject) {
