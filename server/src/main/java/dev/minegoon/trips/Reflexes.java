@@ -22,7 +22,6 @@ import org.bukkit.entity.Creeper;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
-import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -67,6 +66,9 @@ public final class Reflexes {
     private boolean dodging;
     private Pos poured;
     private int retaliateTicks;
+    private int lastNoDamageTicks;
+    private int lastHostileHitTick = -1_000_000;
+    private static final int HOSTILE_HIT_WINDOW = 140;
     /** Came up short of air, and stays up until it has its breath back. */
     private boolean winded;
 
@@ -94,12 +96,13 @@ public final class Reflexes {
         if (breathe(player)) {
             return;
         }
+        noteHostileHit(player);
         if (player.getTicksLived() % DRESS_EVERY == 0 || recentlyHurt(player)) {
             Wardrobe.dress(player);
         }
         retaliateTicks = Math.max(0, retaliateTicks - 1);
         if (recentlyHurt(player)) {
-            retaliateTicks = 40;
+            retaliateTicks = Math.min(HOSTILE_HIT_WINDOW, retaliateTicks + 20);
         }
         if (clutch(player)) {
             return;
@@ -309,12 +312,20 @@ public final class Reflexes {
         return false;
     }
 
-    private static boolean recentlyHurt(Player player) {
-        if (player.getNoDamageTicks() > player.getMaximumNoDamageTicks() - 12) {
-            return true;
+    private void noteHostileHit(Player player) {
+        int ndt = player.getNoDamageTicks();
+        if (ndt > 0 && lastNoDamageTicks == 0) {
+            var cause = player.getLastDamageCause();
+            if (cause instanceof org.bukkit.event.entity.EntityDamageByEntityEvent by
+                && by.getDamager() instanceof Monster) {
+                lastHostileHitTick = player.getTicksLived();
+            }
         }
-        var cause = player.getLastDamageCause();
-        return cause instanceof EntityDamageByEntityEvent by && by.getDamager() instanceof Monster;
+        lastNoDamageTicks = ndt;
+    }
+
+    private boolean recentlyHurt(Player player) {
+        return player.getTicksLived() - lastHostileHitTick <= HOSTILE_HIT_WINDOW;
     }
 
     private static void fight(Player player) {

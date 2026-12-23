@@ -8,6 +8,7 @@ import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -52,7 +53,7 @@ public final class CropPlot {
         if (soil.size() < plots) {
             throw new ActionFailed("only " + soil.size() + " soil blocks within " + reach + " of " + anchor);
         }
-        ensureWater(soil.getFirst(), checkpoint);
+        ensureWater(soil.getFirst(), anchor, checkpoint);
         int planted = 0;
         for (int i = 0; i < plots && i < soil.size(); i++) {
             checkpoint.check();
@@ -93,39 +94,81 @@ public final class CropPlot {
         return found;
     }
 
-    private void ensureWater(Pos near, Checkpoint checkpoint) {
-        if (body.main().call(() -> hasMoistureNear(near, 4))) {
+    private void ensureWater(Pos soil, Pos tripAnchor, Checkpoint checkpoint) {
+        if (body.main().call(() -> hasMoistureNear(soil, 4))) {
             return;
         }
-        if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
-            Pos pour = near.offset(1, 0, 0);
-            if (body.main().call(() -> Blocks.passable(body.live().type(pour.x(), pour.y(), pour.z())))) {
-                interactor.useBucket(pour, true, checkpoint);
-                if (body.main().call(() -> hasMoistureNear(near, 4))) {
-                    return;
-                }
-            }
-        }
+        Pos stand = new Pos(tripAnchor.x(), tripAnchor.y(), tripAnchor.z());
         if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)) > 0)) {
-            for (int dx = -4; dx <= 4; dx++) {
-                for (int dz = -4; dz <= 4; dz++) {
-                    int x = near.x() + dx;
-                    int y = near.y();
-                    int z = near.z() + dz;
-                    if (body.main().call(() -> Blocks.water(body.live().type(x, y, z)))) {
-                        interactor.useBucket(new Pos(x, y, z), false, checkpoint);
-                        Pos pour = near.offset(-1, 0, 0);
-                        if (body.main().call(() -> Blocks.passable(body.live().type(pour.x(), pour.y(), pour.z())))) {
-                            interactor.useBucket(pour, true, checkpoint);
-                        }
-                        if (body.main().call(() -> hasMoistureNear(near, 4))) {
-                            return;
-                        }
+            for (int dx = -8; dx <= 8; dx++) {
+                for (int dz = -8; dz <= 8; dz++) {
+                    int x = soil.x() + dx;
+                    int y = soil.y();
+                    int z = soil.z() + dz;
+                    if (!body.main().call(() -> Blocks.water(body.live().type(x, y, z)))) {
+                        continue;
+                    }
+                    interactor.useBucket(new Pos(x, y, z), false, checkpoint);
+                    returnToAnchor(stand, checkpoint);
+                    pourSourceNear(soil, checkpoint);
+                    if (body.main().call(() -> hasMoistureNear(soil, 4))) {
+                        return;
                     }
                 }
             }
         }
-        throw new ActionFailed("no moist farmland water within reach of " + near);
+        if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
+            returnToAnchor(stand, checkpoint);
+            pourSourceNear(soil, checkpoint);
+            if (body.main().call(() -> hasMoistureNear(soil, 4))) {
+                return;
+            }
+        }
+        throw new ActionFailed("no moist farmland water within reach of " + soil);
+    }
+
+    private void returnToAnchor(Pos anchor, Checkpoint checkpoint) {
+        Pos feet = mover.feet();
+        if (feet.distanceSquared(anchor) > 4) {
+            if (!mover.walk(Goal.near(anchor, 2.5), checkpoint)) {
+                throw new ActionFailed("could not get back to the plot near " + anchor);
+            }
+        }
+    }
+
+    private void pourSourceNear(Pos soil, Checkpoint checkpoint) {
+        if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
+            throw new ActionFailed("need a water bucket to place a source near " + soil);
+        }
+        Pos hole = digWaterHole(soil, checkpoint);
+        interactor.useBucket(hole, true, checkpoint);
+        if (!body.main().call(() -> hasMoistureNear(soil, 4))) {
+            throw new ActionFailed("pouring at " + hole + " did not moisten farmland near " + soil);
+        }
+    }
+
+  /** One-block air cell at soil level beside the plot, dug out of dirt or grass if needed. */
+    private Pos digWaterHole(Pos soil, Checkpoint checkpoint) {
+        int y = soil.y();
+        int[][] offsets = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+        for (int[] d : offsets) {
+            Pos cell = new Pos(soil.x() + d[0], y, soil.z() + d[1]);
+            Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+            if (Blocks.passable(there) || Blocks.water(there)) {
+                return cell;
+            }
+            if (SOIL.contains(there) && body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), y, cell.z()))) {
+                checkpoint.check();
+                if (!miner.mine(cell).confirmed()) {
+                    continue;
+                }
+                Material after = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+                if (Blocks.passable(after)) {
+                    return cell;
+                }
+            }
+        }
+        throw new ActionFailed("no room to dig a water hole beside " + soil);
     }
 
     private boolean hasMoistureNear(Pos soil, int radius) {
@@ -171,7 +214,7 @@ public final class CropPlot {
         }
     }
 
-    static boolean isFoliage(Material type) {
+    public static boolean isFoliage(Material type) {
         if (type.isAir()) {
             return false;
         }

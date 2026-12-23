@@ -548,16 +548,18 @@ public final class MissionTools {
     private Tool<Mission> followEntity() {
         return Tool.of("follow_entity", """
             Follows any entity (player, armor stand, mob, …) matched by short id, custom name, or type, staying \
-            within range while it moves. Use nearby_entities first when unsure of the target. Not for players you \
-            can name in come_to — either works for players.""", """
+            within range while it moves. For escorts and moving markers, omit seconds so the follow runs continuously \
+            until the mission ends — do not pass a time limit. Use nearby_entities first when unsure of the target. \
+            Not for players you can name in come_to — either works for players.""", """
             {"type": "object", "properties": {
               "entity": {"type": "string", "description": "Name, type id, or uuid prefix from nearby_entities"},
               "within": {"type": "integer", "minimum": 2, "maximum": 16},
-              "seconds": {"type": "integer", "minimum": 5, "maximum": 300}
+              "seconds": {"type": "integer", "minimum": 0, "maximum": 600,
+                "description": "Leave out for continuous follow; only use a positive cap when the player asked for one"}
             }, "required": ["entity"]}""", (args, mission) -> {
                 String token = args.text("entity");
                 int within = args.number("within", 2, 16, 8);
-                int seconds = args.number("seconds", 5, 600, 0);
+                int seconds = args.number("seconds", 0, 600, 0);
                 UUID id = entities.resolve(token).orElseThrow(() -> new Args.Refused("no entity matches " + token));
                 try {
                     crew.homecoming().followEntity(id, within, seconds, () -> mission.status() == Task.Status.ACTIVE,

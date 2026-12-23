@@ -96,8 +96,9 @@ public final class MissionRunner {
         For starter shelters use build_hollow_box around the trip start, not fill_box. Bridge gaps with bridge_gap
         (omit axis to auto-detect the span direction). For crop tasks use setup_crop_plot within three blocks of the
         trip start before individual till_soil or plant_crop; you may still use use_bucket to pour or scoop water.
-        For armor stands and moving markers, call nearby_entities then follow_entity and keep it running until the
-        harness check passes — do not stop after a short timer. come_to only names online players.
+        For armor stands and moving markers, call nearby_entities then follow_entity with no seconds argument so it
+        keeps running until the mission ends or the harness check passes — never pass seconds: 60 on an escort.
+        come_to only names online players.
         Give get_items a search only when the player said how or where to look. Never strip or branch mine for ores.
         The helper should never die. Every turn, before anything else, read its health, food, the food points it
         carries, and Body in Now. Health only comes back while food is 18 or more, so food is what keeps it

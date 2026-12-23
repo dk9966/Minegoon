@@ -38,11 +38,10 @@ ftp() {
   for _ in $(seq 40); do
     code=0
     printf 'user = "%s:%s"\n' "$APEX_FTP_USER" "$APEX_FTP_PASSWORD" |
-      curl --config - --fail --silent --show-error --max-time 120 --ftp-pasv --disable-epsv \
-        "$@" "$url/$path" 2> "$work/error" || code=$?
+      curl --config - --fail --silent --show-error --max-time 120 "$@" "$url/$path" 2> "$work/error" || code=$?
     case $code in
       0) return 0 ;;
-      7|13|17|18|19|25|28|35|56) sleep 1 ;;
+      7|13|17|19|25|28|35|56) sleep 1 ;;
       *) break ;;
     esac
   done

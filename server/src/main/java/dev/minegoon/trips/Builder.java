@@ -30,6 +30,7 @@ public final class Builder {
     private static final int SHELTER_RADIUS = 3;
     private static final int SHELTER_HEIGHT = 3;
     private static final FakePlayer.Controls SNEAK_STILL = new FakePlayer.Controls(0, 0, false, false, true);
+    private static final double PLACE_REACH = 4.2;
 
     private final Body body;
     private final Mover mover;
@@ -116,7 +117,7 @@ public final class Builder {
         int placed = 0;
         for (Pos cell : ShelterBuild.cells(center.x(), center.y(), center.z(), radius, height)) {
             Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-            if (!Blocks.passable(there) && there == material) {
+            if (there == material) {
                 continue;
             }
             checkpoint.check();
@@ -194,15 +195,28 @@ public final class Builder {
         for (int step = 1; step <= length; step++) {
             int x = feetX + dx * step;
             int z = feetZ + dz * step;
-            Material floor = types.type(x, floorY, z);
-            Material below = types.type(x, floorY - 1, z);
-            if (Blocks.passable(floor) || Blocks.water(floor)) {
+            if (openDropBelow(types, x, floorY, z) >= 2) {
                 air++;
-            } else if (!Blocks.passable(below) && !Blocks.water(below)) {
+            } else if (!Blocks.passable(types.type(x, floorY, z)) && !Blocks.water(types.type(x, floorY, z))) {
                 break;
             }
         }
         return air;
+    }
+
+    /** Air or fluid cells straight down from the floor block; solid floor counts from one below. */
+    static int openDropBelow(dev.minegoon.world.BlockReader types, int x, int floorY, int z) {
+        Material floor = types.type(x, floorY, z);
+        int start = (Blocks.passable(floor) || Blocks.water(floor)) ? floorY : floorY - 1;
+        int depth = 0;
+        for (int y = start; y >= start - 16; y--) {
+            Material there = types.type(x, y, z);
+            if (!Blocks.passable(there) && !Blocks.water(there)) {
+                break;
+            }
+            depth++;
+        }
+        return depth;
     }
 
     private int[] detectGapDirection(int length) {
@@ -261,8 +275,8 @@ public final class Builder {
             }
         }
         int perimeter = (radius * 2 + 1) * 4 - 4;
-        int minWalls = (int) (perimeter * (height - 1) * 0.6);
-        int minRoof = (int) ((radius * 2 + 1) * (radius * 2 + 1) * 0.5);
+        int minWalls = (int) (perimeter * (height - 1) * 0.8);
+        int minRoof = (int) ((radius * 2 + 1) * (radius * 2 + 1) * 0.7);
         if (walls < minWalls) {
             throw new ActionFailed("shelter walls incomplete (" + walls + " of ~" + minWalls + ")");
         }
@@ -291,7 +305,7 @@ public final class Builder {
     private void bridgeOne(Pos cell, Material material, int dx, int dz, Checkpoint checkpoint) {
         Pos stand = cell.offset(-dx, 1, -dz);
         clearBlockingFoliage(stand, checkpoint);
-        try (var noPlace = body.policy().gentle()) {
+        try (var noPlace = body.policy().bridgeApproach()) {
             if (!mover.walk(Goal.near(stand, 1.2), checkpoint)) {
                 throw new ActionFailed("could not reach the edge to bridge at " + cell);
             }
@@ -333,11 +347,27 @@ public final class Builder {
     private void walkToPlace(Pos cell, Checkpoint checkpoint) {
         Pos stand = cell.offset(0, 1, 0);
         clearBlockingFoliage(stand, checkpoint);
+        if (body.main().call(() -> inPlaceReach(cell))) {
+            return;
+        }
         if (!mover.walk(Goal.reach(cell), checkpoint)) {
             if (!mover.walk(Goal.near(stand, 2.5), checkpoint)) {
                 throw new ActionFailed("could not reach " + cell + " to place a block");
             }
         }
+    }
+
+    private boolean inPlaceReach(Pos cell) {
+        Player player = body.player();
+        if (player == null) {
+            return false;
+        }
+        Location eye = player.getEyeLocation();
+        Location target = cell.feet(player.getWorld()).add(0.5, 0.5, 0.5);
+        double distance = eye.distance(target);
+        return distance <= PLACE_REACH
+            && dev.minegoon.world.Sight.clearIgnoring(body.live(), eye.getX(), eye.getY(), eye.getZ(),
+            target.getX(), target.getY(), target.getZ(), cell.x(), cell.y(), cell.z());
     }
 
     private static void LookToward(Player player, Pos cell, int dx, int dz) {
