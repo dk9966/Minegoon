@@ -46,7 +46,7 @@ public final class Interactor {
         } else if (!inReach) {
             throw new ActionFailed("not in reach of " + cell + " from " + feet);
         }
-        if (!body.main().call(() -> {
+        boolean used = body.main().call(() -> {
             Player player = body.player();
             if (!Hands.hold(player, item)) {
                 return false;
@@ -54,7 +54,8 @@ public final class Interactor {
             Block block = cell.block(player.getWorld());
             Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
             return FakePlayer.useOn(player, block, face == null ? BlockFace.UP : face);
-        })) {
+        });
+        if (!used) {
             throw new ActionFailed("using " + ItemSet.key(item) + " on " + cell + " did nothing");
         }
     }

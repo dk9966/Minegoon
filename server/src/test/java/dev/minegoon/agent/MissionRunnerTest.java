@@ -131,6 +131,26 @@ class MissionRunnerTest {
     }
 
     @Test
+    void secondWritePlanKeepsUnmetMilestoneChecks() {
+        String withMilestone = """
+            {"stages": [{"aim": "Bridge", "get": [], "where": "here", "do": ["bridge"], "watch_for": []}],
+             "if_then": [], "done_when": [{"kind": "milestone", "item": "bridge_gap"}]}""";
+        String withoutMilestone = """
+            {"stages": [{"aim": "Wrap up", "get": [], "where": "", "do": [], "watch_for": []}],
+             "if_then": [], "done_when": [{"kind": "near", "within": 4}]}""";
+        met = (check, mission) -> !(check.kind() == Check.Kind.MILESTONE && "bridge_gap".equals(check.item()));
+        ScriptedModel model = new ScriptedModel()
+            .then("write_plan", withMilestone)
+            .then("write_plan", withoutMilestone)
+            .then("give_up", "{\"reason\": \"done testing\"}");
+        long id = run(model, AGENT);
+        Mission mission = missions.mission(id).orElseThrow();
+        List<Check> checks = mission.plan().doneWhen();
+        assertTrue(checks.stream().anyMatch(c -> c.kind() == Check.Kind.MILESTONE && "bridge_gap".equals(c.item())));
+        assertTrue(checks.stream().anyMatch(c -> c.kind() == Check.Kind.NEAR && c.within() == 4));
+    }
+
+    @Test
     void finishWithAnUnmetCheckReopensTheMissionForThePlanner() {
         AtomicInteger asked = new AtomicInteger();
         met = (check, mission) -> asked.incrementAndGet() > 1;

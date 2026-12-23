@@ -100,11 +100,20 @@ public final class PlayerMessages {
             .replaceAll("\\(-?\\d+,\\s*-?\\d+,\\s*-?\\d+\\)", "")
             .replaceAll("\\(-?\\d+\\s+-?\\d+\\s+-?\\d+\\)", "")
             .replaceAll("\\bat\\s+-?\\d+\\s+-?\\d+\\s+-?\\d+\\b", "")
+            .replaceAll("\\s+,", ",")
+            .replaceAll(",\\s*\\.", ".")
+            .replaceAll("\\b(at|of)\\s+,", "")
+            .replaceAll("\\bnear\\s+,", "near ")
             .replaceAll("\\s+\\.", ".")
             .replaceAll("\\s{2,}", " ")
             .trim();
         if (cleaned.endsWith(",") || cleaned.endsWith("—")) {
-            cleaned = cleaned.substring(0, cleaned.length() - 1).trim();
+            if (cleaned.endsWith(",")) {
+                cleaned = cleaned.substring(0, cleaned.length() - 1).trim();
+            }
+            if (cleaned.endsWith("—")) {
+                cleaned = cleaned.substring(0, cleaned.length() - 1).trim();
+            }
         }
         return cleaned.isEmpty() ? summary.trim() : cleaned;
     }

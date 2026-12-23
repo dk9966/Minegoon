@@ -6,6 +6,7 @@ import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.spawn.Helper;
+import dev.minegoon.harness.HarnessVerifier;
 import dev.minegoon.world.Structures;
 import java.util.Locale;
 import java.util.Set;
@@ -90,8 +91,15 @@ public final class DoneWhen {
             return false;
         }
         String key = id.toLowerCase(Locale.ROOT);
+        Location home = mission.home();
         return switch (key) {
-            case "deliver_logs" -> droppedNear(mission.home(), ItemSet.of(Material.OAK_LOG)) >= 4;
+            case "deliver_logs" -> droppedNear(home, ItemSet.of(Material.OAK_LOG)) >= 4;
+            case "starter_shelter", "gap_bridge", "crop_plot", "follow_anchor", "hostile_cleared" ->
+                home != null && HarnessVerifier.run(helper, key.equals("starter_shelter") ? "starter_shelter"
+                    : key.equals("gap_bridge") ? "gap_bridge"
+                    : key.equals("crop_plot") ? "crop_plot"
+                    : key.equals("follow_anchor") ? "follow_anchor" : "hostile_cleared", home).isEmpty();
+            case "bridge_gap" -> home != null && HarnessVerifier.run(helper, "gap_bridge", home).isEmpty();
             case "ender_dragon", "end_kill_dragon" -> dragonSlain(self);
             case "stronghold" -> !structures.inSight(Set.of("stronghold")).isEmpty();
             case "nether_fortress" -> !structures.inSight(Set.of("nether_fortress")).isEmpty();

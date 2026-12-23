@@ -41,6 +41,8 @@ class PlayerMessagesTest {
             PlayerMessages.polishFinish("Handled the zombies near (-32, 70, -48)."));
         assertEquals("Marker was at.",
             PlayerMessages.polishFinish("Marker was at (-32 70 -48)."));
+        assertEquals("Back within 16 blocks of the start.",
+            PlayerMessages.polishFinish("Back within 16 blocks of the start , (0, 0, 0)."));
         assertEquals("Still one hostile left at the edge.",
             PlayerMessages.polishFinish("Still one hostile left at the edge at -32 70 -48."));
     }

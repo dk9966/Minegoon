@@ -174,7 +174,7 @@ public final class MissionTools {
                 .map(check -> ItemSet.resolve(check.item()).orElse(null))
                 .filter(Objects::nonNull)
                 .toList();
-            if (!primary.isEmpty() && primary.stream().noneMatch(goals::intersects)) {
+            if (!primary.isEmpty() && primary.stream().noneMatch(goals::intersects) && !buildingSupplyAllowed(mission, goals)) {
                 throw new Args.Refused("the mission is for "
                     + primary.stream().map(ItemSet::name).collect(Collectors.joining(", "))
                     + ", not " + goals.name() + "; finish or amend the mission instead");
@@ -768,7 +768,11 @@ public final class MissionTools {
         return Tool.of("say", "Says something in chat. Keep it short; the helper reports most things itself.", """
             {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}""",
             (args, mission) -> {
-                helper.say(args.text("text"));
+                String text = args.text("text");
+                if (text.contains(HarnessMarks.CHECK_PREFIX)) {
+                    throw new Args.Refused("harness checks are emitted by the server, not the say tool");
+                }
+                helper.say(text);
                 return Receipt.confirmed("say", "Said it.");
             });
     }
@@ -847,9 +851,32 @@ public final class MissionTools {
         return mission.owner();
     }
 
+    private static boolean buildingSupplyAllowed(Mission mission, ItemSet goals) {
+        if (goals.members().stream().noneMatch(org.bukkit.Tag.PLANKS::isTagged)
+            && !goals.members().contains(Material.OAK_LOG)) {
+            return false;
+        }
+        String request = mission.request() == null ? "" : mission.request().toLowerCase(Locale.ROOT);
+        return request.contains("shelter") || request.contains("plank") || request.contains("build")
+            || request.contains("enclosed") || request.contains("hollow") || request.contains("bridge")
+            || request.contains("crop") || request.contains("farmland");
+    }
+
     private static Receipt handed(int handed, Material item, String to) {
+        String dest = recipientLabel(to);
         return handed == 0
             ? Receipt.refused("hand over", "Had no " + ItemSet.key(item) + " to hand over.")
-            : Receipt.confirmed("hand over", "Handed " + handed + " " + ItemSet.key(item) + " to " + to + ".");
+            : Receipt.confirmed("hand over", "Handed " + handed + " " + ItemSet.key(item) + " to " + dest + ".");
+    }
+
+    private static String recipientLabel(String to) {
+        if (to == null || to.isBlank()) {
+            return "you";
+        }
+        String lower = to.toLowerCase(Locale.ROOT);
+        if (lower.equals("rcon") || lower.equals("console") || lower.startsWith("rcon@")) {
+            return "you";
+        }
+        return to;
     }
 }

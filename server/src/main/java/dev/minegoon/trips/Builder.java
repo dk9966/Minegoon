@@ -77,7 +77,8 @@ public final class Builder {
                 throw new ActionFailed("bridge budget exhausted after " + (BRIDGE_BUDGET_MS / 1000) + "s");
             }
         };
-        GapEdge edge = body.main().call(() -> findGapEdge(axis, length));
+        Pos searchFrom = mover.feet();
+        GapEdge edge = body.main().call(() -> findGapEdge(searchFrom, axis, length));
         Pos edgeStand = edge.stand();
         int dx = edge.dx();
         int dz = edge.dz();
@@ -111,7 +112,12 @@ public final class Builder {
             if (placedOverAir < 2) {
                 throw new ActionFailed("No open gap found nearby to bridge.");
             }
-            return new BridgeResult(placedOverAir, label);
+            int spansPlaced = placedOverAir;
+            int verified = body.main().call(() -> countDeckSpansAt(edgeStand, dx, dz, spansPlaced));
+            if (verified < 2) {
+                throw new ActionFailed("No open gap found nearby to bridge.");
+            }
+            return new BridgeResult(verified, label);
         }
     }
 
@@ -211,11 +217,12 @@ public final class Builder {
                     + (SHELTER_BUDGET_MS / 1000) + "s");
             }
         };
-        Pos base = body.main().call(() -> footprintCenter(center));
+        Pos base = new Pos(center.x(), center.y(), center.z());
         List<List<Pos>> layers = ShelterBuild.layers(base.x(), base.y(), base.z(), radius, height);
         int shellCells = layers.stream().mapToInt(List::size).sum();
         ensureBlocks(material, budget, shellCells);
         clearFootprint(base, radius, budget);
+        clearShelterInterior(base, radius, height, budget);
         int placed = 0;
         String lastFail = null;
         for (List<Pos> layer : layers) {
@@ -257,12 +264,35 @@ public final class Builder {
         return placed;
     }
 
-    private Pos footprintCenter(Pos feetOrCenter) {
-        int y = soilSurfaceY(body.live(), feetOrCenter.x(), feetOrCenter.z(), feetOrCenter.y());
-        if (y == Integer.MIN_VALUE) {
-            return feetOrCenter;
+    private void clearShelterInterior(Pos base, int radius, int height, Checkpoint checkpoint) {
+        int cx = base.x();
+        int cy = base.y();
+        int cz = base.z();
+        for (int dx = -radius + 1; dx < radius; dx++) {
+            for (int dz = -radius + 1; dz < radius; dz++) {
+                for (int dy = 0; dy < height - 1; dy++) {
+                    Pos cell = new Pos(cx + dx, cy + dy, cz + dz);
+                    checkpoint.check();
+                    clearInteriorCell(cell, checkpoint);
+                }
+            }
         }
-        return new Pos(feetOrCenter.x(), y, feetOrCenter.z());
+    }
+
+    private void clearInteriorCell(Pos cell, Checkpoint checkpoint) {
+        Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        if (there.isAir() || Blocks.passable(there)) {
+            if (!there.isAir() && body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
+                miner.mine(cell);
+            }
+            return;
+        }
+        if (body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))
+            && (CropPlot.isFoliage(there) || Tag.LEAVES.isTagged(there) || there == Material.SHORT_GRASS
+            || there == Material.TALL_GRASS || there == Material.VINE || Tag.REPLACEABLE.isTagged(there))) {
+            checkpoint.check();
+            miner.mine(cell);
+        }
     }
 
     private static int soilSurfaceY(dev.minegoon.world.BlockReader live, int x, int z, int aroundY) {
@@ -447,8 +477,21 @@ public final class Builder {
 
     private static final int MIN_CHASM_SPAN = 2;
 
-    private GapEdge findGapEdge(String axis, int length) {
-        Pos feet = mover.feet();
+    private int countDeckSpansAt(Pos lipFeet, int dx, int dz, int maxSteps) {
+        var live = body.live();
+        int floorY = lipFeet.y() - 1;
+        int count = 0;
+        for (int step = 1; step <= maxSteps; step++) {
+            int x = lipFeet.x() + dx * step;
+            int z = lipFeet.z() + dz * step;
+            if (placedDeckSpansChasm(live, x, floorY, z)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private GapEdge findGapEdge(Pos feet, String axis, int length) {
         int floorY = feet.y() - 1;
         var live = body.live();
         int[][] dirs;

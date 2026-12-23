@@ -29,8 +29,8 @@ public final class Homecoming {
 
     private static final double ARRIVED = 3;
     private static final double CLOSE_ENOUGH = 8;
-    private static final double CHASE_HORIZON = 5.5;
-    private static final double SPRINT_IF_FARTHER = 5;
+    private static final double CHASE_HORIZON = 3.5;
+    private static final double SPRINT_IF_FARTHER = 3;
     private static final double RETARGET_DRIFT = 3;
     private static final long STUCK_MS = 2000;
     private static final int MAX_LEGS = 6;
@@ -112,8 +112,15 @@ public final class Homecoming {
                 body.main().sleep(1);
                 continue;
             }
-            double goalRadius = Math.min(within - 0.5, Math.max(1.5, hold + 0.5));
+            double goalRadius = Math.min(within - 1, Math.max(1.5, within - 2));
             boolean stuck = System.currentTimeMillis() - lastProgress >= STUCK_MS;
+            double separation = Math.sqrt(distSq);
+            if (separation > within + 1) {
+                chaseDirect(aim, goalRadius, checkpoint);
+                lastProgress = System.currentTimeMillis();
+                lastFeet = mover.feet();
+                continue;
+            }
             if (stuck) {
                 chaseDirect(aim, goalRadius, checkpoint);
                 lastProgress = System.currentTimeMillis();
@@ -121,7 +128,6 @@ public final class Homecoming {
                 continue;
             }
             Pos legAim = horizon(feet, aim, CHASE_HORIZON);
-            double separation = Math.sqrt(distSq);
             if (separation > SPRINT_IF_FARTHER) {
                 body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, false, true)));
             }

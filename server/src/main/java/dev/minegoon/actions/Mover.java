@@ -65,12 +65,19 @@ public final class Mover {
     private volatile boolean boatless;
     /** A pillar step stalled; replan without pillars for the rest of this walk. */
     private boolean avoidPillar;
+    private final RouteMemory routeMemory = new RouteMemory();
 
     public Mover(Body body, Miner miner, Placer placer) {
         this.body = body;
         this.miner = miner;
         this.boating = new Boating(body);
         this.executor = new PathExecutor(body, miner, placer, boating);
+        executor.bindRouteMemory(routeMemory);
+    }
+
+    public void clearRouteMemory() {
+        routeMemory.clear();
+        avoidPillar = false;
     }
 
     /** From now on a route may take a boat made on the way. */
@@ -90,9 +97,8 @@ public final class Mover {
      * again without boats. The walk ends out of the boat.
      */
     public boolean walk(Goal goal, Checkpoint checkpoint) {
-        executor.reopen();
         boatless = false;
-        avoidPillar = false;
+        avoidPillar = routeMemory.avoidPillar();
         Lookahead ahead = new Lookahead(goal);
         Set<Pos> favored = Set.of();
         int setbacks = 0;
@@ -131,6 +137,11 @@ public final class Mover {
                 setbacks = 0;
             } else {
                 if (recoverFromStall(goal, checkpoint, setbacks)) {
+                    setbacks = 0;
+                    closest = Math.min(closest, goal.estimate(feet()));
+                    continue;
+                }
+                if (escapeWaterStall(goal, checkpoint)) {
                     setbacks = 0;
                     closest = Math.min(closest, goal.estimate(feet()));
                     continue;
@@ -242,6 +253,27 @@ public final class Mover {
      * Local recovery before counting a no-progress leg: emergency upward dig,
      * pillar, step back, or a single block down when boxed in.
      */
+    private boolean escapeWaterStall(Goal goal, Checkpoint checkpoint) {
+        if (!body.main().call(() -> body.player().isInWater() || body.player().isUnderWater())) {
+            return false;
+        }
+        surface(checkpoint);
+        Pos feet = settle();
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : dirs) {
+            for (int dy = 0; dy <= 2; dy++) {
+                Pos tryFeet = feet.offset(d[0], dy, d[1]);
+                if (body.main().call(() -> safeToStand(body.live(), tryFeet))
+                    && !has(traits(body.live(), tryFeet), WATER)) {
+                    if (stepTo(tryFeet)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean recoverFromStall(Goal goal, Checkpoint checkpoint, int setbacks) {
         checkpoint.check();
         if (tunneler != null && tunneler.armed() && goal.focus().y() > feet().y() + 2) {
@@ -283,7 +315,8 @@ public final class Mover {
             Player player = body.player();
             boolean gentle = body.policy().isGentle();
             double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
-            boolean pillars = goal.allowPillar() && !avoidPillar && !executor.pillarsBlockedForWalk();
+            boolean pillars = goal.allowPillar() && !avoidPillar && !routeMemory.avoidPillar()
+                && !executor.pillarsBlockedForWalk();
             Kit kit = new Kit(gentle ? 0 : BuildingBlocks.countInInventory(player),
                 !gentle && player.getInventory().contains(Material.WATER_BUCKET), true, boat, aboard,
                 player.getRemainingAir(), pillars);

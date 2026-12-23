@@ -139,8 +139,9 @@ public final class PathExecutor {
     private final Miner miner;
     private final Placer placer;
     private final Boating boating;
-    /** Cells the live world would not let a route open, though the snapshot it was planned on did. */
-    private final Set<Pos> refused = ConcurrentHashMap.newKeySet();
+    /** Cells closed for the current route leg. */
+    private final Set<Pos> legRefused = ConcurrentHashMap.newKeySet();
+    private RouteMemory routeMemory;
     private final Set<Pos> untrusted = ConcurrentHashMap.newKeySet();
     private final Map<Pos, Integer> failures = new ConcurrentHashMap<>();
     private final Map<StepFault, Integer> stepFaults = new ConcurrentHashMap<>();
@@ -155,10 +156,20 @@ public final class PathExecutor {
         this.boating = boating;
     }
 
+    public void bindRouteMemory(RouteMemory memory) {
+        this.routeMemory = memory;
+    }
+
     /** {@code digging}, with every refused cell closed, so the next route goes round them. */
     public Clearance closing(Clearance digging) {
-        return (world, x, y, z) -> !refused.isEmpty() && refused.contains(new Pos(x, y, z))
-            ? Clearance.IMPOSSIBLE : digging.cost(world, x, y, z);
+        return (world, x, y, z) -> {
+            Pos cell = new Pos(x, y, z);
+            if (routeMemory != null && routeMemory.refused(cell)) {
+                return Clearance.IMPOSSIBLE;
+            }
+            return !legRefused.isEmpty() && legRefused.contains(cell)
+                ? Clearance.IMPOSSIBLE : digging.cost(world, x, y, z);
+        };
     }
 
     /** {@code terrain}, with every untrusted cell read as unknown, which no route enters or stands on. */
@@ -182,11 +193,21 @@ public final class PathExecutor {
         };
     }
 
-    /** Forgets the refused cells, for a walk somewhere new. Untrusted cells stay closed. */
-    public void reopen() {
-        refused.clear();
+    /** Starts a new route leg; skill-level {@link RouteMemory} stays until cleared. */
+    public void beginLeg() {
+        legRefused.clear();
         stepFaults.clear();
-        pillarBlockedForWalk = false;
+        pillarBlockedForWalk = routeMemory != null && routeMemory.avoidPillar();
+    }
+
+    /** Persists this leg's refused cells into bound route memory. */
+    public void endLeg() {
+        if (routeMemory != null) {
+            routeMemory.refuseAll(legRefused);
+            if (pillarBlockedForWalk) {
+                routeMemory.setAvoidPillar(true);
+            }
+        }
     }
 
     /** When true, the current walk should plan routes without pillar steps. */
@@ -203,7 +224,10 @@ public final class PathExecutor {
 
     private boolean registerStepFault(Step step, String kind) {
         StepFault key = new StepFault(step.move(), step.to(), kind);
-        refused.add(step.to());
+        legRefused.add(step.to());
+        if (routeMemory != null) {
+            routeMemory.refuse(step.to());
+        }
         if (step.move() == Move.PILLAR) {
             pillarBlockedForWalk = true;
         }
@@ -239,6 +263,7 @@ public final class PathExecutor {
         if (path.steps().isEmpty()) {
             return true;
         }
+        beginLeg();
         Run run = new Run(path.steps());
         Runnable pending = nearEnd;
         int sinceCheck = 0;
@@ -249,7 +274,10 @@ public final class PathExecutor {
                 case Dig dig -> {
                     Receipt receipt = miner.mine(dig.cell());
                     if (!receipt.confirmed()) {
-                        refused.add(dig.cell());
+                        legRefused.add(dig.cell());
+                        if (routeMemory != null) {
+                            routeMemory.refuse(dig.cell());
+                        }
                         if (untrusted.size() < MAX_UNTRUSTED) {
                             untrusted.add(dig.cell());
                         }
@@ -265,9 +293,11 @@ public final class PathExecutor {
                 }
                 case Land land -> boating.land(land.toward());
                 case Done done -> {
+                    endLeg();
                     return true;
                 }
                 case Failed failed -> {
+                    endLeg();
                     return gaveUp(failed.why());
                 }
             }
@@ -486,7 +516,10 @@ public final class PathExecutor {
             }
             BlockReader live = body.live();
             if (step.move() == Move.CLIMB_UP && !has(traits(live, step.to()), CLIMBABLE)) {
-                refused.add(step.to());
+                legRefused.add(step.to());
+                if (routeMemory != null) {
+                    routeMemory.refuse(step.to());
+                }
                 return new Failed("nothing to climb at " + step.to() + " for " + step);
             }
             if (step.move().horizontal() && !climbs(next(index))) {
@@ -511,7 +544,10 @@ public final class PathExecutor {
                     continue;
                 }
                 if (has(traits, HARMFUL | UNKNOWN) || ++digs > MAX_DIGS) {
-                    refused.add(cell);
+                    legRefused.add(cell);
+                    if (routeMemory != null) {
+                        routeMemory.refuse(cell);
+                    }
                     return new Failed("cannot clear " + cell + " for " + step);
                 }
                 return new Dig(cell);

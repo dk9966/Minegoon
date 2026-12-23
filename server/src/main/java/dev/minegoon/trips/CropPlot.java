@@ -11,6 +11,7 @@ import dev.minegoon.actions.Receipt;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
+import dev.minegoon.world.Sight;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -34,7 +35,7 @@ public final class CropPlot {
     private static final int WATER_FAR = 48;
     private static final int SURFACE_FINE_RADIUS = 16;
     private static final long PLOT_BUDGET_MS = 90_000;
-    private static final double STAND_RANGE = 2.8;
+    private static final double STAND_RANGE = 2.2;
 
     private static final Set<Material> TILLABLE = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK);
 
@@ -68,6 +69,7 @@ public final class CropPlot {
             }
         };
         try {
+            mover.clearRouteMemory();
             returnToAnchor(anchor, budget);
             PlotPatch patch = findPatch(anchor, reach, plots);
             Pos waterCell = prepareWater(patch, anchor, progress, budget);
@@ -157,46 +159,98 @@ public final class CropPlot {
 
     private PlotPatch findPatch(Pos tripFeet, int radius, int need) {
         return body.main().call(() -> {
-            int soilY = soilSurfaceY(body.live(), tripFeet.x(), tripFeet.z(), tripFeet.y());
-            if (soilY == Integer.MIN_VALUE) {
-                throw new ActionFailed("no soil surface near " + tripFeet);
-            }
-            Pos center = new Pos(tripFeet.x(), soilY, tripFeet.z());
-            Material centerType = body.live().type(center.x(), center.y(), center.z());
-            if (centerType == Material.DIRT_PATH) {
-                throw new ActionFailed("need grass or dirt for a plot at " + center + ", not dirt path");
-            }
-            List<Pos> tillable = new ArrayList<>();
+            PlotPatch best = null;
+            double bestScore = Double.MAX_VALUE;
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
-                    if (dx == 0 && dz == 0) {
+                    int x = tripFeet.x() + dx;
+                    int z = tripFeet.z() + dz;
+                    int soilY = soilSurfaceY(body.live(), x, z, tripFeet.y());
+                    if (soilY == Integer.MIN_VALUE) {
                         continue;
                     }
-                    int x = center.x() + dx;
-                    int z = center.z() + dz;
-                    int y = soilSurfaceY(body.live(), x, z, tripFeet.y());
-                    if (y != soilY) {
+                    Pos center = new Pos(x, soilY, z);
+                    PlotPatch candidate = patchAt(center, soilY, radius, need, tripFeet.y());
+                    if (candidate == null) {
                         continue;
                     }
-                    Material type = body.live().type(x, y, z);
-                    if (!isTillableGround(type)) {
-                        continue;
+                    double score = patchScore(candidate, center);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = candidate;
                     }
-                    Pos above = new Pos(x, y + 1, z);
-                    Material cover = body.live().type(above.x(), above.y(), above.z());
-                    if (!cover.isAir() && !Blocks.passable(cover) && !isFoliage(cover)
-                        && cover != Material.SNOW && !Tag.REPLACEABLE.isTagged(cover)) {
-                        continue;
-                    }
-                    tillable.add(new Pos(x, y, z));
                 }
             }
-            tillable.sort(Comparator.comparingDouble(p -> p.distanceSquared(center)));
-            if (tillable.size() < need) {
-                throw new ActionFailed("only " + tillable.size() + " tillable blocks beside " + center + ", need " + need);
+            if (best == null) {
+                throw new ActionFailed("no flat dry plot with " + need + " tillable cells near " + tripFeet);
             }
-            return new PlotPatch(center, tillable);
+            return best;
         });
+    }
+
+    private PlotPatch patchAt(Pos center, int soilY, int radius, int need, int feetY) {
+        Material centerType = body.live().type(center.x(), center.y(), center.z());
+        if (centerType == Material.DIRT_PATH || Blocks.water(centerType)) {
+            return null;
+        }
+        if (hasFlowingWaterNear(center, 2)) {
+            return null;
+        }
+        List<Pos> tillable = new ArrayList<>();
+        int minY = soilY;
+        int maxY = soilY;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                int x = center.x() + dx;
+                int z = center.z() + dz;
+                int y = soilSurfaceY(body.live(), x, z, feetY);
+                if (y == Integer.MIN_VALUE) {
+                    continue;
+                }
+                minY = Math.min(minY, y);
+                maxY = Math.max(maxY, y);
+                Material type = body.live().type(x, y, z);
+                if (!isTillableGround(type) || Blocks.water(type)) {
+                    continue;
+                }
+                Pos above = new Pos(x, y + 1, z);
+                Material cover = body.live().type(above.x(), above.y(), above.z());
+                if (!cover.isAir() && !Blocks.passable(cover) && !isFoliage(cover)
+                    && cover != Material.SNOW && !Tag.REPLACEABLE.isTagged(cover)) {
+                    continue;
+                }
+                tillable.add(new Pos(x, y, z));
+            }
+        }
+        if (maxY - minY > 1 || tillable.size() < need) {
+            return null;
+        }
+        tillable.sort(Comparator.comparingDouble(p -> p.distanceSquared(center)));
+        return new PlotPatch(center, tillable);
+    }
+
+    private double patchScore(PlotPatch patch, Pos center) {
+        long leaves = patch.tillable().stream().filter(p -> {
+            Material above = body.live().type(p.x(), p.y() + 1, p.z());
+            return Tag.LEAVES.isTagged(above);
+        }).count();
+        return center.distanceSquared(patch.center()) + leaves * 2.0;
+    }
+
+    private boolean hasFlowingWaterNear(Pos center, int radius) {
+        int y = center.y();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                Material type = body.live().type(center.x() + dx, y, center.z() + dz);
+                if (Blocks.water(type) && type != Material.WATER) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private Pos prepareWater(PlotPatch patch, Pos tripAnchor, PlotProgress progress, Checkpoint checkpoint) {
@@ -337,11 +391,27 @@ public final class CropPlot {
                 continue;
             }
             Pos stand = new Pos(ground.x(), soil.y() + 1, ground.z());
-            if (mover.walk(Goal.nearWithoutPillar(stand, STAND_RANGE), checkpoint)) {
+            if (mover.walk(Goal.nearWithoutPillar(stand, STAND_RANGE), checkpoint) && canReachSoil(soil)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private boolean canReachSoil(Pos soil) {
+        Pos feet = mover.feet();
+        return body.main().call(() -> Goal.reach(soil).reached(body.live(), feet)
+            && lineOfSightSoil(soil, feet));
+    }
+
+    private boolean lineOfSightSoil(Pos soil, Pos feet) {
+        double ex = feet.x() + 0.5;
+        double ey = feet.y() + Goal.EYE_HEIGHT;
+        double ez = feet.z() + 0.5;
+        double tx = soil.x() + 0.5;
+        double ty = soil.y() + 0.5;
+        double tz = soil.z() + 0.5;
+        return Sight.clearIgnoring(body.live(), ex, ey, ez, tx, ty, tz, soil.x(), soil.y(), soil.z());
     }
 
     private boolean isWaterColumn(Pos cell, Pos water) {

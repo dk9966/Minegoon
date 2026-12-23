@@ -404,6 +404,7 @@ public final class MissionRunner {
                     throw new Args.Refused("a plan needs at least one stage");
                 }
                 List<Check> checks = new ArrayList<>();
+                Mission.Plan previous = mission.plan();
                 for (Args check : args.objects("done_when")) {
                     checks.add(switch (check.text("kind")) {
                         case "have" -> Check.have(ItemSet.key(check.item("item")), check.count("count"));
@@ -415,7 +416,20 @@ public final class MissionRunner {
                         default -> throw new Args.Refused("a check is have, near, y_at_most, in_dimension, or milestone");
                     });
                 }
-                boolean firstPlan = mission.plan() == null;
+                if (previous != null) {
+                    for (Check kept : previous.doneWhen()) {
+                        if (kept.kind() != Mission.Check.Kind.MILESTONE) {
+                            continue;
+                        }
+                        boolean listed = checks.stream()
+                            .anyMatch(c -> c.kind() == Mission.Check.Kind.MILESTONE
+                                && c.item() != null && c.item().equalsIgnoreCase(kept.item()));
+                        if (!listed && !met.test(kept, mission)) {
+                            checks.add(kept);
+                        }
+                    }
+                }
+                boolean firstPlan = previous == null;
                 missions.setPlan(mission.id(), new Mission.Plan(steps, checks));
                 if (firstPlan) {
                     String firstAim = stages.isEmpty() ? steps.getFirst() : stages.getFirst().text("aim");
