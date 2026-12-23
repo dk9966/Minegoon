@@ -33,8 +33,18 @@ public final class Interactor {
 
   /** Walks into reach and uses the held item on a block face. */
     public void useItemOnBlock(Pos cell, Material item, BlockFace face, Checkpoint checkpoint) {
-        if (!mover.walk(Goal.reach(cell), checkpoint)) {
-            throw new ActionFailed("could not reach " + cell);
+        useItemOnBlock(cell, item, face, checkpoint, false);
+    }
+
+    private void useItemOnBlock(Pos cell, Material item, BlockFace face, Checkpoint checkpoint, boolean skipWalk) {
+        Pos feet = mover.feet();
+        boolean inReach = body.main().call(() -> Goal.reach(cell).reached(body.live(), feet));
+        if (!skipWalk) {
+            if (!mover.walk(Goal.reach(cell), checkpoint)) {
+                throw new ActionFailed("could not reach " + cell);
+            }
+        } else if (!inReach) {
+            throw new ActionFailed("not in reach of " + cell + " from " + feet);
         }
         if (!body.main().call(() -> {
             Player player = body.player();
@@ -50,6 +60,15 @@ public final class Interactor {
     }
 
     public void tillSoil(Pos cell, Checkpoint checkpoint) {
+        tillSoil(cell, checkpoint, false);
+    }
+
+    /** Tills without walking onto the soil cell; the helper must already stand on dry ground in reach. */
+    public void tillSoilFromStand(Pos cell, Checkpoint checkpoint) {
+        tillSoil(cell, checkpoint, true);
+    }
+
+    private void tillSoil(Pos cell, Checkpoint checkpoint, boolean skipWalk) {
         Pos soil = body.main().call(() -> resolveSoilCell(cell));
         Material there = body.main().call(() -> body.live().type(soil.x(), soil.y(), soil.z()));
         if (there == Material.FARMLAND) {
@@ -73,7 +92,7 @@ public final class Interactor {
         if (hoe == null) {
             throw new ActionFailed("need a hoe in the inventory to till soil");
         }
-        useItemOnBlock(soil, hoe, BlockFace.UP, checkpoint);
+        useItemOnBlock(soil, hoe, BlockFace.UP, checkpoint, skipWalk);
         Material after = body.main().call(() -> body.live().type(soil.x(), soil.y(), soil.z()));
         if (after != Material.FARMLAND) {
             throw new ActionFailed("tilling at " + soil + " did not make farmland");
@@ -81,6 +100,14 @@ public final class Interactor {
     }
 
     public void plantCrop(Pos farmland, Material seed, Checkpoint checkpoint) {
+        plantCrop(farmland, seed, checkpoint, false);
+    }
+
+    public void plantCropFromStand(Pos farmland, Material seed, Checkpoint checkpoint) {
+        plantCrop(farmland, seed, checkpoint, true);
+    }
+
+    private void plantCrop(Pos farmland, Material seed, Checkpoint checkpoint, boolean skipWalk) {
         Material ground = body.main().call(() -> body.live().type(farmland.x(), farmland.y(), farmland.z()));
         if (ground != Material.FARMLAND) {
             throw new ActionFailed("no farmland at " + farmland);
@@ -90,7 +117,7 @@ public final class Interactor {
         if (!cover.isAir() && !Blocks.passable(cover)) {
             throw new ActionFailed("no room above " + farmland + " to plant");
         }
-        useItemOnBlock(farmland, seed, BlockFace.UP, checkpoint);
+        useItemOnBlock(farmland, seed, BlockFace.UP, checkpoint, skipWalk);
         Material crop = body.main().call(() -> body.live().type(above.x(), above.y(), above.z()));
         if (!isCropBlock(crop)) {
             throw new ActionFailed("planting " + ItemSet.key(seed) + " at " + farmland + " left " + ItemSet.key(crop));

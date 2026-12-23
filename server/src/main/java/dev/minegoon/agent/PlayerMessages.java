@@ -98,6 +98,7 @@ public final class PlayerMessages {
         }
         String cleaned = summary.trim()
             .replaceAll("\\(-?\\d+,\\s*-?\\d+,\\s*-?\\d+\\)", "")
+            .replaceAll("\\(-?\\d+\\s+-?\\d+\\s+-?\\d+\\)", "")
             .replaceAll("\\bat\\s+-?\\d+\\s+-?\\d+\\s+-?\\d+\\b", "")
             .replaceAll("\\s+\\.", ".")
             .replaceAll("\\s{2,}", " ")

@@ -144,7 +144,9 @@ public final class Homecoming {
         if (target != null) {
             Pos feet = body.main().call(() -> Pos.of(body.player().getLocation()));
             if (!within(feet, Pos.of(target), within + 0.5)) {
-                throw new ActionFailed("ended too far from the entity to follow");
+                double gap = Math.sqrt(distanceSquared(feet, Pos.of(target)));
+                throw new ActionFailed("follow ended " + String.format("%.1f", gap)
+                    + " blocks from the entity (limit " + within + ")");
             }
         }
     }
@@ -184,7 +186,7 @@ public final class Homecoming {
     }
 
     private void chaseDirect(Pos aim, double goalRadius, Checkpoint checkpoint) {
-        if (mover.walk(Goal.near(aim, goalRadius), checkpoint)) {
+        if (mover.walk(Goal.nearWithoutPillar(aim, goalRadius), checkpoint)) {
             return;
         }
         int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};

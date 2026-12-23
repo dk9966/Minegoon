@@ -39,6 +39,8 @@ class PlayerMessagesTest {
     void polishFinishStripsCoordinatesWithoutChangingMeaning() {
         assertEquals("Handled the zombies near.",
             PlayerMessages.polishFinish("Handled the zombies near (-32, 70, -48)."));
+        assertEquals("Marker was at.",
+            PlayerMessages.polishFinish("Marker was at (-32 70 -48)."));
         assertEquals("Still one hostile left at the edge.",
             PlayerMessages.polishFinish("Still one hostile left at the edge at -32 70 -48."));
     }

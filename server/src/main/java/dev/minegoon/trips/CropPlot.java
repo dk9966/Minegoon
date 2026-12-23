@@ -33,6 +33,8 @@ public final class CropPlot {
     private static final int WATER_NEAR = 3;
     private static final int WATER_FAR = 48;
     private static final int SURFACE_FINE_RADIUS = 16;
+    private static final long PLOT_BUDGET_MS = 90_000;
+    private static final double STAND_RANGE = 2.8;
 
     private static final Set<Material> TILLABLE = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK);
 
@@ -57,29 +59,81 @@ public final class CropPlot {
             throw new ActionFailed("plot count must be 1..9");
         }
         int reach = Math.min(Math.max(radius, 1), MAX_RADIUS);
-        returnToAnchor(anchor, checkpoint);
-        PlotPatch patch = findPatch(anchor, reach, plots);
-        Pos waterCell = prepareWater(patch, anchor, checkpoint);
-        int planted = plantAroundWater(waterCell, patch, plots, seed, checkpoint);
-        if (planted < plots) {
-            for (Pos soil : patch.tillable()) {
-                if (planted >= plots) {
-                    break;
-                }
-                checkpoint.check();
-                clearCover(soil, checkpoint);
-                if (!tryTillAndPlant(soil, seed, checkpoint)) {
-                    continue;
-                }
-                verifyPlot(soil, seed);
-                planted++;
+        PlotProgress progress = new PlotProgress(plots);
+        long deadline = System.currentTimeMillis() + PLOT_BUDGET_MS;
+        Checkpoint budget = () -> {
+            checkpoint.check();
+            if (System.currentTimeMillis() > deadline) {
+                throw progress.budgetFail(PLOT_BUDGET_MS);
             }
+        };
+        try {
+            returnToAnchor(anchor, budget);
+            PlotPatch patch = findPatch(anchor, reach, plots);
+            Pos waterCell = prepareWater(patch, anchor, progress, budget);
+            progress.waterAt = waterCell;
+            int planted = plantAroundWater(waterCell, patch, plots, seed, progress, budget);
+            if (planted < plots) {
+                for (Pos soil : patch.tillable()) {
+                    if (planted >= plots) {
+                        break;
+                    }
+                    budget.check();
+                    if (soil.equals(waterCell) || isWaterColumn(soil, waterCell)) {
+                        continue;
+                    }
+                    clearCover(soil, budget);
+                    if (!tryTillAndPlant(soil, waterCell, seed, progress, budget)) {
+                        continue;
+                    }
+                    verifyPlot(soil, seed);
+                    progress.crops++;
+                    planted++;
+                }
+            }
+            if (planted < plots) {
+                throw progress.fail("only tilled and planted " + planted + " of " + plots + " near " + patch.center());
+            }
+            verifyField(patch.center(), reach, plots, seed);
+            return planted;
+        } catch (ActionFailed failed) {
+            throw progress.wrap(failed);
         }
-        if (planted < plots) {
-            throw new ActionFailed("only tilled and planted " + planted + " of " + plots + " near " + patch.center());
+    }
+
+    static final class PlotProgress {
+        final int need;
+        int farmland;
+        int crops;
+        Pos waterAt;
+        String blocked = "";
+
+        PlotProgress(int need) {
+            this.need = need;
         }
-        verifyField(patch.center(), reach, plots, seed);
-        return planted;
+
+        String summary() {
+            String water = waterAt == null ? "not poured" : waterAt.toString();
+            String block = blocked.isBlank() ? "" : "; blocked by " + blocked;
+            return farmland + "/" + need + " farmland tilled; " + crops + "/" + need + " crops; water at " + water
+                + block;
+        }
+
+        ActionFailed budgetFail(long budgetMs) {
+            return new ActionFailed("crop plot budget exhausted after " + (budgetMs / 1000) + "s — " + summary());
+        }
+
+        ActionFailed fail(String detail) {
+            return new ActionFailed(detail + " — " + summary());
+        }
+
+        ActionFailed wrap(ActionFailed failed) {
+            String msg = failed.getMessage();
+            if (msg != null && msg.contains("farmland tilled")) {
+                return failed;
+            }
+            return new ActionFailed(msg + " — " + summary());
+        }
     }
 
     /** Ground block that a hoe can turn into farmland. */
@@ -145,7 +199,7 @@ public final class CropPlot {
         });
     }
 
-    private Pos prepareWater(PlotPatch patch, Pos tripAnchor, Checkpoint checkpoint) {
+    private Pos prepareWater(PlotPatch patch, Pos tripAnchor, PlotProgress progress, Checkpoint checkpoint) {
         Pos center = patch.center();
         if (body.main().call(() -> hasMoistureNear(center, 4))) {
             return center;
@@ -180,7 +234,8 @@ public final class CropPlot {
         return waterCell;
     }
 
-    private int plantAroundWater(Pos water, PlotPatch patch, int plots, Material seed, Checkpoint checkpoint) {
+    private int plantAroundWater(Pos water, PlotPatch patch, int plots, Material seed, PlotProgress progress,
+                                 Checkpoint checkpoint) {
         int soilY = patch.center().y();
         List<Pos> ring = new ArrayList<>();
         for (int dx = -1; dx <= 1; dx++) {
@@ -209,10 +264,11 @@ public final class CropPlot {
             }
             checkpoint.check();
             clearCover(soil, checkpoint);
-            if (!tryTillAndPlant(soil, seed, checkpoint)) {
+            if (!tryTillAndPlant(soil, water, seed, progress, checkpoint)) {
                 continue;
             }
             verifyPlot(soil, seed);
+            progress.crops++;
             planted++;
         }
         return planted;
@@ -241,7 +297,7 @@ public final class CropPlot {
             throw new ActionFailed("no water source within " + WATER_FAR + " blocks of " + anchor);
         }
         if (water.distanceSquared(anchor) > 9) {
-            if (!mover.walk(Goal.near(water, 2), checkpoint)) {
+            if (!mover.walk(Goal.nearWithoutPillar(water, 2), checkpoint)) {
                 throw new ActionFailed("could not reach water at " + water);
             }
             interactor.useBucket(water, false, checkpoint);
@@ -253,20 +309,49 @@ public final class CropPlot {
         verifyWaterBucket("scooping at " + water);
     }
 
-    private boolean tryTillAndPlant(Pos soil, Material seed, Checkpoint checkpoint) {
+    private boolean tryTillAndPlant(Pos soil, Pos water, Material seed, PlotProgress progress, Checkpoint checkpoint) {
         try {
-            interactor.tillSoil(soil, checkpoint);
-            interactor.plantCrop(soil, seed, checkpoint);
+            if (!approachDryAdjacent(soil, water, checkpoint)) {
+                progress.blocked = "could not stand beside " + soil;
+                return false;
+            }
+            interactor.tillSoilFromStand(soil, checkpoint);
+            progress.farmland++;
+            interactor.plantCropFromStand(soil, seed, checkpoint);
             return true;
         } catch (ActionFailed failed) {
+            progress.blocked = failed.getMessage();
             return false;
         }
+    }
+
+    private boolean approachDryAdjacent(Pos soil, Pos water, Checkpoint checkpoint) {
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : dirs) {
+            Pos ground = soil.offset(d[0], 0, d[1]);
+            if (water != null && (ground.equals(water) || isWaterColumn(ground, water))) {
+                continue;
+            }
+            Material under = body.main().call(() -> body.live().type(ground.x(), ground.y(), ground.z()));
+            if (Blocks.water(under) || Blocks.passable(under)) {
+                continue;
+            }
+            Pos stand = new Pos(ground.x(), soil.y() + 1, ground.z());
+            if (mover.walk(Goal.nearWithoutPillar(stand, STAND_RANGE), checkpoint)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isWaterColumn(Pos cell, Pos water) {
+        return cell.x() == water.x() && cell.z() == water.z();
     }
 
     private void returnToAnchor(Pos anchor, Checkpoint checkpoint) {
         Pos feet = mover.feet();
         if (feet.distanceSquared(anchor) > 9) {
-            if (!mover.walk(Goal.near(anchor, 3), checkpoint)) {
+            if (!mover.walk(Goal.nearWithoutPillar(anchor, 3), checkpoint)) {
                 throw new ActionFailed("could not get back to the plot near " + anchor);
             }
         }

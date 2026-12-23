@@ -66,6 +66,8 @@ public final class PathExecutor {
     private static final int STEP_SLACK = 100;
     private static final int MAX_DIGS = 12;
     private static final int FLAKY_FAILS = 3;
+    /** Same move/cell failing this many times ends the walk leg instead of spinning on one step. */
+    static final int STEP_FAULT_LIMIT = 3;
     private static final int MAX_UNTRUSTED = 512;
     /** Closer than this to the centre, the 0.6-wide body is wholly inside its column, so nothing beside it catches it going up or down. */
     private static final double CENTERED = 0.15;
@@ -141,6 +143,8 @@ public final class PathExecutor {
     private final Set<Pos> refused = ConcurrentHashMap.newKeySet();
     private final Set<Pos> untrusted = ConcurrentHashMap.newKeySet();
     private final Map<Pos, Integer> failures = new ConcurrentHashMap<>();
+    private final Map<StepFault, Integer> stepFaults = new ConcurrentHashMap<>();
+    private volatile boolean pillarBlockedForWalk;
     /** Doors and gates opened on the way, to close once the body is through, on this route or the next. Main thread. */
     private final List<Pos> opened = new ArrayList<>();
 
@@ -181,6 +185,37 @@ public final class PathExecutor {
     /** Forgets the refused cells, for a walk somewhere new. Untrusted cells stay closed. */
     public void reopen() {
         refused.clear();
+        stepFaults.clear();
+        pillarBlockedForWalk = false;
+    }
+
+    /** When true, the current walk should plan routes without pillar steps. */
+    public boolean pillarsBlockedForWalk() {
+        return pillarBlockedForWalk;
+    }
+
+    record StepFault(Move move, Pos cell, String kind) {
+    }
+
+    static boolean tripCircuit(Map<StepFault, Integer> faults, StepFault key, int limit) {
+        return faults.merge(key, 1, Integer::sum) >= limit;
+    }
+
+    private boolean registerStepFault(Step step, String kind) {
+        StepFault key = new StepFault(step.move(), step.to(), kind);
+        refused.add(step.to());
+        if (step.move() == Move.PILLAR) {
+            pillarBlockedForWalk = true;
+        }
+        return tripCircuit(stepFaults, key, STEP_FAULT_LIMIT);
+    }
+
+    private Order failStep(Step step, String kind, String message) {
+        if (registerStepFault(step, kind)) {
+            return new Failed("route step blocked " + STEP_FAULT_LIMIT + " times on " + step + ": " + message);
+        }
+        flaky(step.to());
+        return new Failed(message);
     }
 
     /**
@@ -308,10 +343,13 @@ public final class PathExecutor {
                 }
             }
             step = steps.get(index);
-            int slack = step.move() == Move.PILLAR ? 35 : STEP_SLACK;
+            int slack = switch (step.move()) {
+                case PILLAR -> 12;
+                case DOWNWARD, DESCEND -> 22;
+                default -> 40;
+            };
             if (++stepTicks > steps.get(furthest).cost() + slack) {
-                flaky(step.to());
-                return new Failed("too long on " + step + ", " + state(player));
+                return failStep(step, "stuck", "too long on " + step + ", " + state(player));
             }
             Order prepared = prepare(step, feet, at, player);
             if (prepared != null) {
@@ -481,7 +519,8 @@ public final class PathExecutor {
             Pos floor = step.floor();
             if (step.move() == Move.PILLAR && floor != null
                 && (!FakePlayer.grounded(player) || !has(traits(live, floor), STANDABLE))) {
-                return new Failed("pillar needs solid ground underfoot at " + floor + ", not air for " + step);
+                return failStep(step, "pillar",
+                    "pillar needs solid ground underfoot at " + floor + ", not air for " + step);
             }
             if (atStart && floor != null && step.move() != Move.PILLAR && missingFloor(live, step, floor)) {
                 if (!FakePlayer.grounded(player)) {

@@ -119,7 +119,7 @@ public final class Mover {
                 Runnable planNext = walking.complete() ? null
                     : () -> ahead.begin(walking.end(), cells(walking), endsAfloat(walking));
                 if (!executor.follow(walking, checkpoint, planNext)) {
-                    if (hadPillar) {
+                    if (hadPillar || executor.pillarsBlockedForWalk()) {
                         avoidPillar = true;
                     }
                     favored = cells(walking);
@@ -283,7 +283,7 @@ public final class Mover {
             Player player = body.player();
             boolean gentle = body.policy().isGentle();
             double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
-            boolean pillars = goal.allowPillar() && !avoidPillar;
+            boolean pillars = goal.allowPillar() && !avoidPillar && !executor.pillarsBlockedForWalk();
             Kit kit = new Kit(gentle ? 0 : BuildingBlocks.countInInventory(player),
                 !gentle && player.getInventory().contains(Material.WATER_BUCKET), true, boat, aboard,
                 player.getRemainingAir(), pillars);

@@ -32,6 +32,7 @@ public final class Builder {
     private static final int MAX_FILL = 512;
     private static final int MAX_FILL_PASSES = 12;
     private static final long SHELTER_BUDGET_MS = 90_000;
+    private static final long BRIDGE_BUDGET_MS = 60_000;
     private static final int SHELTER_RADIUS = 3;
     private static final int SHELTER_HEIGHT = 3;
     private static final int SHELTER_PLANK_BUFFER = 8;
@@ -69,6 +70,13 @@ public final class Builder {
         if (length < 1 || length > MAX_BRIDGE) {
             throw new ActionFailed("bridge length must be 1.." + MAX_BRIDGE);
         }
+        long deadline = System.currentTimeMillis() + BRIDGE_BUDGET_MS;
+        Checkpoint budget = () -> {
+            checkpoint.check();
+            if (System.currentTimeMillis() > deadline) {
+                throw new ActionFailed("bridge budget exhausted after " + (BRIDGE_BUDGET_MS / 1000) + "s");
+            }
+        };
         GapEdge edge = body.main().call(() -> findGapEdge(axis, length));
         Pos edgeStand = edge.stand();
         int dx = edge.dx();
@@ -77,26 +85,26 @@ public final class Builder {
         int floorY = edgeStand.y() - 1;
         int maxSteps = Math.min(length, edge.airSpans());
         try (var bridgeMode = body.policy().bridgeApproach()) {
-            if (!mover.walk(Goal.nearWithoutPillar(edgeStand, 1.1), checkpoint)) {
+            if (!mover.walk(Goal.nearWithoutPillar(edgeStand, 1.1), budget)) {
                 throw new ActionFailed("could not reach the gap lip at " + edgeStand);
             }
             int placedOverAir = 0;
             for (Pos cell : bridgeFloorCells(edgeStand, dx, dz, maxSteps)) {
-                checkpoint.check();
+                budget.check();
                 if (!body.main().call(() -> chasmDeckNeedsBridge(body.live(), cell.x(), floorY, cell.z()))) {
                     if (placedOverAir > 0) {
                         break;
                     }
                     continue;
                 }
-                clearBlockingFoliage(cell.offset(0, 1, 0), checkpoint);
-                clearBlockingFoliage(cell.offset(0, 2, 0), checkpoint);
-                bridgeOne(cell, material, dx, dz, checkpoint);
-                if (!body.main().call(() -> deckBlockOverDrop(body.live(), cell.x(), floorY, cell.z()))) {
+                clearBlockingFoliage(cell.offset(0, 1, 0), budget);
+                clearBlockingFoliage(cell.offset(0, 2, 0), budget);
+                bridgeOne(cell, material, dx, dz, budget);
+                if (!body.main().call(() -> placedDeckSpansChasm(body.live(), cell.x(), floorY, cell.z()))) {
                     throw new ActionFailed("bridge at " + cell + " did not span open air beneath the deck");
                 }
                 placedOverAir++;
-                if (!stepOntoBridge(cell.offset(0, 1, 0), checkpoint)) {
+                if (!stepOntoBridge(cell.offset(0, 1, 0), budget)) {
                     throw new ActionFailed("could not step onto the bridge at " + cell);
                 }
             }
@@ -127,12 +135,31 @@ public final class Builder {
         return Blocks.passable(below) || Blocks.water(below);
     }
 
+    /** Two consecutive open cells directly under deck level — not a shallow terrain step. */
+    static boolean deepChasmBelow(dev.minegoon.world.BlockReader types, int x, int deckY, int z) {
+        return chasmCellOpen(types.type(x, deckY - 1, z)) && chasmCellOpen(types.type(x, deckY - 2, z));
+    }
+
+  /** Air or fluid under a bridge deck; solid grass or stone one block down is not a chasm. */
+    static boolean chasmCellOpen(Material material) {
+        return material == Material.AIR || material == Material.CAVE_AIR || material == Material.VOID_AIR
+            || Blocks.water(material);
+    }
+
+    static boolean placedDeckSpansChasm(dev.minegoon.world.BlockReader types, int x, int deckY, int z) {
+        Material deck = types.type(x, deckY, z);
+        if (Blocks.passable(deck) || Blocks.water(deck)) {
+            return false;
+        }
+        return deepChasmBelow(types, x, deckY, z);
+    }
+
     static boolean chasmDeckNeedsBridge(dev.minegoon.world.BlockReader types, int x, int floorY, int z) {
         Material floor = types.type(x, floorY, z);
         if (!Blocks.passable(floor) && !Blocks.water(floor)) {
             return false;
         }
-        return openDropBelow(types, x, floorY, z) >= 2;
+        return deepChasmBelow(types, x, floorY, z);
     }
 
     private boolean stepOntoBridge(Pos stand, Checkpoint checkpoint) {
@@ -185,9 +212,10 @@ public final class Builder {
             }
         };
         Pos base = body.main().call(() -> footprintCenter(center));
-        ensureBlocks(material, budget);
-        clearFootprint(base, radius, budget);
         List<List<Pos>> layers = ShelterBuild.layers(base.x(), base.y(), base.z(), radius, height);
+        int shellCells = layers.stream().mapToInt(List::size).sum();
+        ensureBlocks(material, budget, shellCells);
+        clearFootprint(base, radius, budget);
         int placed = 0;
         String lastFail = null;
         for (List<Pos> layer : layers) {
@@ -203,7 +231,7 @@ public final class Builder {
                         cells.remove();
                         continue;
                     }
-                    ensureBlocks(material, budget);
+                    ensureBlocks(material, budget, pending.size());
                     try {
                         stepOutOfPlacement(cell, budget, true);
                         placeShelterBlock(cell, material, budget);
@@ -256,35 +284,50 @@ public final class Builder {
         }
     }
 
-    private void ensureBlocks(Material material, Checkpoint checkpoint) {
+    private void ensureBlocks(Material material, Checkpoint checkpoint, int blocksStillNeeded) {
         checkpoint.check();
-        craftPlanksIfLow(material);
+        int need = Math.max(blocksStillNeeded, SHELTER_PLANK_BUFFER);
+        craftPlanksForNeed(material, need);
         if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(material)) > 0)) {
             return;
         }
-        craftPlanksIfLow(material);
+        craftPlanksForNeed(material, need);
         if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(material)) > 0)) {
             return;
         }
         throw new ActionFailed("out of " + ItemSet.key(material) + " for the shelter");
     }
 
-    private void craftPlanksIfLow(Material material) {
+    /**
+     * Crafts every matching log in inventory into planks until the count meets {@code needAtLeast}.
+     * Package-visible for unit tests that simulate inventory counts.
+     */
+    static int planksAfterCraftingLogs(int planks, int logsInInventory, int needAtLeast) {
+        int count = planks;
+        int logs = logsInInventory;
+        while (count < needAtLeast && logs > 0) {
+            count += 4;
+            logs--;
+        }
+        return count;
+    }
+
+    private void craftPlanksForNeed(Material material, int needAtLeast) {
         if (!Tag.PLANKS.isTagged(material)) {
             return;
         }
         body.main().run(() -> {
             Player player = body.player();
-            while (Hands.count(player, ItemSet.of(material)) < SHELTER_PLANK_BUFFER
+            while (Hands.count(player, ItemSet.of(material)) < needAtLeast
                 && Crafter.craftPlanksInInventory(player, material)) {
-                // Fill the 2x2 grid from logs until the buffer is met or logs run out.
+                // Fill the 2x2 grid from logs until enough planks for the remaining shell.
             }
         });
     }
 
     /** Floor block has a deep open drop beneath it (at least two blocks of air/fluid). */
     static boolean deckSpansOpenAir(dev.minegoon.world.BlockReader types, int x, int floorY, int z) {
-        return openDropBelow(types, x, floorY, z) >= 2
+        return deepChasmBelow(types, x, floorY, z)
             && (Blocks.passable(types.type(x, floorY, z)) || deckBlockOverDrop(types, x, floorY, z));
     }
 
@@ -361,7 +404,7 @@ public final class Builder {
         if (!Blocks.passable(step) && !Blocks.water(step)) {
             return false;
         }
-        return openDropBelow(types, ax, floorY, az) >= 2;
+        return deepChasmBelow(types, ax, floorY, az);
     }
 
     static int gapAlong(dev.minegoon.world.BlockReader types, int lipX, int floorY, int lipZ, int dx, int dz,
@@ -373,7 +416,7 @@ public final class Builder {
         for (int step = 1; step <= length; step++) {
             int x = lipX + dx * step;
             int z = lipZ + dz * step;
-            if (openDropBelow(types, x, floorY, z) >= 2) {
+            if (deepChasmBelow(types, x, floorY, z)) {
                 air++;
             } else if (!Blocks.passable(types.type(x, floorY, z)) && !Blocks.water(types.type(x, floorY, z))) {
                 break;
