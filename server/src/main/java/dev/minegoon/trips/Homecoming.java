@@ -15,6 +15,7 @@ import dev.minegoon.world.Pos;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -67,6 +68,35 @@ public final class Homecoming {
 
     public void comeTo(UUID player) {
         goBack(player, null);
+    }
+
+    /**
+     * Keeps within {@code within} blocks of a moving entity for up to {@code seconds},
+     * re-walking whenever it drifts farther.
+     */
+    public void followEntity(UUID entityId, double within, int seconds) {
+        long deadline = System.currentTimeMillis() + seconds * 1000L;
+        while (System.currentTimeMillis() < deadline) {
+            Location target = body.main().call(() -> {
+                Entity entity = Bukkit.getEntity(entityId);
+                return entity != null && entity.isValid() ? entity.getLocation() : null;
+            });
+            if (target == null) {
+                throw new ActionFailed("lost sight of the entity to follow");
+            }
+            if (within(body.main().call(() -> Pos.of(body.player().getLocation())), Pos.of(target), within)) {
+                body.main().sleep(10);
+                continue;
+            }
+            mover.walk(Goal.near(Pos.of(target), Math.max(1.5, within - 1.5)), homeward);
+        }
+    }
+
+    private static boolean within(Pos feet, Pos target, double range) {
+        double dx = feet.x() - target.x();
+        double dy = feet.y() - target.y();
+        double dz = feet.z() - target.z();
+        return dx * dx + dy * dy + dz * dz <= range * range;
     }
 
     /**
@@ -228,6 +258,7 @@ public final class Homecoming {
         HarnessLab.tagDeliveryDrop(item, stack);
         item.setVelocity(toward);
         item.setPickupDelay(PICKUP_DELAY);
+        item.setThrower(player.getUniqueId());
         if (owner != null) {
             item.setOwner(owner);
         }

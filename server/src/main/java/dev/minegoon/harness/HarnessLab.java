@@ -168,6 +168,14 @@ public final class HarnessLab {
         return deliverMaterial;
     }
 
+    /** True when the helper tagged this drop for a co-op deliver harness check. */
+    public static boolean isHarnessDrop(Item item) {
+        if (plugin == null || item == null) {
+            return false;
+        }
+        return item.getPersistentDataContainer().has(harnessDropKey(), PersistentDataType.BYTE);
+    }
+
     static int countTaggedDeliveries(World world, Location origin, int radius) {
         if (deliverMaterial == null || origin == null || world == null) {
             return 0;
