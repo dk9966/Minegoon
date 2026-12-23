@@ -12,8 +12,9 @@ import java.util.Set;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World.Environment;
-import org.bukkit.entity.EnderDragon;
+import org.bukkit.advancement.Advancement;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 
@@ -91,13 +92,17 @@ public final class DoneWhen {
         String key = id.toLowerCase(Locale.ROOT);
         return switch (key) {
             case "deliver_logs" -> droppedNear(mission.home(), ItemSet.of(Material.OAK_LOG)) >= 4;
-            case "ender_dragon", "end_kill_dragon" -> self.getWorld().getEntitiesByClass(EnderDragon.class).stream()
-                .allMatch(EnderDragon::isDead);
+            case "ender_dragon", "end_kill_dragon" -> dragonSlain(self);
             case "stronghold" -> !structures.inSight(Set.of("stronghold")).isEmpty();
             case "nether_fortress" -> !structures.inSight(Set.of("nether_fortress")).isEmpty();
             case "nether", "nether_portal" -> self.getWorld().getEnvironment() == Environment.NETHER;
             default -> false;
         };
+    }
+
+    private static boolean dragonSlain(Player self) {
+        Advancement advancement = Bukkit.getAdvancement(NamespacedKey.minecraft("end/kill_dragon"));
+        return advancement != null && self.getAdvancementProgress(advancement).isDone();
     }
 
     private int droppedNear(Location at, ItemSet items) {

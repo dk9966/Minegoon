@@ -216,7 +216,7 @@ public final class Fighter {
         }
         Location at = self.getLocation();
         Location guard = defendAnchor();
-        List<LivingEntity> foes = self.getNearbyEntities(GROUP, GROUP / 2, GROUP).stream()
+        List<LivingEntity> foes = self.getNearbyEntities(GROUP, 12, GROUP).stream()
             .filter(entity -> entity instanceof LivingEntity living && !living.isDead())
             .map(LivingEntity.class::cast)
             .filter(foe -> Bestiary.hostileTo(self, foe)
@@ -242,7 +242,7 @@ public final class Fighter {
             away.add(at.toVector().subtract(foe.getLocation().toVector()).setY(0).normalize());
         }
         // A getaway must not run into a creeper the group left out, unseen or not yet after the helper.
-        self.getNearbyEntities(GROUP, GROUP / 2, GROUP).stream()
+        self.getNearbyEntities(GROUP, 12, GROUP).stream()
             .filter(entity -> entity instanceof Creeper creeper && !creeper.isDead() && !ordered.contains(creeper))
             .forEach(creeper -> away.add(at.toVector().subtract(creeper.getLocation().toVector()).setY(0)
                 .normalize().multiply(2)));

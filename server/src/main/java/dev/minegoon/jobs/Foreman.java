@@ -244,7 +244,9 @@ public final class Foreman {
                 work(taskId);
                 return board.task(taskId).orElseThrow();
             }
-            say("On it: " + task.describe() + ".");
+            if (task.missionId() == null) {
+                say("On it: " + task.describe() + ".");
+            }
             if (!feasible(taskId) || !replan(taskId, Set.of())) {
                 return board.task(taskId).orElseThrow();
             }
@@ -1735,7 +1737,7 @@ public final class Foreman {
                 say("I couldn't do that: " + failure.getMessage() + ".");
             } catch (RuntimeException e) {
                 log.log(Level.SEVERE, "Helper work failed", e);
-                say("Something went wrong on my side: " + e.getMessage());
+                say(PlayerMessages.unexpectedFailure());
             }
         });
     }

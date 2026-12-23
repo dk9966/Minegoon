@@ -35,15 +35,44 @@ public final class PlayerMessages {
         if (internalReason == null || internalReason.isBlank() || internalReason.contains("stopped by a player")) {
             return "Stopped " + subject + ".";
         }
-        if (internalReason.contains("timeout") || internalReason.contains("took more than")) {
-            return "Ran out of time on " + subject + " — " + explainLimit(internalReason) + ".";
+        if (looksLikeHarnessReason(internalReason) || internalReason.contains("timeout")
+            || internalReason.contains("took more than")) {
+            return "Ran out of time on " + subject + ".";
         }
-        return "Stopped " + subject + ": " + explainLimit(internalReason) + ".";
+        String explained = explainLimit(internalReason);
+        if (explained.equals(internalReason) && looksLikeInternalError(internalReason)) {
+            return "Stopped " + subject + " — something went wrong on my side.";
+        }
+        return "Stopped " + subject + ": " + explained + ".";
+    }
+
+    public static String unexpectedFailure() {
+        return "Something went wrong on my side — I'm okay, but I need to try again.";
+    }
+
+    private static boolean looksLikeHarnessReason(String reason) {
+        String lower = reason.toLowerCase(Locale.ROOT);
+        return lower.contains("harness") || lower.startsWith("trip ") && lower.contains("timeout");
+    }
+
+    private static boolean looksLikeInternalError(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return false;
+        }
+        String lower = reason.toLowerCase(Locale.ROOT);
+        return lower.contains("exception") || lower.contains("isn't a block type")
+            || lower.contains("illegalargument") || lower.contains("at dev.minegoon");
     }
 
     public static String explainLimit(String reason) {
         if (reason == null || reason.isBlank()) {
             return "something went wrong";
+        }
+        if (looksLikeHarnessReason(reason) || reason.toLowerCase(Locale.ROOT).contains("timeout")) {
+            return "this took too long";
+        }
+        if (looksLikeInternalError(reason)) {
+            return "something went wrong on my side";
         }
         Matcher rethink = RETHINK.matcher(reason);
         if (rethink.matches()) {

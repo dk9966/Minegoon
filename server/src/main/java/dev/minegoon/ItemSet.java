@@ -105,6 +105,30 @@ public record ItemSet(Set<Material> members) {
         return material.name().toLowerCase(Locale.ROOT);
     }
 
+    /** Readable label for chat, e.g. {@code oak logs} not {@code oak_log}. */
+    public static String displayName(Material material) {
+        String id = key(material);
+        if (id.endsWith("_log")) {
+            return id.substring(0, id.length() - 4).replace('_', ' ') + " logs";
+        }
+        if (id.endsWith("_planks")) {
+            return id.substring(0, id.length() - 7).replace('_', ' ') + " planks";
+        }
+        return id.replace('_', ' ');
+    }
+
+    /** Count plus a readable name for a single-item goal. */
+    public String describeGoal(int count) {
+        if (single()) {
+            String name = displayName(first());
+            if (count == 1 && name.endsWith(" logs")) {
+                name = name.substring(0, name.length() - 1);
+            }
+            return count + " " + name;
+        }
+        return count + " " + name();
+    }
+
     /** Turns chat words such as "Diamonds", "potatoes" or "oak log" into an item, if one exists. */
     public static Material parse(String words) {
         return resolve(words).filter(ItemSet::single).map(ItemSet::first).orElse(null);

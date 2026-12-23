@@ -22,13 +22,22 @@ public final class BuildingBlocks {
     }
 
     public static boolean isPathPlaceable(Material material) {
-        if (material.isAir() || Blocks.passable(material) || Blocks.fluid(material)) {
+        if (material == null) {
             return false;
         }
-        if (Blocks.crop(material)) {
+        String name = material.name();
+        if (name.equals("AIR") || name.equals("CAVE_AIR") || name.equals("VOID_AIR")) {
             return false;
         }
-        return isPathPlaceableName(material.name());
+        if (name.endsWith("_SWORD") || name.endsWith("_PICKAXE") || name.endsWith("_AXE")
+            || name.endsWith("_HOE") || name.endsWith("_SHOVEL") || name.endsWith("_HELMET")
+            || name.endsWith("_CHESTPLATE") || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")
+            || name.contains("BUCKET") || name.equals("SHEARS") || name.equals("FLINT_AND_STEEL")
+            || name.equals("FISHING_ROD") || name.equals("BOW") || name.equals("ARROW")
+            || name.equals("SHIELD") || name.equals("TRIDENT") || name.equals("CROSSBOW")) {
+            return false;
+        }
+        return isPathPlaceableName(name);
     }
 
     /** Name-based filter for tests and for cheap rejection before touch the world. */

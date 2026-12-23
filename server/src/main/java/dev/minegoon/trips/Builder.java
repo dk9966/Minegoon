@@ -287,9 +287,9 @@ public final class Builder {
                     }
                     Pos stand = new Pos(x, floorY + 1, z);
                     GapEdge edge = new GapEdge(stand, face[0], face[1], spans);
-                    if (best == null || spans > best.airSpans()
-                        || spans == best.airSpans() && stand.distanceSquared(feet) < best.stand().distanceSquared(
-                        feet)) {
+                    double dist = stand.distanceSquared(feet);
+                    if (best == null || dist < best.stand().distanceSquared(feet)
+                        || dist == best.stand().distanceSquared(feet) && spans > best.airSpans()) {
                         best = edge;
                     }
                 }
@@ -390,16 +390,32 @@ public final class Builder {
 
     private void clearBlockingFoliage(Pos cell, Checkpoint checkpoint) {
         Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-        if (!CropPlot.isFoliage(there)) {
+        if (!CropPlot.isFoliage(there) && there != Material.VINE) {
             return;
         }
-        if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
-            return;
+        if (!body.main().call(() -> inMineReach(cell))) {
+            if (!mover.walk(Goal.near(cell, 1.4), checkpoint)) {
+                throw new ActionFailed("could not reach foliage at " + cell);
+            }
         }
-        checkpoint.check();
-        if (!miner.mine(cell).confirmed()) {
-            throw new ActionFailed("could not clear " + ItemSet.key(there) + " blocking " + cell);
+        try (var approach = body.policy().bridgeApproach()) {
+            checkpoint.check();
+            if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
+                throw new ActionFailed("not allowed to clear " + ItemSet.displayName(there) + " at " + cell);
+            }
+            if (!miner.mine(cell).confirmed()) {
+                throw new ActionFailed("could not clear " + ItemSet.displayName(there) + " blocking " + cell);
+            }
         }
+    }
+
+    private boolean inMineReach(Pos cell) {
+        Player player = body.player();
+        if (player == null) {
+            return false;
+        }
+        Location center = cell.feet(player.getWorld()).add(0.5, 0.5, 0.5);
+        return player.getEyeLocation().distance(center) <= Goal.REACH + 0.5;
     }
 
     private void walkToPlace(Pos cell, Checkpoint checkpoint) {

@@ -28,6 +28,7 @@ public final class CropPlot {
     private static final int MAX_RADIUS = 3;
     private static final int WATER_NEAR = 3;
     private static final int WATER_FAR = 48;
+    private static final int WATER_SCAN_BUDGET = 4096;
     private static final Set<Material> SOIL = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK, Material.FARMLAND);
 
     private final Body body;
@@ -195,27 +196,39 @@ public final class CropPlot {
     }
 
     private Pos nearestWater(Pos anchor, int radius) {
-        Pos best = null;
-        double bestDist = Double.MAX_VALUE;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                for (int dy = -2; dy <= 2; dy++) {
-                    int x = anchor.x() + dx;
-                    int y = anchor.y() + dy;
-                    int z = anchor.z() + dz;
-                    if (!body.main().call(() -> Blocks.water(body.live().type(x, y, z)))) {
-                        continue;
-                    }
-                    Pos cell = new Pos(x, y, z);
-                    double dist = cell.distanceSquared(anchor);
-                    if (dist < bestDist) {
-                        bestDist = dist;
-                        best = cell;
+        return body.main().call(() -> {
+            var live = body.live();
+            Pos best = null;
+            double bestDist = Double.MAX_VALUE;
+            int checked = 0;
+            for (int ring = 0; ring <= radius && checked < WATER_SCAN_BUDGET; ring++) {
+                for (int dx = -ring; dx <= ring; dx++) {
+                    for (int dz = -ring; dz <= ring; dz++) {
+                        if (ring > 0 && Math.abs(dx) != ring && Math.abs(dz) != ring) {
+                            continue;
+                        }
+                        for (int dy = -1; dy <= 1; dy++) {
+                            if (++checked > WATER_SCAN_BUDGET) {
+                                return best;
+                            }
+                            int x = anchor.x() + dx;
+                            int y = anchor.y() + dy;
+                            int z = anchor.z() + dz;
+                            if (!Blocks.water(live.type(x, y, z))) {
+                                continue;
+                            }
+                            Pos cell = new Pos(x, y, z);
+                            double dist = cell.distanceSquared(anchor);
+                            if (dist < bestDist) {
+                                bestDist = dist;
+                                best = cell;
+                            }
+                        }
                     }
                 }
             }
-        }
-        return best;
+            return best;
+        });
     }
 
     private void pourSourceNear(Pos soil, Checkpoint checkpoint) {

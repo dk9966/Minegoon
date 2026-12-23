@@ -27,6 +27,13 @@ class PlayerMessagesTest {
     }
 
     @Test
+    void hidesHarnessTimeoutsAndJavaErrors() {
+        assertEquals("this took too long", PlayerMessages.explainLimit("harness trip timeout"));
+        assertTrue(PlayerMessages.workStopped("the job", "harness trip timeout").contains("Ran out of time"));
+        assertFalse(PlayerMessages.workStopped("the job", "STONE_SWORD isn't a block type").contains("STONE_SWORD"));
+    }
+
+    @Test
     void openingIsOneLine() {
         Mission mission = new Mission(1, UUID.randomUUID(), "Steve", "build shelter", Task.Status.ACTIVE, null,
             "world", 0, 64, 0, null, List.of(), 0, 0, 0.0, System.currentTimeMillis());
