@@ -6,6 +6,7 @@ import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
+import dev.minegoon.world.VoidEdge;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -100,6 +101,10 @@ public final class Placer {
      */
     public boolean placeAt(Pos cell) {
         Player player = body.player();
+        Pos feet = Pos.of(player.getLocation());
+        if (VoidEdge.exposed(body.live(), player.getWorld(), feet)) {
+            return false;
+        }
         Material block = THROWAWAY.stream().filter(material -> Hands.hold(player, material)).findFirst().orElse(null);
         if (block == null) {
             return false;

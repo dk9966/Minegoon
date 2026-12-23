@@ -2,6 +2,7 @@ package dev.minegoon.trips;
 
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Look;
+import dev.minegoon.actions.Placer;
 import dev.minegoon.actions.Surfacing;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.spawn.FakePlayer.Controls;
@@ -15,9 +16,13 @@ import java.util.function.BooleanSupplier;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -37,8 +42,10 @@ public final class Reflexes {
     private static final Controls TREAD = new Controls(0, 0, true, false);
     private static final double FIGHT_RANGE = 3;
     private static final float READY = 0.9f;
-    /** Falls up to this far do no damage. */
+    /** Falls shorter than this far (with no steep drop ahead) skip a water clutch. */
     private static final double SAFE_FALL = 3;
+    /** Minimum fall distance before clutching is considered. */
+    private static final double CLUTCH_FALL = 4;
     /** Feet this close above the ground at most: the eyes can still reach the block to pour on. */
     private static final double POUR_HEIGHT = 2.8;
     private static final int DRESS_EVERY = 20;
@@ -59,6 +66,7 @@ public final class Reflexes {
     private final BooleanSupplier running;
     private boolean dodging;
     private Pos poured;
+    private int retaliateTicks;
     /** Came up short of air, and stays up until it has its breath back. */
     private boolean winded;
 
@@ -86,11 +94,21 @@ public final class Reflexes {
         if (breathe(player)) {
             return;
         }
-        if (player.getTicksLived() % DRESS_EVERY == 0) {
+        if (player.getTicksLived() % DRESS_EVERY == 0 || recentlyHurt(player)) {
             Wardrobe.dress(player);
         }
-        if (clutch(player) || fighting.getAsBoolean()) {
+        retaliateTicks = Math.max(0, retaliateTicks - 1);
+        if (recentlyHurt(player)) {
+            retaliateTicks = 40;
+        }
+        if (clutch(player)) {
             return;
+        }
+        if (fighting.getAsBoolean() || retaliateTicks > 0) {
+            fight(player);
+            if (fighting.getAsBoolean()) {
+                return;
+            }
         }
         if (blast(player) || running.getAsBoolean()) {
             return;
@@ -195,7 +213,7 @@ public final class Reflexes {
             poured = null;
             return true;
         }
-        if (landed || player.getFallDistance() <= SAFE_FALL || player.getVelocity().getY() >= 0
+        if (landed || player.getFallDistance() < CLUTCH_FALL || player.getVelocity().getY() >= 0
             || !player.getInventory().contains(Material.WATER_BUCKET)) {
             return false;
         }
@@ -208,7 +226,7 @@ public final class Reflexes {
         Material ground = world.getType(at.getBlockX(), floor, at.getBlockZ());
         double height = at.getY() - (floor + 1);
         if (Blocks.passable(ground) || Blocks.water(ground) || height > POUR_HEIGHT
-            || player.getFallDistance() + height <= SAFE_FALL) {
+            || player.getFallDistance() + height < CLUTCH_FALL) {
             return false;
         }
         Hands.hold(player, Material.WATER_BUCKET);
@@ -248,19 +266,55 @@ public final class Reflexes {
         Location at = player.getLocation();
         World world = player.getWorld();
         int y = at.getBlockY();
+        if (player.isInLava() && tryLavaStep(player)) {
+            return;
+        }
         for (int[] d : AROUND) {
             int x = at.getBlockX() + d[0];
             int z = at.getBlockZ() + d[1];
-            for (int up = 0; up <= 1; up++) {
+            for (int up = 0; up <= 2; up++) {
                 if (Blocks.ground(world.getType(x, y + up - 1, z)) && Blocks.passable(world.getType(x, y + up, z))
                     && Blocks.passable(world.getType(x, y + up + 1, z))) {
                     Look.toward(player, x + 0.5, z + 0.5);
-                    helper.override(new Controls(1, 0, true, false));
+                    helper.override(new Controls(1, 0, up > 0, false));
                     return;
                 }
             }
         }
         helper.override(new Controls(0, 0, true, false));
+    }
+
+    private boolean tryLavaStep(Player player) {
+        Location at = player.getLocation();
+        World world = player.getWorld();
+        for (Material material : Placer.THROWAWAY) {
+            if (!Hands.hold(player, material)) {
+                continue;
+            }
+            for (int[] d : AROUND) {
+                int x = at.getBlockX() + d[0];
+                int z = at.getBlockZ() + d[1];
+                int y = at.getBlockY();
+                if (!Blocks.passable(world.getBlockAt(x, y, z).getType())) {
+                    continue;
+                }
+                Block support = world.getBlockAt(x, y - 1, z);
+                if (support.getType().isSolid() && FakePlayer.useOn(player, support, BlockFace.UP)) {
+                    Look.toward(player, x + 0.5, z + 0.5);
+                    helper.override(new Controls(1, 0, false, false));
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean recentlyHurt(Player player) {
+        if (player.getNoDamageTicks() > player.getMaximumNoDamageTicks() - 12) {
+            return true;
+        }
+        var cause = player.getLastDamageCause();
+        return cause instanceof EntityDamageByEntityEvent by && by.getDamager() instanceof Monster;
     }
 
     private static void fight(Player player) {

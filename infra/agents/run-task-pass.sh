@@ -37,7 +37,7 @@ git pull --ff-only
 LOG="$RUNS/$PASS_ID/task-tests.log"
 exec > >(tee -a "$LOG") 2>&1
 
-echo "=== pass $PASS_ID mode=$MODE $(date -Is) ==="
+echo "=== pass $PASS_ID mode=$MODE extra=${EXTRA[*]:-} $(date -Is) ==="
 
 if [[ "${TASK_TEST_LOOP_ALLOWED:-}" != "1" ]]; then
   python3 scripts/task_testing/plans_gate.py || {
@@ -52,24 +52,27 @@ fi
 # scope MemoryMax=6G below is the real memory cap.
 # ulimit -v $((6144 * 1024)) 2>/dev/null || true
 
-run_tests() {
-  case "$MODE" in
-    quick) scripts/task-tests.sh quick "${EXTRA[@]}" ;;
-    full-steps) scripts/task-tests.sh "$PASS_ID" "${EXTRA[@]}" ;;
-    *) scripts/task-tests.sh "$PASS_ID" "$MODE" "${EXTRA[@]}" ;;
-  esac
-}
+quoted_extra=""
+if ((${#EXTRA[@]} > 0)); then
+  quoted_extra=$(printf ' %q' "${EXTRA[@]}")
+fi
 
-export MODE PASS_ID
+# Embed extra args here so systemd-run subshells do not rely on bash arrays (EXTRA[@]).
+run_tests_cmd="cd \"${REPO}\" && case \"${MODE}\" in
+  quick) scripts/task-tests.sh quick${quoted_extra} ;;
+  full-steps) scripts/task-tests.sh \"${PASS_ID}\"${quoted_extra} ;;
+  *) scripts/task-tests.sh \"${PASS_ID}\" \"${MODE}\"${quoted_extra} ;;
+esac"
+
 export TASK_PASS_ID="$PASS_ID"
 if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope true >/dev/null 2>&1; then
   nice -n 10 systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 \
-    bash -c "$(declare -f run_tests); run_tests"
+    bash -c "$run_tests_cmd"
 elif command -v systemd-run >/dev/null 2>&1 && systemd-run --scope true >/dev/null 2>&1; then
   nice -n 10 systemd-run --scope -p MemoryMax=6G -p MemorySwapMax=0 \
-    bash -c "$(declare -f run_tests); run_tests"
+    bash -c "$run_tests_cmd"
 else
-  nice -n 10 bash -c "$(declare -f run_tests); run_tests"
+  nice -n 10 bash -c "$run_tests_cmd"
 fi
 
 scripts/task_tests.py document-pass "$PASS_ID" || true

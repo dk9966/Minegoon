@@ -14,6 +14,7 @@ import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
@@ -72,12 +73,15 @@ public final class Homecoming {
     }
 
     /**
-     * Keeps within {@code within} blocks of a moving entity for up to {@code seconds},
-     * re-walking whenever it drifts farther.
+     * Keeps within {@code within} blocks of a moving entity while {@code continueWhile}
+     * is true, re-walking whenever it drifts farther. Stops when the entity vanishes,
+     * when {@code continueWhile} is false, or after {@code maxSeconds} if positive.
      */
-    public void followEntity(UUID entityId, double within, int seconds, Checkpoint checkpoint) {
-        long deadline = System.currentTimeMillis() + seconds * 1000L;
-        while (System.currentTimeMillis() < deadline) {
+    public void followEntity(UUID entityId, double within, int maxSeconds, BooleanSupplier continueWhile,
+                             Checkpoint checkpoint) {
+        long deadline = maxSeconds > 0 ? System.currentTimeMillis() + maxSeconds * 1000L : Long.MAX_VALUE;
+        double track = Math.min(within, 5);
+        while (continueWhile.getAsBoolean() && System.currentTimeMillis() < deadline) {
             checkpoint.check();
             if (Thread.currentThread().isInterrupted()) {
                 Thread.currentThread().interrupt();
@@ -90,11 +94,28 @@ public final class Homecoming {
             if (target == null) {
                 throw new ActionFailed("lost sight of the entity to follow");
             }
-            if (within(body.main().call(() -> Pos.of(body.player().getLocation())), Pos.of(target), within)) {
-                body.main().sleep(5);
+            Pos feet = body.main().call(() -> Pos.of(body.player().getLocation()));
+            Pos aim = Pos.of(target);
+            if (within(feet, aim, track)) {
+                body.main().sleep(2);
                 continue;
             }
-            mover.walk(Goal.near(Pos.of(target), Math.max(1.5, within - 1.5)), checkpoint);
+            if (!mover.walk(Goal.near(aim, Math.max(1.5, track - 1.5)), checkpoint)) {
+                body.main().sleep(2);
+            }
+        }
+        if (!continueWhile.getAsBoolean()) {
+            return;
+        }
+        Location target = body.main().call(() -> {
+            Entity entity = Bukkit.getEntity(entityId);
+            return entity != null && entity.isValid() ? entity.getLocation() : null;
+        });
+        if (target != null) {
+            Pos feet = body.main().call(() -> Pos.of(body.player().getLocation()));
+            if (!within(feet, Pos.of(target), within + 0.5)) {
+                throw new ActionFailed("ended too far from the entity to follow");
+            }
         }
     }
 
