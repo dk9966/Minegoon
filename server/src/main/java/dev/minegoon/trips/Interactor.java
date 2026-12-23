@@ -6,6 +6,7 @@ import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Look;
+import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Blocks;
@@ -22,10 +23,12 @@ public final class Interactor {
 
     private final Body body;
     private final Mover mover;
+    private final Miner miner;
 
-    public Interactor(Body body, Mover mover) {
+    public Interactor(Body body, Mover mover, Miner miner) {
         this.body = body;
         this.mover = mover;
+        this.miner = miner;
     }
 
   /** Walks into reach and uses the held item on a block face. */
@@ -51,9 +54,13 @@ public final class Interactor {
         if (there == Material.FARMLAND) {
             return;
         }
+        if (there == Material.DIRT_PATH) {
+            throw new ActionFailed("cannot till dirt path at " + cell + " — use grass or dirt");
+        }
         if (there != Material.DIRT && there != Material.GRASS_BLOCK) {
             throw new ActionFailed("cannot till " + ItemSet.key(there) + " at " + cell);
         }
+        clearTillCover(cell, checkpoint);
         Material hoe = body.main().call(() -> {
             for (Material tool : Tag.ITEMS_HOES.getValues()) {
                 if (Hands.hold(body.player(), tool)) {
@@ -94,6 +101,38 @@ public final class Interactor {
             pourBucket(cell, checkpoint);
         } else {
             scoopBucket(cell, checkpoint);
+        }
+    }
+
+    /** Pours a water bucket into a one-block hole beside farmland, retrying aim if needed. */
+    public void pourWaterSource(Pos hole, Checkpoint checkpoint) {
+        if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
+            throw new ActionFailed("need a water bucket to place a source at " + hole);
+        }
+        Pos pourTarget = body.main().call(() -> {
+            if (Blocks.passable(body.live().type(hole.x(), hole.y(), hole.z()))) {
+                return hole.offset(0, -1, 0);
+            }
+            return hole;
+        });
+        pourBucket(pourTarget, checkpoint);
+    }
+
+    private void clearTillCover(Pos soil, Checkpoint checkpoint) {
+        Pos above = soil.offset(0, 1, 0);
+        Material cover = body.main().call(() -> body.live().type(above.x(), above.y(), above.z()));
+        if (cover.isAir()) {
+            return;
+        }
+        if (!Tag.REPLACEABLE.isTagged(cover) && cover != Material.SNOW && !CropPlot.isFoliage(cover)) {
+            throw new ActionFailed("block " + ItemSet.key(cover) + " above " + soil + " blocks tilling");
+        }
+        if (!body.main().call(() -> body.policy().mayBreak(body.live(), above.x(), above.y(), above.z()))) {
+            throw new ActionFailed("not allowed to clear " + ItemSet.key(cover) + " above " + soil);
+        }
+        checkpoint.check();
+        if (!miner.mine(above).confirmed()) {
+            throw new ActionFailed("could not clear " + ItemSet.key(cover) + " above " + soil);
         }
     }
 

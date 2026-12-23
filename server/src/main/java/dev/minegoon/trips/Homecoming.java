@@ -80,7 +80,7 @@ public final class Homecoming {
     public void followEntity(UUID entityId, double within, int maxSeconds, BooleanSupplier continueWhile,
                              Checkpoint checkpoint) {
         long deadline = maxSeconds > 0 ? System.currentTimeMillis() + maxSeconds * 1000L : Long.MAX_VALUE;
-        double track = Math.min(within, 5);
+        double hold = Math.max(2, within - 2);
         while (continueWhile.getAsBoolean() && System.currentTimeMillis() < deadline) {
             checkpoint.check();
             if (Thread.currentThread().isInterrupted()) {
@@ -96,12 +96,14 @@ public final class Homecoming {
             }
             Pos feet = body.main().call(() -> Pos.of(body.player().getLocation()));
             Pos aim = Pos.of(target);
-            if (within(feet, aim, track)) {
-                body.main().sleep(2);
+            double distSq = distanceSquared(feet, aim);
+            if (distSq <= hold * hold) {
+                body.main().sleep(1);
                 continue;
             }
-            if (!mover.walk(Goal.near(aim, Math.max(1.5, track - 1.5)), checkpoint)) {
-                body.main().sleep(2);
+            double goalRadius = Math.min(within - 0.5, Math.max(1.5, hold + 0.5));
+            if (!mover.walk(Goal.near(aim, goalRadius), checkpoint)) {
+                body.main().sleep(1);
             }
         }
         if (!continueWhile.getAsBoolean()) {
@@ -120,10 +122,14 @@ public final class Homecoming {
     }
 
     private static boolean within(Pos feet, Pos target, double range) {
+        return distanceSquared(feet, target) <= range * range;
+    }
+
+    private static double distanceSquared(Pos feet, Pos target) {
         double dx = feet.x() - target.x();
         double dy = feet.y() - target.y();
         double dz = feet.z() - target.z();
-        return dx * dx + dy * dy + dz * dz <= range * range;
+        return dx * dx + dy * dy + dz * dz;
     }
 
     /**

@@ -128,7 +128,7 @@ public final class MissionTools {
 
     public List<Tool<Mission>> all() {
         List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
-            fight(), buildMobFarm(), planPreview(), buildNetherPortal(), followEnderEye(), activateEndPortal(),
+            fight(), defendZone(), buildMobFarm(), planPreview(), buildNetherPortal(), followEnderEye(), activateEndPortal(),
             placeBlock(), bridgeGap(), fillBox(), buildHollowBox(), setupCropPlot(), useItemOnBlock(), tillSoil(),
             plantCrop(), useBucket(),
             nearbyEntities(), followEntity(), senses.lookAroundTool(), senses.inventoryTool(), senses.spawnerProfilerTool(),
@@ -314,7 +314,8 @@ public final class MissionTools {
     private Tool<Mission> fight() {
         return Tool.of("fight", """
             Fights the nearest creature of a kind in sight until one of them is dead. Only when the player asked \
-            for it or a hunt needs it: on its own the helper runs from monsters, which keeps it alive.""", """
+            for it or a hunt needs it: on its own the helper runs from monsters, which keeps it alive. For hostiles \
+            near the trip start use defend_zone or fight with leash_radius; never follow_entity on monsters.""", """
             {"type": "object", "properties": {
               "creature": {"type": "string", "description": "An entity id, such as zombie or cow"},
               "leash_radius": {"type": "integer", "minimum": 4, "maximum": 48,
@@ -331,15 +332,23 @@ public final class MissionTools {
                 if (kind == EntityType.ENDER_DRAGON && HarnessMarks.emitted("ender_dragon")) {
                     return Receipt.confirmed("fight", "The ender dragon is already dead.");
                 }
-                List<UUID> seen = kind == EntityType.ENDER_DRAGON
-                    ? vision.creaturesWithin(kind, 128, creature -> true, 1)
-                    : vision.creatures(Set.of(kind), creature -> true, 1);
-                if (seen.isEmpty()) {
-                    return Receipt.refused("fight", "No " + name + " in sight.");
+                int leashRadius = args.number("leash_radius", 0, 48, 0);
+                if (leashRadius == 0) {
+                    leashRadius = args.number("max_distance", 0, 48, 0);
                 }
-                int leash = args.number("leash_radius", 0, 48, 0);
-                if (leash == 0) {
-                    leash = args.number("max_distance", 0, 48, 0);
+                final int leash = leashRadius;
+                var anchor = helper.spawnPoint();
+                Predicate<org.bukkit.entity.Entity> inLeash = creature -> leash <= 0 || anchor == null
+                    || anchor.getWorld() == null || !(creature instanceof org.bukkit.entity.LivingEntity living)
+                    || !anchor.getWorld().equals(living.getWorld())
+                    || living.getLocation().distance(anchor) <= leash;
+                List<UUID> seen = kind == EntityType.ENDER_DRAGON
+                    ? vision.creaturesWithin(kind, 128, inLeash, 1)
+                    : vision.creatures(Set.of(kind), inLeash, 1);
+                if (seen.isEmpty()) {
+                    return Receipt.refused("fight", leash > 0
+                        ? "No " + name + " in sight within " + leash + " blocks of trip start."
+                        : "No " + name + " in sight.");
                 }
                 Fighter fighter = crew.fighter();
                 if (leash > 0) {
@@ -348,6 +357,9 @@ public final class MissionTools {
                 Fighter.Tally tally;
                 try {
                     tally = fighter.fight(seen.getFirst());
+                    if (leash > 0) {
+                        fighter.returnNearDefendAnchor(8, checkpoint());
+                    }
                 } finally {
                     if (leash > 0) {
                         fighter.clearZoneLeash();
@@ -357,7 +369,31 @@ public final class MissionTools {
                     return Receipt.confirmed("fight", "Killed the " + name + ".");
                 }
                 return Receipt.refused("fight", tally.died() ? "Died fighting the " + name + "."
-                    : tally.fled() ? "Backed off from the " + name + " to stay alive." : "The " + name + " got away.");
+                    : tally.fled() ? "Backed off from the " + name + " to stay in the defend zone."
+                        : "The " + name + " got away.");
+            });
+    }
+
+    private Tool<Mission> defendZone() {
+        return Tool.of("defend_zone", """
+            Clears nearby hostiles while staying within a radius of where the trip started. Prefer this over \
+            follow_entity on monsters or repeated fight calls when the player asked to defend an area.""", """
+            {"type": "object", "properties": {
+              "radius": {"type": "integer", "minimum": 6, "maximum": 32,
+                "description": "Stay within this many blocks of trip start (default 16)"}
+            }}""", (args, mission) -> {
+                int radius = args.number("radius", 6, 32, 16);
+                Fighter fighter = crew.fighter();
+                fighter.setZoneLeash(radius);
+                try {
+                    fighter.defend();
+                    fighter.returnNearDefendAnchor(Math.min(8, radius / 2 + 4), checkpoint());
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("defend_zone", ToolFailures.message(failed));
+                } finally {
+                    fighter.clearZoneLeash();
+                }
+                return Receipt.confirmed("defend_zone", "Defended within " + radius + " blocks of trip start.");
             });
     }
 
@@ -390,10 +426,11 @@ public final class MissionTools {
                 String axis = args.text("axis", "");
                 int length = args.number("length", 1, 16);
                 try {
-                    int placed = builder.bridgeGap(axis, length, block, checkpoint());
-                    return Receipt.confirmed("bridge_gap", "Bridged " + placed + " blocks along " + axis + ".");
+                    Builder.BridgeResult result = builder.bridgeGap(axis, length, block, checkpoint());
+                    return Receipt.confirmed("bridge_gap", "Bridged " + result.spansOverAir() + " blocks along "
+                        + result.direction() + ".");
                 } catch (ActionFailed failed) {
-                    return Receipt.refused("bridge_gap", failed.getMessage());
+                    return Receipt.refused("bridge_gap", ToolFailures.message(failed));
                 }
             });
     }
@@ -467,7 +504,7 @@ public final class MissionTools {
                     return Receipt.confirmed("build_hollow_box", "Built hollow shelter with " + placed + " "
                         + ItemSet.key(block) + " blocks around " + center + ".");
                 } catch (ActionFailed failed) {
-                    return Receipt.refused("build_hollow_box", failed.getMessage());
+                    return Receipt.refused("build_hollow_box", ToolFailures.message(failed));
                 }
             });
     }
@@ -490,7 +527,7 @@ public final class MissionTools {
                     return Receipt.confirmed("setup_crop_plot", "Planted " + planted + " " + ItemSet.key(seed)
                         + " within " + radius + " blocks of " + anchor + ".");
                 } catch (ActionFailed failed) {
-                    return Receipt.refused("setup_crop_plot", failed.getMessage());
+                    return Receipt.refused("setup_crop_plot", ToolFailures.message(failed));
                 }
             });
     }
@@ -565,10 +602,10 @@ public final class MissionTools {
 
     private Tool<Mission> followEntity() {
         return Tool.of("follow_entity", """
-            Follows any entity (player, armor stand, mob, …) matched by short id, custom name, or type, staying \
+            Follows any entity (player, armor stand, …) matched by short id, custom name, or type, staying \
             within range while it moves. For escorts and moving markers, omit seconds so the follow runs continuously \
             until the mission ends — do not pass a time limit. Use nearby_entities first when unsure of the target. \
-            Not for players you can name in come_to — either works for players.""", """
+            Not for hostiles: use fight or defend_zone on monsters. Not for players you can name in come_to.""", """
             {"type": "object", "properties": {
               "entity": {"type": "string", "description": "Name, type id, or uuid prefix from nearby_entities"},
               "within": {"type": "integer", "minimum": 2, "maximum": 16},
@@ -579,6 +616,9 @@ public final class MissionTools {
                 int within = args.number("within", 2, 16, 8);
                 int seconds = args.number("seconds", 0, 600, 0);
                 UUID id = entities.resolve(token).orElseThrow(() -> new Args.Refused("no entity matches " + token));
+                if (entities.isHostile(id)) {
+                    throw new Args.Refused("use fight or defend_zone on hostiles, not follow_entity");
+                }
                 try {
                     crew.homecoming().followEntity(id, within, seconds, () -> mission.status() == Task.Status.ACTIVE,
                         checkpoint());

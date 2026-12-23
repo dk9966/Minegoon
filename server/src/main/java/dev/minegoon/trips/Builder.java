@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
@@ -61,44 +62,72 @@ public final class Builder {
      * floor level, stepping forward and sneaking at the edge so each span crosses air.
      * When {@code axis} is blank, picks the direction with the widest air gap ahead.
      */
-    public int bridgeGap(String axis, int length, Material material, Checkpoint checkpoint) {
+    public BridgeResult bridgeGap(String axis, int length, Material material, Checkpoint checkpoint) {
         if (length < 1 || length > MAX_BRIDGE) {
             throw new ActionFailed("bridge length must be 1.." + MAX_BRIDGE);
         }
-        GapEdge edge = body.main().call(() -> findGapEdge(axis, length));
+        GapEdge edge = body.main().call(() -> {
+            GapEdge found = findGapEdge(axis, length);
+            if (axis != null && !axis.isBlank() && found.airSpans() < 1) {
+                return findGapEdge("", length);
+            }
+            return found;
+        });
         if (!mover.walk(Goal.near(edge.stand(), 1.1), checkpoint)) {
             throw new ActionFailed("could not reach the gap edge at " + edge.stand());
         }
         int dx = edge.dx();
         int dz = edge.dz();
+        String label = axisLabel(dx, dz);
         Pos start = edge.stand();
         int floorY = start.y() - 1;
-        int overAir = 0;
+        int placedOverAir = 0;
         for (int step = 1; step <= length; step++) {
             checkpoint.check();
             Pos cell = new Pos(start.x() + dx * step, floorY, start.z() + dz * step);
             clearBlockingFoliage(cell.offset(0, 1, 0), checkpoint);
-            if (spansAir(cell)) {
-                overAir++;
-                continue;
-            }
+            clearBlockingFoliage(cell.offset(0, 2, 0), checkpoint);
             if (!needsBridge(cell)) {
+                if (placedOverAir > 0) {
+                    break;
+                }
                 continue;
             }
             bridgeOne(cell, material, dx, dz, checkpoint);
-            if (!spansAir(cell)) {
-                throw new ActionFailed("bridge at " + cell + " did not span air");
+            if (!body.main().call(() -> openDropBelow(body.live(), cell.x(), floorY, cell.z()) >= 2)
+                && !spansAir(cell)) {
+                throw new ActionFailed("bridge at " + cell + " did not span open air");
             }
-            overAir++;
+            placedOverAir++;
         }
-        if (overAir == 0) {
-            throw new ActionFailed("bridge placed no spans over air");
+        if (placedOverAir == 0) {
+            throw new ActionFailed("bridge placed no spans over open air along " + label
+                + " — walk to a ledge facing a gap and try again");
         }
-        return overAir;
+        return new BridgeResult(placedOverAir, label);
+    }
+
+    public record BridgeResult(int spansOverAir, String direction) {
     }
 
     /** Solid edge beside a drop, facing across a gap. */
     record GapEdge(Pos stand, int dx, int dz, int airSpans) {
+    }
+
+    static String axisLabel(int dx, int dz) {
+        if (dx > 0) {
+            return "east";
+        }
+        if (dx < 0) {
+            return "west";
+        }
+        if (dz > 0) {
+            return "south";
+        }
+        if (dz < 0) {
+            return "north";
+        }
+        return "unknown";
     }
 
     /**
@@ -111,6 +140,7 @@ public final class Builder {
         }
         List<Pos> pending = new ArrayList<>(ShelterBuild.cells(center.x(), center.y(), center.z(), radius, height));
         int placed = 0;
+        String lastFail = null;
         for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
             Iterator<Pos> cells = pending.iterator();
             while (cells.hasNext()) {
@@ -122,17 +152,20 @@ public final class Builder {
                 }
                 checkpoint.check();
                 try {
+                    stepOutOfPlacement(cell, checkpoint);
                     placeBlock(cell, material, checkpoint);
                     placed++;
                     cells.remove();
-                } catch (ActionFailed ignored) {
-                    // Try again on a later pass once neighbours and doorway exist.
+                } catch (ActionFailed failed) {
+                    lastFail = failed.getMessage();
                 }
             }
         }
         if (!pending.isEmpty()) {
+            String detail = lastFail == null || lastFail.isBlank() ? "could not reach or place the remaining blocks"
+                : lastFail;
             throw new ActionFailed("shelter incomplete at " + pending.getFirst() + " (" + pending.size()
-                + " cells left)");
+                + " cells left): " + detail);
         }
         verifyShelter(center, radius, height, material);
         return placed;
@@ -298,6 +331,9 @@ public final class Builder {
         if (best == null) {
             throw new ActionFailed("no gap edge within " + GAP_SEARCH + " blocks — walk nearer to the ledge");
         }
+        if (best.airSpans() < 1) {
+            throw new ActionFailed("no open-air gap along the chosen direction — try another axis or move to a cliff");
+        }
         return best;
     }
 
@@ -388,9 +424,31 @@ public final class Builder {
         throw new ActionFailed("could not bridge at " + cell);
     }
 
+    private void stepOutOfPlacement(Pos cell, Checkpoint checkpoint) {
+        if (!body.main().call(() -> occupiesPlayer(cell))) {
+            return;
+        }
+        Pos feet = mover.feet();
+        Pos aside = feet.x() == cell.x() && feet.z() == cell.z()
+            ? cell.offset(0, 0, 1)
+            : feet;
+        if (!mover.walk(Goal.near(aside, 2), checkpoint)) {
+            throw new ActionFailed("could not step out of the way to place at " + cell);
+        }
+    }
+
+    private boolean occupiesPlayer(Pos cell) {
+        Player player = body.player();
+        if (player == null) {
+            return false;
+        }
+        Pos feet = Pos.of(player.getLocation());
+        return feet.x() == cell.x() && feet.y() == cell.y() && feet.z() == cell.z();
+    }
+
     private void clearBlockingFoliage(Pos cell, Checkpoint checkpoint) {
         Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-        if (!CropPlot.isFoliage(there) && there != Material.VINE) {
+        if (!CropPlot.isFoliage(there) && there != Material.VINE && !Tag.LEAVES.isTagged(there)) {
             return;
         }
         if (!body.main().call(() -> inMineReach(cell))) {

@@ -31,7 +31,8 @@ public final class CropPlot {
     private static final int WATER_NEAR = 3;
     private static final int WATER_FAR = 48;
     private static final int SURFACE_FINE_RADIUS = 16;
-    private static final Set<Material> SOIL = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK, Material.FARMLAND);
+    private static final Set<Material> SOIL = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK, Material.DIRT_PATH,
+        Material.FARMLAND);
 
     private final Body body;
     private final Mover mover;
@@ -179,22 +180,34 @@ public final class CropPlot {
         if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
             return;
         }
+        if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)) == 0)) {
+            throw new ActionFailed("need an empty bucket to carry water to the plot near " + anchor);
+        }
         Pos water = nearestWater(anchor, WATER_NEAR);
         if (water == null) {
             water = nearestWater(anchor, WATER_FAR);
         }
         if (water == null) {
-            return;
+            throw new ActionFailed("no water source within " + WATER_FAR + " blocks of " + anchor);
         }
         if (water.distanceSquared(anchor) > 9) {
             if (!mover.walk(Goal.near(water, 2), checkpoint)) {
                 throw new ActionFailed("could not reach water at " + water);
             }
             interactor.useBucket(water, false, checkpoint);
+            verifyWaterBucket("scooping at " + water);
             returnToAnchor(anchor, checkpoint);
             return;
         }
         interactor.useBucket(water, false, checkpoint);
+        verifyWaterBucket("scooping at " + water);
+    }
+
+    private void verifyWaterBucket(String step) {
+        if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
+            return;
+        }
+        throw new ActionFailed(step + " did not fill a water bucket");
     }
 
     private Pos nearestWater(Pos anchor, int radius) {
@@ -264,9 +277,32 @@ public final class CropPlot {
             throw new ActionFailed("need a water bucket to place a source near " + soil);
         }
         Pos hole = digWaterHole(soil, checkpoint);
-        interactor.useBucket(hole, true, checkpoint);
+        clearColumnAbove(hole, checkpoint);
+        interactor.pourWaterSource(hole, checkpoint);
+        if (!body.main().call(() -> Blocks.water(body.live().type(hole.x(), hole.y(), hole.z())))) {
+            throw new ActionFailed("pouring at " + hole + " left no water source");
+        }
         if (!body.main().call(() -> hasMoistureNear(soil, 4))) {
-            throw new ActionFailed("pouring at " + hole + " did not moisten farmland near " + soil);
+            throw new ActionFailed("water at " + hole + " did not moisten farmland near " + soil);
+        }
+    }
+
+    private void clearColumnAbove(Pos cell, Checkpoint checkpoint) {
+        for (int dy = 1; dy <= 3; dy++) {
+            Pos above = cell.offset(0, dy, 0);
+            Material cover = body.main().call(() -> body.live().type(above.x(), above.y(), above.z()));
+            if (cover.isAir()) {
+                continue;
+            }
+            if (!isFoliage(cover) && cover != Material.SNOW && !Tag.REPLACEABLE.isTagged(cover)) {
+                break;
+            }
+            if (!body.main().call(() -> body.policy().mayBreak(body.live(), above.x(), above.y(), above.z()))) {
+                throw new ActionFailed("cannot clear " + ItemSet.key(cover) + " above water hole at " + cell);
+            }
+            if (!miner.mine(above).confirmed()) {
+                throw new ActionFailed("could not clear " + ItemSet.key(cover) + " above water hole at " + cell);
+            }
         }
     }
 
@@ -318,7 +354,8 @@ public final class CropPlot {
         if (cover.isAir()) {
             return;
         }
-        if (isFoliage(cover) && body.main().call(() -> body.policy().mayBreak(body.live(), above.x(), above.y(), above.z()))) {
+        if ((isFoliage(cover) || cover == Material.SNOW || Tag.REPLACEABLE.isTagged(cover))
+            && body.main().call(() -> body.policy().mayBreak(body.live(), above.x(), above.y(), above.z()))) {
             if (!miner.mine(above).confirmed()) {
                 throw new ActionFailed("could not clear " + ItemSet.key(cover) + " above " + soil);
             }

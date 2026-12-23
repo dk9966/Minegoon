@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
@@ -50,6 +51,13 @@ public final class EntitySight {
             }
             seen.sort(Comparator.comparingDouble(Sight::distance));
             return seen.size() <= MAX_LISTED ? seen : seen.subList(0, MAX_LISTED);
+        });
+    }
+
+    public boolean isHostile(UUID id) {
+        return main.call(() -> {
+            Entity entity = Bukkit.getEntity(id);
+            return entity instanceof Enemy;
         });
     }
 

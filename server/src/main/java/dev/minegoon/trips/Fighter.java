@@ -1,5 +1,6 @@
 package dev.minegoon.trips;
 
+import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Hands;
@@ -221,7 +222,7 @@ public final class Fighter {
             .map(LivingEntity.class::cast)
             .filter(foe -> Bestiary.hostileTo(self, foe)
                 && (huntingMe(self, foe) || foe.getLocation().distance(at) <= CLOSE))
-            .filter(foe -> !guardZoneActive() || guard == null || foe.getLocation().distance(guard) <= zoneLeashRadius + 2)
+            .filter(foe -> !guardZoneActive() || guard == null || foe.getLocation().distance(guard) <= zoneLeashRadius)
             .filter(self::hasLineOfSight)
             .toList();
         if (foes.isEmpty()) {
@@ -509,7 +510,7 @@ public final class Fighter {
         if (anchor == null || anchor.getWorld() == null) {
             return want;
         }
-        double max = zoneLeashRadius + 2;
+        double max = leashStayDistance();
         double dx = dirX;
         double dz = dirZ;
         double len = Math.hypot(dx, dz);
@@ -533,7 +534,28 @@ public final class Fighter {
         }
         Location anchor = defendAnchor();
         return anchor != null && anchor.getWorld() != null && anchor.getWorld().equals(self.getWorld())
-            && self.getLocation().distance(anchor) > zoneLeashRadius + 2;
+            && self.getLocation().distance(anchor) > zoneLeashRadius;
+    }
+
+    private double leashStayDistance() {
+        return Math.max(4, zoneLeashRadius - 2);
+    }
+
+    /** Walks back within {@code within} blocks of the defend anchor when a zone leash is active. */
+    public void returnNearDefendAnchor(double within, Checkpoint checkpoint) {
+        if (!guardZoneActive()) {
+            return;
+        }
+        Location anchor = defendAnchor();
+        if (anchor == null || anchor.getWorld() == null) {
+            return;
+        }
+        Pos goal = Pos.of(anchor);
+        if (mover.feet().distanceSquared(goal) > within * within) {
+            if (!mover.walk(Goal.near(goal, within), checkpoint)) {
+                throw new ActionFailed("could not return within " + within + " blocks of the defend anchor");
+            }
+        }
     }
 
     private boolean guardZoneActive() {
@@ -724,6 +746,7 @@ public final class Fighter {
 
         /** Drops the parts of a move that would take the helper off a ledge or into lava; strafes the other way instead. */
         private Controls steer(Player self, Controls wanted) {
+            wanted = clampLeash(self, wanted);
             float side = wanted.strafe();
             if (side != 0 && !safe(self, 0, side)) {
                 side = safe(self, 0, -side) ? -side : 0;
@@ -731,6 +754,46 @@ public final class Fighter {
             }
             float forward = wanted.forward() != 0 && !safe(self, wanted.forward(), 0) ? 0 : wanted.forward();
             return new Controls(forward, side, wanted.jump(), wanted.sprint() && forward > 0);
+        }
+
+        private Controls clampLeash(Player self, Controls wanted) {
+            if (!guardZoneActive()) {
+                return wanted;
+            }
+            Location anchor = defendAnchor();
+            if (anchor == null || !anchor.getWorld().equals(self.getWorld())) {
+                return wanted;
+            }
+            double max = leashStayDistance();
+            double dist = horizontalDistance(self, anchor);
+            if (dist >= max && wanted.forward() < 0) {
+                return new Controls(0, wanted.strafe(), wanted.jump(), false);
+            }
+            if (dist > zoneLeashRadius) {
+                float toward = towardAnchor(self, anchor);
+                return new Controls(Math.max(wanted.forward(), toward), wanted.strafe(), wanted.jump(), wanted.sprint());
+            }
+            return wanted;
+        }
+
+        private static float towardAnchor(Player self, Location anchor) {
+            Vector to = anchor.toVector().subtract(self.getLocation().toVector()).setY(0);
+            if (to.lengthSquared() < 1e-6) {
+                return 0;
+            }
+            Vector facing = self.getLocation().getDirection().setY(0);
+            if (facing.lengthSquared() < 1e-6) {
+                return 1;
+            }
+            facing.normalize();
+            to.normalize();
+            return to.dot(facing) > 0.25 ? 1f : 0.6f;
+        }
+
+        private static double horizontalDistance(Player self, Location anchor) {
+            double dx = self.getLocation().getX() - anchor.getX();
+            double dz = self.getLocation().getZ() - anchor.getZ();
+            return Math.hypot(dx, dz);
         }
 
         /** A crit when falling; otherwise a sprinting hit for knockback. */

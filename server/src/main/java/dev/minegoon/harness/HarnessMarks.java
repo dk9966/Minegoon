@@ -4,6 +4,7 @@ import dev.minegoon.spawn.Helper;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Bukkit;
 
 /**
  * Lab-only lines the task harness can grep from helper chat or mission records.
@@ -32,7 +33,8 @@ public final class HarnessMarks {
         if (id == null || id.isBlank() || !CHECKS.add(id.toLowerCase(Locale.ROOT))) {
             return;
         }
-        helper.say(CHECK_PREFIX + id.toLowerCase(Locale.ROOT));
+        String line = CHECK_PREFIX + id.toLowerCase(Locale.ROOT);
+        Bukkit.getLogger().info("<" + helper.name() + "> " + line);
     }
 
     /** Emits once per trip for {@code id} (e.g. nether_fortress, stronghold, ender_dragon). */

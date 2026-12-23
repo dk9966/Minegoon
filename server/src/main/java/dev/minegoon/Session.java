@@ -595,7 +595,7 @@ public final class Session {
             System::currentTimeMillis);
         WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper, miner, tunneler);
         Builder structural = new Builder(body, mover, survivalPlace, miner);
-        Interactor interactor = new Interactor(body, mover);
+        Interactor interactor = new Interactor(body, mover, miner);
         CropPlot cropPlot = new CropPlot(body, mover, miner, interactor);
         EntitySight entitySight = new EntitySight(main, helper);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,

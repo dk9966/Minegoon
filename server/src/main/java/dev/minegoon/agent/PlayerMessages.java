@@ -52,7 +52,12 @@ public final class PlayerMessages {
 
     private static boolean looksLikeHarnessReason(String reason) {
         String lower = reason.toLowerCase(Locale.ROOT);
-        return lower.contains("harness") || lower.startsWith("trip ") && lower.contains("timeout");
+        return lower.contains("harness")
+            || lower.startsWith("trip ") && lower.contains("timeout")
+            || lower.contains("overair=")
+            || lower.contains("interior air")
+            || (lower.contains("blocks from") && lower.contains("anchor"))
+            || lower.contains("harness hostile");
     }
 
     private static boolean looksLikeInternalError(String reason) {

@@ -406,9 +406,12 @@ public final class MissionRunner {
                         default -> throw new Args.Refused("a check is have, near, y_at_most, in_dimension, or milestone");
                     });
                 }
+                boolean firstPlan = mission.plan() == null;
                 missions.setPlan(mission.id(), new Mission.Plan(steps, checks));
-                String firstAim = stages.isEmpty() ? steps.getFirst() : stages.getFirst().text("aim");
-                say.accept(PlayerMessages.missionOpening(mission, firstAim));
+                if (firstPlan) {
+                    String firstAim = stages.isEmpty() ? steps.getFirst() : stages.getFirst().text("aim");
+                    say.accept(PlayerMessages.missionOpening(mission, firstAim));
+                }
                 return Receipt.confirmed(WRITE_PLAN, "Plan saved: " + stages.size() + " stages, "
                     + (steps.size() - stages.size()) + " if-thens, " + checks.size() + " checks.");
             });
