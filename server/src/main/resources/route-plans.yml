@@ -1,0 +1,1020 @@
+# Machine-readable lab tasks. Each route/step has estimate_seconds (Minegoon pace,
+# seed minegoon, see docs/05-long-tasks.md) and timeout_seconds (harness cap).
+# Harness: scripts/route_plans.py table  |  docs/07-route-plans.md
+#
+# state.world: lane (helper lane world) | state.position.at: spawn | spread | coords
+# items.slot: hotbar.0-8, inventory.9-35, armor.head|chest|legs|feet, off_hand
+# durability_pct: 1-100 tool life left (optional)
+
+x-empty-spawn: &empty_spawn
+  world: lane
+  dimension: overworld
+  position: {at: spawn}
+  time: day
+  clear_weather: true
+  health: 20
+  food: 20
+  saturation: 5
+  effects: []
+  items: []
+
+routes:
+  suite_stone_pickaxe:
+    goal:
+      item: stone_pickaxe
+      count: 1
+    summary: Logs, wooden pick, 3 cobble from open stone, stone pick.
+    steps:
+    - title: Get a log
+      done: ≥1 log
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items: []
+      where: Lowest log of nearest tree
+      fallback: Walk toward forest biome
+      pitfalls: Leaf blocks hide trunks; don't use sword on leaves
+      estimate_seconds: 90
+      timeout_seconds: 120
+    - title: Wooden pick
+      done: wooden_pickaxe in hotbar.0
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: log
+          count: 2
+          slot: hotbar.0
+      where: Crafting table on open ground
+      fallback: ''
+      pitfalls: ''
+      estimate_seconds: 45
+      timeout_seconds: 60
+    - title: Mine cobble
+      done: ≥3 cobblestone
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: wooden_pickaxe
+          count: 1
+          slot: hotbar.0
+          durability_pct: 100
+        - id: crafting_table
+          count: 1
+          slot: hotbar.1
+      where: Exposed stone at cave mouth or cliff — not flooded tunnels
+      fallback: Walk to bare rock face in sight
+      pitfalls: Drowning in flooded caves; going underground for stone
+      estimate_seconds: 150
+      timeout_seconds: 210
+    - title: Craft stone pick
+      done: 1 stone_pickaxe
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: cobblestone
+          count: 3
+          slot: hotbar.0
+        - id: crafting_table
+          count: 1
+          slot: hotbar.1
+      where: Table
+      fallback: ''
+      pitfalls: Idling hurt at spawn
+      estimate_seconds: 30
+      timeout_seconds: 45
+    estimate_seconds: 315
+    timeout_seconds: 435
+  suite_iron_ingot:
+    goal:
+      item: iron_ingot
+      count: 3
+    summary: Stone kit, furnace, fuel, 3 raw iron from cave walls, smelt.
+    steps:
+    - title: Stone kit + furnace
+      done: stone_pickaxe, stone_axe, 2 stone_pickaxes, furnace placed or held
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items: []
+      where: Same as stone route then craft
+      fallback: ''
+      pitfalls: Second pick forgotten
+      estimate_seconds: 420
+      timeout_seconds: 540
+    - title: Mine raw iron
+      done: ≥3 raw_iron
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: stone_pickaxe
+          count: 2
+          slot: hotbar.0
+          durability_pct: 90
+        - id: stone_axe
+          count: 1
+          slot: hotbar.1
+        - id: furnace
+          count: 1
+          slot: hotbar.2
+        - id: coal
+          count: 12
+          slot: hotbar.3
+      where: Cave and cliff faces near y 14; head toward mountains not ocean
+      fallback: Roam toward mountain shapes
+      pitfalls: Shallow caves only; second night without bed
+      estimate_seconds: 360
+      timeout_seconds: 480
+    - title: Smelt ingots
+      done: ≥3 iron_ingot
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: raw_iron
+          count: 3
+          slot: hotbar.0
+        - id: furnace
+          count: 1
+          slot: hotbar.1
+        - id: coal
+          count: 8
+          slot: hotbar.2
+      where: Furnace
+      fallback: Charcoal from planks
+      pitfalls: Stopping with raw iron only
+      estimate_seconds: 75
+      timeout_seconds: 105
+    estimate_seconds: 855
+    timeout_seconds: 1125
+  suite_bucket:
+    goal:
+      item: bucket
+      count: 1
+    summary: Craft bucket from 3 iron ingots.
+    steps:
+    - title: Craft bucket
+      done: 1 bucket
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: iron_ingot
+          count: 3
+          slot: hotbar.0
+        - id: crafting_table
+          count: 1
+          slot: hotbar.1
+      where: Table
+      fallback: ''
+      pitfalls: Stopping at ingots without crafting
+      estimate_seconds: 60
+      timeout_seconds: 90
+    estimate_seconds: 60
+    timeout_seconds: 90
+  suite_shield:
+    goal:
+      item: shield
+      count: 1
+    summary: Planks plus iron ingot, craft shield.
+    steps:
+    - title: Craft shield
+      done: 1 shield
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: iron_ingot
+          count: 1
+          slot: hotbar.0
+        - id: oak_planks
+          count: 6
+          slot: hotbar.1
+        - id: crafting_table
+          count: 1
+          slot: hotbar.2
+      where: Table
+      fallback: Use jungle planks
+      pitfalls: Planner treats only tool crafts
+      estimate_seconds: 60
+      timeout_seconds: 90
+    estimate_seconds: 60
+    timeout_seconds: 90
+  suite_torch:
+    goal:
+      item: torch
+      count: 32
+    summary: Coal and sticks, craft 32 torches.
+    steps:
+    - title: Craft torches
+      done: ≥32 torch
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: coal
+          count: 8
+          slot: hotbar.0
+        - id: stick
+          count: 8
+          slot: hotbar.1
+        - id: crafting_table
+          count: 1
+          slot: hotbar.2
+      where: Table
+      fallback: ''
+      pitfalls: Stopping at coal without crafting
+      estimate_seconds: 90
+      timeout_seconds: 120
+    estimate_seconds: 90
+    timeout_seconds: 120
+  suite_water_bucket:
+    goal:
+      item: water_bucket
+      count: 1
+    summary: Fill bucket on water source block.
+    steps:
+    - title: Fill bucket
+      done: 1 water_bucket
+      state:
+        world: lane
+        dimension: overworld
+        position:
+          at: spread
+          x: 0
+          z: 0
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: bucket
+          count: 1
+          slot: hotbar.0
+        biome: river
+      where: Look at water source; use bucket on water
+      fallback: Walk along river shore
+      pitfalls: Clicking block beside water
+      estimate_seconds: 120
+      timeout_seconds: 165
+    estimate_seconds: 120
+    timeout_seconds: 165
+  suite_cooked_beef:
+    goal:
+      item: cooked_beef
+      count: 4
+    summary: Kill cows, smelt beef.
+    steps:
+    - title: Hunt cows
+      done: ≥4 beef
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: stone_axe
+          count: 1
+          slot: hotbar.0
+          durability_pct: 100
+      where: Plains or forest cows
+      fallback: Walk ~64 blocks east from jungle spawn toward forest
+      pitfalls: No cows near spawn; raw left unsmelted
+      estimate_seconds: 240
+      timeout_seconds: 300
+    - title: Smelt beef
+      done: ≥4 cooked_beef
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: beef
+          count: 4
+          slot: hotbar.0
+        - id: furnace
+          count: 1
+          slot: hotbar.1
+        - id: coal
+          count: 4
+          slot: hotbar.2
+      where: Furnace
+      fallback: ''
+      pitfalls: ''
+      estimate_seconds: 90
+      timeout_seconds: 120
+    estimate_seconds: 330
+    timeout_seconds: 420
+  suite_bread:
+    goal:
+      item: bread
+      count: 3
+    summary: Craft bread from wheat.
+    steps:
+    - title: Craft bread
+      done: ≥3 bread
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: wheat
+          count: 9
+          slot: hotbar.0
+        - id: crafting_table
+          count: 1
+          slot: hotbar.1
+      where: Table
+      fallback: Village harvest if no wheat (separate grow task)
+      pitfalls: Harvest step with no farm at spawn
+      estimate_seconds: 45
+      timeout_seconds: 60
+    estimate_seconds: 45
+    timeout_seconds: 60
+  suite_bread_grow_wheat:
+    summary: Hoedirt, plant seeds, bone meal, harvest 3 wheat.
+    steps:
+    - title: Grow wheat
+      done: ≥3 wheat
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: wooden_hoe
+          count: 1
+          slot: hotbar.0
+        - id: wheat_seeds
+          count: 4
+          slot: hotbar.1
+        - id: bone_meal
+          count: 6
+          slot: hotbar.2
+        - id: dirt
+          count: 8
+          slot: hotbar.3
+      where: Tilled dirt beside water or wet farmland
+      fallback: Village script harvest instead
+      pitfalls: Grow step when planner assumed ripe crops exist
+      estimate_seconds: 300
+      timeout_seconds: 390
+    estimate_seconds: 300
+    timeout_seconds: 390
+  suite_white_bed:
+    goal:
+      item: white_bed
+      count: 1
+    summary: Three white wool and planks, craft bed.
+    steps:
+    - title: Shear white sheep
+      done: ≥3 white_wool
+      state:
+        world: lane
+        dimension: overworld
+        position:
+          at: spread
+          x: 64
+          z: 0
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items: []
+        biome: plains
+      where: Temperate biome — not taiga or savanna
+      fallback: Walk further into plains
+      pitfalls: Wrong biome colors; string-from-spider detour
+      estimate_seconds: 240
+      timeout_seconds: 300
+    - title: Craft bed
+      done: 1 white_bed
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: white_wool
+          count: 3
+          slot: hotbar.0
+        - id: oak_planks
+          count: 3
+          slot: hotbar.1
+        - id: crafting_table
+          count: 1
+          slot: hotbar.2
+      where: Table
+      fallback: ''
+      pitfalls: ''
+      estimate_seconds: 45
+      timeout_seconds: 60
+    estimate_seconds: 285
+    timeout_seconds: 360
+  suite_string:
+    goal:
+      item: string
+      count: 4
+    summary: Kill spiders at night for 4 string.
+    steps:
+    - title: Hunt spiders
+      done: ≥4 string
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: night
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: stone_sword
+          count: 1
+          slot: hotbar.0
+          durability_pct: 100
+        - id: shield
+          count: 1
+          slot: off_hand
+      where: Surface night spawn or cave
+      fallback: Wait until night if day
+      pitfalls: Fighter runs by default; must engage spiders
+      estimate_seconds: 300
+      timeout_seconds: 390
+    estimate_seconds: 300
+    timeout_seconds: 390
+  suite_diamond:
+    goal:
+      item: diamond
+      count: 3
+    summary: Chain diamond_kit, diamond_descend, diamond_mine_three, diamond_return.
+    steps:
+    - title: Full diamond trip
+      done: ≥3 diamond, home within 8 blocks of spawn
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items: []
+      where: Run the four diamond_* lab routes in order
+      fallback: ''
+      pitfalls: Same as diamond_* routes
+      estimate_seconds: 1800
+      timeout_seconds: 2400
+    estimate_seconds: 1800
+    timeout_seconds: 2400
+  diamond_kit:
+    summary: Pack deep trip kit from surface supplies.
+    steps:
+    - title: Pack deep kit
+      done: 2 iron_pickaxe, shield, water_bucket, "≥6 cooked_beef", "≥48 cobblestone", sword
+      state:
+        world: lane
+        dimension: overworld
+        position: {at: spawn}
+        time: day
+        clear_weather: true
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items: []
+      where: Craft and gather on surface
+      fallback: Borrow iron pick from owner
+      pitfalls: Re-packing same tools twice
+      estimate_seconds: 480
+      timeout_seconds: 600
+    estimate_seconds: 480
+    timeout_seconds: 600
+  diamond_descend:
+    summary: Enter caves and reach about y -59.
+    steps:
+    - title: Reach mining depth
+      done: feet at y ≤ -54
+      state:
+        world: lane
+        dimension: overworld
+        position:
+          at: spawn
+        time: day
+        clear_weather: true
+        health: 20
+        food: 18
+        saturation: 5
+        effects: []
+        items:
+        - id: iron_pickaxe
+          count: 2
+          slot: hotbar.0
+          durability_pct: 100
+        - id: iron_sword
+          count: 1
+          slot: hotbar.1
+        - id: shield
+          count: 1
+          slot: off_hand
+        - id: water_bucket
+          count: 1
+          slot: hotbar.2
+        - id: cooked_beef
+          count: 6
+          slot: hotbar.3
+        - id: cobblestone
+          count: 48
+          slot: inventory.9
+      where: Cave openings toward mountains; cavern move underground
+      fallback: Peak for deeper mouth
+      pitfalls: Strip mine stairs; shallow jungle mouths
+      estimate_seconds: 360
+      timeout_seconds: 480
+    estimate_seconds: 360
+    timeout_seconds: 480
+  diamond_mine_three:
+    summary: Mine 3 diamond ore in sight at depth.
+    steps:
+    - title: Mine diamonds
+      done: ≥3 diamond
+      state:
+        world: lane
+        dimension: overworld
+        position:
+          at: coords
+          x: 0
+          y: -59
+          z: 0
+          yaw: 0
+          pitch: 0
+        time: day
+        health: 20
+        food: 16
+        saturation: 5
+        effects: []
+        items:
+        - id: iron_pickaxe
+          count: 2
+          slot: hotbar.0
+          durability_pct: 80
+        - id: torch
+          count: 16
+          slot: hotbar.1
+      where: Diamond ore on cave wall in sight
+      fallback: Cavern to new walls
+      pitfalls: Using worn iron pick on stone
+      estimate_seconds: 240
+      timeout_seconds: 330
+    estimate_seconds: 240
+    timeout_seconds: 330
+  diamond_return:
+    summary: Walk back to spawn spot with 3 diamonds.
+    steps:
+    - title: Return home
+      done: ≥3 diamond and within 8 blocks horizontal of spawn
+      state:
+        world: lane
+        dimension: overworld
+        position:
+          at: coords
+          x: 0
+          y: -59
+          z: 0
+        time: day
+        health: 20
+        food: 14
+        saturation: 4
+        effects: []
+        items:
+        - id: diamond
+          count: 3
+          slot: hotbar.0
+        - id: iron_pickaxe
+          count: 1
+          slot: hotbar.1
+          durability_pct: 40
+        - id: cooked_beef
+          count: 2
+          slot: hotbar.2
+      where: Cave way up or known path
+      fallback: Stair up toward sky light
+      pitfalls: Can't find way back; night death at spawn
+      estimate_seconds: 420
+      timeout_seconds: 540
+    estimate_seconds: 420
+    timeout_seconds: 540
+  ender_nether_portal:
+    summary: Build obsidian frame and light it; stand in Nether.
+    steps:
+    - title: Light portal
+      done: helper in dimension nether
+      state:
+        world: lane
+        dimension: overworld
+        position:
+          at: spread
+          x: 0
+          z: 0
+        time: day
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: obsidian
+          count: 10
+          slot: hotbar.0
+        - id: flint_and_steel
+          count: 1
+          slot: hotbar.1
+      where: Place frame on flat ground; light inside
+      fallback: Complete ruined portal if obsidian provided
+      pitfalls: Not implemented in plugin yet
+      estimate_seconds: 240
+      timeout_seconds: 330
+    estimate_seconds: 240
+    timeout_seconds: 330
+  ender_find_fortress:
+    summary: Pie-ray blaze spawners (profiler signal), triangulate, reach fortress.
+    steps:
+    - title: Spot fortress
+      done: fortress structure seen or marked
+      state:
+        world: lane
+        dimension: nether
+        position:
+          at: spread
+          x: 0
+          z: 0
+        time: day
+        health: 20
+        food: 18
+        saturation: 5
+        effects: []
+        items:
+        - id: iron_sword
+          count: 1
+          slot: hotbar.0
+        - id: shield
+          count: 1
+          slot: off_hand
+        - id: cooked_beef
+          count: 8
+          slot: hotbar.1
+        - id: torch
+          count: 32
+          slot: hotbar.2
+      where: >-
+        Use spawner_profiler (F3 pie-chart equivalent): only eyes-of-ender-free — detect loaded mob spawner block
+        entities in render range and how strong the signal is in the direction you face (no coordinates). Rotate
+        and walk; cross chunk borders and re-sample like pie-ray until you know which way the blaze spawner lies,
+        then travel that way until nether bricks / fortress are in sight. When profiler says none, default travel
+        along nether +X or -X (fortresses tend to line up on X). Treasure bastions can false-positive; confirm
+        with nether brick structure before marking done.
+      fallback: If signal stays none after ~400 blocks on X, try -X then ±Z; mark landmark when bricks seen
+      pitfalls: Bastion spawner false positive; chunk-load delay — re-sample after standing still
+      estimate_seconds: 540
+      timeout_seconds: 720
+    estimate_seconds: 540
+    timeout_seconds: 720
+  ender_blaze_rods:
+    goal:
+      item: blaze_rod
+      count: 7
+    summary: Kill blazes in fortress for 7 rods.
+    steps:
+    - title: Collect blaze rods
+      done: ≥7 blaze_rod
+      state:
+        world: lane
+        dimension: nether
+        position:
+          at: coords
+          x: 0
+          y: 70
+          z: 0
+        time: day
+        health: 20
+        food: 18
+        saturation: 5
+        effects: []
+        items:
+        - id: iron_sword
+          count: 1
+          slot: hotbar.0
+        - id: shield
+          count: 1
+          slot: off_hand
+        - id: cooked_beef
+          count: 8
+          slot: hotbar.1
+      where: Fortress spawner room
+      fallback: ''
+      pitfalls: Fire and lava
+      estimate_seconds: 300
+      timeout_seconds: 390
+    estimate_seconds: 300
+    timeout_seconds: 390
+  ender_piglin_pearls:
+    goal:
+      item: ender_pearl
+      count: 12
+    summary: Wear gold armor; barter gold ingots with piglins for pearls (not endermen).
+    steps:
+    - title: Barter pearls
+      done: ≥12 ender_pearl
+      state:
+        world: lane
+        dimension: nether
+        position:
+          at: spread
+          x: 40
+          z: 40
+        biome: nether_wastes
+        time: day
+        health: 20
+        food: 18
+        saturation: 5
+        effects: []
+        items:
+        - id: golden_helmet
+          count: 1
+          slot: armor.head
+        - id: golden_chestplate
+          count: 1
+          slot: armor.chest
+        - id: golden_leggings
+          count: 1
+          slot: armor.legs
+        - id: golden_boots
+          count: 1
+          slot: armor.feet
+        - id: gold_ingot
+          count: 48
+          slot: hotbar.0
+      where: Nether wastes or crimson forest; avoid bastions; throw ingots to adult piglins
+      fallback: Mine more nether gold ore; endermen hunt only if barter short
+      pitfalls: No gold armor aggro; bastion brutes
+      estimate_seconds: 360
+      timeout_seconds: 480
+    estimate_seconds: 360
+    timeout_seconds: 480
+  ender_craft_eyes:
+    goal:
+      item: ender_eye
+      count: 12
+    summary: Craft eyes from pearls and blaze powder.
+    steps:
+    - title: Craft eyes of ender
+      done: ≥12 ender_eye
+      state:
+        world: lane
+        dimension: overworld
+        position:
+          at: spawn
+        time: day
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: ender_pearl
+          count: 12
+          slot: hotbar.0
+        - id: blaze_powder
+          count: 12
+          slot: hotbar.1
+        - id: crafting_table
+          count: 1
+          slot: hotbar.2
+      where: Table
+      fallback: ''
+      pitfalls: ''
+      estimate_seconds: 60
+      timeout_seconds: 90
+    estimate_seconds: 60
+    timeout_seconds: 90
+  ender_locate_stronghold:
+    summary: Locate stronghold with eyes of ender only (throw, triangulate, dig).
+    steps:
+    - title: Find stronghold
+      done: stronghold portal room located
+      state:
+        world: lane
+        dimension: overworld
+        position:
+          at: spawn
+        time: day
+        health: 20
+        food: 18
+        saturation: 5
+        effects: []
+        items:
+        - id: ender_eye
+          count: 16
+          slot: hotbar.0
+        - id: iron_pickaxe
+          count: 1
+          slot: hotbar.1
+        - id: torch
+          count: 32
+          slot: hotbar.2
+        - id: stone_sword
+          count: 1
+          slot: hotbar.3
+        - id: shield
+          count: 1
+          slot: off_hand
+      where: >-
+        No other locating — only eyes of ender. Throw an eye, note the direction it flies; walk a few hundred
+        blocks, throw again and triangulate toward the intersection (or keep following successive throws). Pick up
+        eyes when they drop (they can break on throw). When an eye drops downward or hovers near you, you are above
+        the stronghold — dig down carefully to the portal room. Do not use compass tricks or external structure
+        maps; eyes only.
+      fallback: Craft or bring more eyes if inventory short; spiral dig with torches if silverfish room
+      pitfalls: Eye breaks; stronghold under mountains — dig straight down only after downward eye
+      estimate_seconds: 600
+      timeout_seconds: 780
+    estimate_seconds: 600
+    timeout_seconds: 780
+  ender_activate_portal:
+    summary: Fill end portal frames with eyes and enter End.
+    steps:
+    - title: Enter End
+      done: helper in dimension the_end
+      state:
+        world: lane
+        dimension: overworld
+        position:
+          at: coords
+          x: 0
+          y: 20
+          z: 0
+        time: day
+        health: 20
+        food: 18
+        saturation: 5
+        effects: []
+        items:
+        - id: ender_eye
+          count: 12
+          slot: hotbar.0
+      where: Stronghold portal room
+      fallback: ''
+      pitfalls: Silverfish room fight
+      estimate_seconds: 240
+      timeout_seconds: 330
+    estimate_seconds: 240
+    timeout_seconds: 330
+  ender_kill_dragon:
+    summary: Break crystals, shoot caged ones, damage dragon on perch.
+    steps:
+    - title: Kill dragon
+      done: advancement end/kill_dragon
+      state:
+        world: lane
+        dimension: the_end
+        position:
+          at: spawn
+        time: day
+        health: 20
+        food: 20
+        saturation: 5
+        effects: []
+        items:
+        - id: bow
+          count: 1
+          slot: hotbar.0
+        - id: arrow
+          count: 64
+          slot: hotbar.1
+        - id: iron_sword
+          count: 1
+          slot: hotbar.2
+        - id: cobblestone
+          count: 64
+          slot: hotbar.3
+        - id: water_bucket
+          count: 1
+          slot: hotbar.4
+        - id: cooked_beef
+          count: 12
+          slot: hotbar.5
+        - id: iron_chestplate
+          count: 1
+          slot: armor.chest
+      where: End island — crystals first, then dragon
+      fallback: Pillars and blocks for cage crystals
+      pitfalls: Void knockback; crystals explode
+      estimate_seconds: 600
+      timeout_seconds: 780
+    estimate_seconds: 600
+    timeout_seconds: 780

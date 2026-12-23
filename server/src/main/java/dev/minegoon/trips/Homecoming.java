@@ -9,6 +9,7 @@ import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
 import dev.minegoon.jobs.Step;
+import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import java.util.UUID;
@@ -25,6 +26,7 @@ public final class Homecoming {
     private static final double ARRIVED = 3;
     private static final double CLOSE_ENOUGH = 8;
     private static final int MAX_LEGS = 6;
+    private static final int MAX_CLIMB_LEGS = 48;
     private static final int CLIMB = 32;
     private static final int PICKUP_DELAY = 20;
 
@@ -75,17 +77,37 @@ public final class Homecoming {
     public void recover(Step.Recover spot, Checkpoint checkpoint) {
         Pos where = new Pos(spot.x(), spot.y(), spot.z());
         boolean sameWorld = body.main().call(() -> body.world().getName().equals(spot.world()));
+        if (!sameWorld) {
+            throw new ActionFailed("I can't get back to where I died");
+        }
         int escapes = fighter.escapes();
         Checkpoint wary = () -> {
             checkpoint.check();
-            if (fighter.escapes() != escapes) {
+            if (fighter.escapes() > escapes + 2) {
                 throw new ActionFailed("there are too many monsters where I died");
             }
         };
-        if (!sameWorld || !mover.walk(Goal.near(where, 2), wary)) {
-            throw new ActionFailed("I can't get back to where I died");
+        int legs = 0;
+        while (legs < MAX_LEGS * 2) {
+            if (mover.walk(Goal.near(where, 2.5), wary)) {
+                pickup.collect(where, 8, wary);
+                return;
+            }
+            Pos feet = mover.feet();
+            if (feet.y() > where.y() + 6) {
+                Pos over = new Pos(where.x(), feet.y(), where.z());
+                mover.walk(Goal.near(over, 4), wary);
+                if (mover.digDown() || mover.pillar()) {
+                    continue;
+                }
+            } else if (feet.y() < where.y() - 4 && climbToward(where)) {
+                continue;
+            } else if (digTowardSurface(Math.max(where.y() + 4, feet.y() + 16))) {
+                continue;
+            }
+            legs++;
         }
-        pickup.collect(where, 8, wary);
+        throw new ActionFailed("I can't get back to where I died");
     }
 
     /**
@@ -97,23 +119,51 @@ public final class Homecoming {
     public Location goBack(UUID player, Location fallback) {
         Location target = null;
         int legs = 0;
-        while (legs < MAX_LEGS) {
+        int maxLegs = MAX_LEGS;
+        while (legs < maxLegs) {
             target = body.main().call(() -> whereIs(player, fallback));
             if (target == null) {
                 throw new ActionFailed("I can't find you in this world");
+            }
+            Pos feet = mover.feet();
+            int aimY = target.getBlockY();
+            if (feet.y() < aimY - 12) {
+                maxLegs = Math.max(maxLegs, MAX_CLIMB_LEGS);
             }
             boolean walked = mover.walk(Goal.near(Pos.of(target), ARRIVED - 0.5), homeward);
             if (within(player, fallback, ARRIVED)) {
                 return target;
             }
-            if (walked || !climbToward(Pos.of(target))) {
-                legs++;
+            if (walked) {
+                legs = Math.max(0, legs - 1);
+                continue;
             }
+            if (feet.y() < aimY - 8 && (digTowardSurface(aimY + 2) || climbToward(Pos.of(target)))) {
+                continue;
+            }
+            if (climbToward(Pos.of(target)) || digTowardSurface(aimY + 2)) {
+                continue;
+            }
+            legs++;
         }
-        if (body.main().call(() -> below(player, fallback))) {
+        Location end = target;
+        if (body.main().call(() -> below(player, fallback, end))) {
             return target;
         }
         throw new ActionFailed("I couldn't find a way back");
+    }
+
+    /** Staircase dig upward when pathing failed and the helper is deep underground. */
+    private boolean digTowardSurface(int targetY) {
+        if (!tunneler.armed()) {
+            return false;
+        }
+        Pos feet = mover.feet();
+        if (feet.y() >= targetY - 2) {
+            return false;
+        }
+        int aim = Math.min(targetY, feet.y() + 32);
+        return tunneler.up(aim, 48, homeward);
     }
 
     /** Stairs up toward a spot higher than the helper, along whichever way it lies most. False when no higher. */
@@ -136,7 +186,7 @@ public final class Homecoming {
      * Within {@link #CLOSE_ENOUGH} blocks sideways, at any height: under a
      * treetop or a ledge it cannot climb to is close enough to hand things over.
      */
-    private boolean below(UUID player, Location fallback) {
+    private boolean below(UUID player, Location fallback, Location target) {
         Location home = whereIs(player, fallback);
         if (home == null) {
             return false;
@@ -144,13 +194,21 @@ public final class Homecoming {
         Location at = body.player().getLocation();
         double dx = at.getX() - home.getX();
         double dz = at.getZ() - home.getZ();
-        return dx * dx + dz * dz <= CLOSE_ENOUGH * CLOSE_ENOUGH;
+        if (dx * dx + dz * dz > CLOSE_ENOUGH * CLOSE_ENOUGH) {
+            return false;
+        }
+        int aimY = target == null ? (int) home.getY() : target.getBlockY();
+        if (aimY - at.getY() > 20) {
+            return false;
+        }
+        return true;
     }
 
     private boolean within(UUID player, Location fallback, double distance) {
         return body.main().call(() -> {
             Location now = whereIs(player, fallback);
-            return now != null && body.player().getLocation().distance(now) <= distance;
+            Location at = body.player().getLocation();
+            return now != null && now.getWorld().equals(at.getWorld()) && at.distance(now) <= distance;
         });
     }
 
@@ -167,6 +225,7 @@ public final class Homecoming {
         Location from = player.getEyeLocation().subtract(0, 0.3, 0);
         Vector toward = target.toVector().subtract(from.toVector()).normalize().multiply(0.3);
         Item item = player.getWorld().dropItem(from, stack);
+        HarnessLab.tagDeliveryDrop(item, stack);
         item.setVelocity(toward);
         item.setPickupDelay(PICKUP_DELAY);
         if (owner != null) {

@@ -30,7 +30,7 @@ public final class AdminCommand implements TabExecutor {
     private static final List<String> SUBCOMMANDS = List.of(
         "get", "status", "inventory", "effects", "stop", "pause", "resume", "come", "give", "farm", "feed", "mobfarm",
         "protect", "allow", "watch", "chase", "free", "back",
-        "rename", "ask", "plan", "results", "reset", "spawn", "despawn");
+        "rename", "ask", "mission", "plan", "results", "reset", "spawn", "despawn", "snapshot");
     /** Everything else needs the helper's body in the world. */
     private static final Set<String> WITHOUT_BODY = Set.of("spawn", "despawn", "remove", "results");
 
@@ -68,10 +68,12 @@ public final class AdminCommand implements TabExecutor {
             case "spawn" -> session.spawn(sender);
             case "despawn", "remove" -> session.despawn(sender);
             case "ask" -> ask(sender, Arrays.copyOfRange(args, 1, args.length));
+            case "mission" -> mission(sender, Arrays.copyOfRange(args, 1, args.length));
             case "inventory", "inv" -> inventory(sender);
             case "plan" -> plan(sender, Arrays.copyOfRange(args, 1, args.length));
             case "results" -> results(sender);
             case "reset" -> reset(sender);
+            case "snapshot" -> session.harnessSnapshot(sender);
             default -> commands.handle(speaker(sender), "!" + String.join(" ", args));
         }
         return true;
@@ -80,6 +82,14 @@ public final class AdminCommand implements TabExecutor {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String label, String[] args) {
         return args.length == 1 ? SUBCOMMANDS.stream().filter(s -> s.startsWith(args[0])).toList() : List.of();
+    }
+
+    private void mission(CommandSender sender, String[] args) {
+        if (args.length == 0) {
+            sender.sendMessage("Usage: /minegoon mission <request>");
+            return;
+        }
+        session.mission(sender, String.join(" ", args));
     }
 
     private void ask(CommandSender sender, String[] args) {
@@ -113,13 +123,13 @@ public final class AdminCommand implements TabExecutor {
             sender.sendMessage("Usage: /minegoon plan, or /minegoon plan <count> <item> to preview the steps");
             return;
         }
-        Material goal = ItemSet.parse(String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
-        if (goal == null) {
+        String itemWords = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
+        if (ItemSet.resolve(itemWords).isEmpty()) {
             sender.sendMessage("Unknown item.");
             return;
         }
         try {
-            List<Step> steps = foreman.preview(goal, Integer.parseInt(args[0]));
+            List<Step> steps = foreman.preview(itemWords, Integer.parseInt(args[0]));
             for (int i = 0; i < steps.size(); i++) {
                 sender.sendMessage((i + 1) + ". " + steps.get(i).describe());
             }

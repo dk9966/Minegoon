@@ -37,7 +37,7 @@ public final class JobBoard {
                                created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, request.owner() == null ? null : request.owner().toString(), request.ownerName(),
-            request.goal().name(), request.count(), request.search().none() ? null : gson.toJson(request.search()),
+            request.goalKey(), request.count(), request.search().none() ? null : gson.toJson(request.search()),
             request.missionId(), Task.Status.ACTIVE.name(), request.home().getWorld().getName(), request.home().getX(),
             request.home().getY(), request.home().getZ(), System.currentTimeMillis());
     }
@@ -149,7 +149,7 @@ public final class JobBoard {
         String avoid = row.getString("avoid");
         String search = row.getString("search");
         return new Task(row.getLong("id"), owner == null ? null : UUID.fromString(owner), row.getString("owner_name"),
-            Material.valueOf(row.getString("goal")), row.getInt("count"),
+            row.getString("goal"), row.getInt("count"),
             search == null ? SearchOrders.NONE : gson.fromJson(search, SearchOrders.class),
             row.getObject("mission_id") == null ? null : row.getLong("mission_id"),
             Task.Status.valueOf(row.getString("status")),

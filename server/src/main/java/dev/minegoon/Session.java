@@ -24,7 +24,10 @@ import dev.minegoon.chat.Commands;
 import dev.minegoon.chat.Effects;
 import dev.minegoon.chat.Peek;
 import dev.minegoon.chat.Watch;
+import dev.minegoon.agent.Supervisor;
+import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.jobs.Foreman;
+import dev.minegoon.memory.Notebook;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.JobBoard;
 import dev.minegoon.jobs.MissionBoard;
@@ -32,6 +35,7 @@ import dev.minegoon.jobs.Results;
 import dev.minegoon.jobs.Shipwright;
 import dev.minegoon.jobs.Tutor;
 import dev.minegoon.knowledge.Knowledge;
+import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.knowledge.Rulings;
 import dev.minegoon.models.Advisor;
@@ -60,6 +64,7 @@ import dev.minegoon.trips.Reflexes;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
 import dev.minegoon.trips.Tunneler;
+import dev.minegoon.trips.WorldTravel;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Names;
 import dev.minegoon.world.Pos;
@@ -73,6 +78,7 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
@@ -106,7 +112,7 @@ public final class Session {
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
-                         Knowledge knowledge, Lessons lessons, Rulings rulings) {
+                         Knowledge knowledge, RoutePlans routePlans, Lessons lessons, Rulings rulings) {
     }
 
     private final Plugin plugin;
@@ -133,6 +139,8 @@ public final class Session {
     private Watch watch;
     private Peek peek;
     private Reflexes reflexes;
+    private Notebook notebook;
+    private Supervisor supervisor;
     private Commands commands;
     private FrontDesk desk;
     private Inbox inbox;
@@ -202,6 +210,9 @@ public final class Session {
         }
         helper.tick();
         reflexes.tick();
+        if (supervisor != null) {
+            supervisor.tick();
+        }
         if (Bukkit.getCurrentTick() % WATCH_TICKS == 0) {
             Thread.ofVirtual().name("minegoon-watch").start(foreman::watch);
         }
@@ -234,6 +245,8 @@ public final class Session {
         watch = null;
         peek = null;
         reflexes = null;
+        supervisor = null;
+        notebook = null;
         commands = null;
         desk = null;
         questions = null;
@@ -274,6 +287,101 @@ public final class Session {
      * Practice reset for one lane: empty hands, spawn, morning, and optionally
      * no mobs already standing around. The world itself is replaced separately.
      */
+    /** Lab harness: writes harness-snapshot.json in this lane's plugin folder. */
+    public void harnessSnapshot(CommandSender sender) {
+        if (!settings.lab()) {
+            sender.sendMessage("Snapshots only work on the practice server (lab: true in config.yml).");
+            return;
+        }
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        Path file = folder.resolve("harness-snapshot.json");
+        foreman.writeHarnessSnapshot(file);
+        sender.sendMessage("Wrote " + file.getFileName() + " for " + helper.name() + ".");
+    }
+
+    /** Lab harness: run a structural check and emit {@code [harness] check:<id>} on success. */
+    public void harnessVerify(CommandSender sender, String checkId) {
+        if (!settings.lab()) {
+            sender.sendMessage("Harness verify only works on the practice server (lab: true in config.yml).");
+            return;
+        }
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        org.bukkit.Location anchor = helper.player().getLocation();
+        Path spec = folder.resolve("trip-setup.json");
+        if (Files.exists(spec)) {
+            try {
+                com.google.gson.JsonObject json = com.google.gson.JsonParser.parseString(Files.readString(spec))
+                    .getAsJsonObject();
+                if (json.has("position")) {
+                    com.google.gson.JsonObject pos = json.getAsJsonObject("position");
+                    org.bukkit.World world = helper.player().getWorld();
+                    anchor = new org.bukkit.Location(world, pos.get("x").getAsDouble(), pos.get("y").getAsDouble(),
+                        pos.get("z").getAsDouble());
+                }
+            } catch (Exception ignored) {
+                // Fall back to the helper's current position.
+            }
+        }
+        java.util.List<String> errors = dev.minegoon.harness.HarnessVerifier.run(helper, checkId, anchor);
+        if (errors.isEmpty()) {
+            sender.sendMessage("Harness check OK: " + checkId);
+        } else {
+            sender.sendMessage("Harness check failed: " + String.join("; ", errors));
+        }
+    }
+
+    /** Stops work on this lane, with a reason recorded in results (harness timeouts, player stop, etc.). */
+    public void haltTrip(CommandSender sender, String reason) {
+        foreman.stop(reason);
+        sender.sendMessage("Stopped.");
+    }
+
+    /** Starts a mission directly (lab harness), bypassing the front desk. */
+    public void mission(CommandSender sender, String request) {
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        if (request == null || request.isBlank()) {
+            sender.sendMessage("Usage: /minegoon mission <request>");
+            return;
+        }
+        Location home = settings.lab() ? helper.spawnPoint() : helper.player().getLocation();
+        foreman.undertake(null, "Console", home, request.trim());
+        sender.sendMessage("Mission: " + request.trim());
+    }
+
+    /** Lab harness: apply trip-setup.json in this lane folder and verify; writes trip-setup-result.json. */
+    public void tripSetup(CommandSender sender) {
+        if (!settings.lab()) {
+            sender.sendMessage("Trip setup only works on the practice server (lab: true in config.yml).");
+            return;
+        }
+        if (!online()) {
+            sender.sendMessage(helper.name() + " is not in the world.");
+            return;
+        }
+        Path spec = folder.resolve("trip-setup.json");
+        Path result = folder.resolve("trip-setup-result.json");
+        if (!Files.exists(spec)) {
+            sender.sendMessage("Missing " + spec.getFileName() + " in " + folder + ".");
+            return;
+        }
+        dev.minegoon.harness.TripSetup.Result outcome = dev.minegoon.harness.TripSetup.applyAndVerify(
+            main, helper, prospector, foreman, spec, result);
+        if (outcome.ok()) {
+            sender.sendMessage("Trip setup OK for " + helper.name() + ".");
+        } else {
+            sender.sendMessage("Trip setup failed: " + String.join("; ", outcome.errors()));
+        }
+    }
+
     public void prepare(CommandSender sender, boolean clearMobs) {
         if (!settings.lab()) {
             sender.sendMessage("Reset only works on the practice server (lab: true in config.yml).");
@@ -428,10 +536,11 @@ public final class Session {
         Vision vision = new Vision(main, helper::player, FakePlayer.VIEW_CHUNKS * 16);
         Structures structures = new Structures(vision, knowledge.structures(), folder.resolve("structures.json"), log);
         Tunneler tunneler = new Tunneler(body, mover, vision);
+        mover.setTunneler(tunneler);
         prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helper::name, log);
         fighter = new Fighter(body, mover);
         retreat = new Retreat(main, helper, fighter);
-        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, fighter);
+        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, tunneler, fighter);
         Crafter crafter = new Crafter(body, miner, placer, pickup);
         mover.craftBoatsWith(new Shipwright(body, new Planner(shared.cookbook()), crafter));
         Foreman.Crew crew = new Foreman.Crew(
@@ -465,24 +574,39 @@ public final class Session {
         Steward steward = new Steward(shared.router(), settings.agent().deskModel(), missions, board, inbox,
             reactions, senses::player, List.of(senses.inventoryTool(), senses.lookAroundTool()), gear.all(),
             senses::state, fires, log, helper::name);
+        notebook = new Notebook(db);
+        structures.whenSighting((world, sighting) -> {
+            notebook.rememberStructure(sighting, world);
+            if ("nether_fortress".equals(sighting.name()) || "stronghold".equals(sighting.name())) {
+                HarnessMarks.milestone(helper, sighting.name());
+            }
+        }, worldName);
         foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
-            crew, steward, tutor, zones, results, db, log);
+            shared.routePlans(), crew, steward, tutor, zones, results, db, notebook, log, settings.lab());
         gatherer.whenIdle(foreman::glance);
         questions = new Questions(new Choices(helper)::show);
+        supervisor = new Supervisor(helper, notebook, board, fighter::engaged, fighter::running,
+            System::currentTimeMillis);
+        WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper, miner, tunneler);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
-            new MissionTools(foreman, crew, missions, inspector, vision, senses, helper, questions, reactions,
-                Names::biome).all(),
+            new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
+                reactions, Names::biome, notebook, worldTravel).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
-            helper::name, fires);
+            helper::name, fires, notebook, supervisor,
+            () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());
         foreman.runMissionsWith(runner::run);
         helper.onDeath(spot -> {
             diedAt = Bukkit.getCurrentTick();
             org.bukkit.entity.Player dead = helper.player();
+            String causeText = "unknown";
             if (dead != null) {
                 var cause = dead.getLastDamageCause();
-                log.info(helper.name() + " died at " + Pos.of(spot) + " from "
-                    + (cause == null ? "unknown" : cause.getCause().name().toLowerCase()) + ", fighting "
+                causeText = cause == null ? "unknown" : cause.getCause().name().toLowerCase();
+                log.info(helper.name() + " died at " + Pos.of(spot) + " from " + causeText + ", fighting "
                     + fighter.engaged() + ", around: " + Bestiary.nearby(dead, 16));
+            }
+            if (notebook != null) {
+                notebook.rememberDeath(spot, causeText);
             }
             foreman.onDeath(spot);
         });

@@ -7,17 +7,22 @@ import dev.minegoon.chat.Commands;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
+import dev.minegoon.memory.Landmark;
+import dev.minegoon.memory.Notebook;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Request;
 import dev.minegoon.jobs.Step;
 import dev.minegoon.jobs.Task;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.Knowledge.Way;
+import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.planner.Planner;
+import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.FarmBuilder;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.MobFarm;
+import dev.minegoon.trips.WorldTravel;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import io.papermc.paper.registry.RegistryAccess;
@@ -27,6 +32,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
@@ -51,7 +58,8 @@ public final class MissionTools {
     static final String ASK_PLAYER = "ask_player";
 
     /** The moves a player can order. Visiting needs a structure, which orders do not name. */
-    static final List<Way> ORDERABLE = Arrays.stream(Way.values()).filter(way -> way != Way.VISIT).toList();
+    static final List<Way> ORDERABLE = Arrays.stream(Way.values())
+        .filter(way -> way != Way.VISIT && way != Way.DIG).toList();
 
     private static final String ITEM_AND_COUNT = """
         {"type": "object", "properties": {
@@ -65,6 +73,7 @@ public final class MissionTools {
         }}""";
 
     private final Foreman foreman;
+    private final RoutePlans routePlans;
     private final Foreman.Crew crew;
     private final MissionBoard missions;
     private final Inspector inspector;
@@ -74,11 +83,15 @@ public final class MissionTools {
     private final Questions questions;
     private final Reactions reactions;
     private final Predicate<String> knownBiome;
+    private final Notebook notebook;
+    private final WorldTravel worldTravel;
 
-    public MissionTools(Foreman foreman, Foreman.Crew crew, MissionBoard missions, Inspector inspector, Vision vision,
-                        Senses senses, Helper helper, Questions questions, Reactions reactions,
-                        Predicate<String> knownBiome) {
+    public MissionTools(Foreman foreman, RoutePlans routePlans, Foreman.Crew crew, MissionBoard missions,
+                        Inspector inspector, Vision vision, Senses senses, Helper helper, Questions questions,
+                        Reactions reactions, Predicate<String> knownBiome, Notebook notebook,
+                        WorldTravel worldTravel) {
         this.foreman = foreman;
+        this.routePlans = routePlans;
         this.crew = crew;
         this.missions = missions;
         this.inspector = inspector;
@@ -88,12 +101,20 @@ public final class MissionTools {
         this.questions = questions;
         this.reactions = reactions;
         this.knownBiome = knownBiome;
+        this.notebook = notebook;
+        this.worldTravel = worldTravel;
     }
 
     public List<Tool<Mission>> all() {
-        return List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(), fight(), buildMobFarm(),
-            planPreview(), senses.lookAroundTool(), senses.inventoryTool(), say(), askPlayer(questions, reactions,
-            Questions.WAIT));
+        List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
+            fight(), buildMobFarm(), planPreview(), buildNetherPortal(), followEnderEye(), activateEndPortal(),
+            senses.lookAroundTool(), senses.inventoryTool(), senses.spawnerProfilerTool(), say(),
+            askPlayer(questions, reactions, Questions.WAIT)));
+        if (notebook != null) {
+            tools.add(markPlace());
+            tools.add(pinNote());
+        }
+        return tools;
     }
 
     private Tool<Mission> getItems() {
@@ -108,7 +129,7 @@ public final class MissionTools {
               "search": {"type": "object", "description": "Only when the player said how or where to look.",
                 "properties": {
                   "ways": {"type": "array", "items": {"type": "string", "enum": [%s]},
-                    "description": "Moves to try first. cliff: a bare rock face. peak: high ground. cave: down a cave opening. cavern: through a cave underground. roam: to the biomes. dig: strip mining, only when the player asked for strip or branch mining."},
+                    "description": "Moves to try first. cliff: a bare rock face. peak: high ground (toward mountains for deep trips). cave: down a cave opening. cavern: through a cave underground. roam: to the biomes. Strip or branch mining is never used for ores."},
                   "biomes": {"type": "array", "items": {"type": "string"}, "description": "Biome ids, such as plains"}
                 }}
             }, "required": ["item", "count"]}""".formatted(Commands.MAX_COUNT, ways), this::getItems);
@@ -117,17 +138,72 @@ public final class MissionTools {
     private Receipt getItems(Args args, Mission mission) {
         int count = args.count("count");
         SearchOrders orders = orders(args.object("search"));
-        Material item = args.item("item");
+        String itemWords = args.text("item", "");
+        ItemSet goals = ItemSet.resolve(itemWords)
+            .orElseThrow(() -> new Args.Refused("there is no item called " + itemWords));
+        int holding = inspector.have(goals);
+        if (holding >= count) {
+            return Receipt.confirmed("get_items", "Already holding " + holding + " " + goals.name() + ".");
+        }
+        if (mission.plan() != null) {
+            List<ItemSet> primary = mission.plan().doneWhen().stream()
+                .filter(check -> check.kind() == Mission.Check.Kind.HAVE)
+                .map(check -> ItemSet.resolve(check.item()).orElse(null))
+                .filter(Objects::nonNull)
+                .toList();
+            if (!primary.isEmpty() && primary.stream().noneMatch(goals::intersects)) {
+                throw new Args.Refused("the mission is for "
+                    + primary.stream().map(ItemSet::name).collect(Collectors.joining(", "))
+                    + ", not " + goals.name() + "; finish or amend the mission instead");
+            }
+        }
+        String request = mission.request().toLowerCase(Locale.ROOT);
+        if (request.contains("back to spawn") || request.contains("return home")) {
+            throw new Args.Refused("already holding the diamonds; use come_to to walk back to spawn, not get_items");
+        }
+        boolean depthMission = mission.plan() != null && mission.plan().doneWhen().stream()
+            .anyMatch(check -> check.kind() == Mission.Check.Kind.Y_AT_MOST);
+        if (depthMission && orders.none()) {
+            orders = new SearchOrders(List.of(Way.CAVE, Way.PEAK), List.of());
+        }
+        if (mission.plan() != null && mission.plan().doneWhen().stream()
+                .anyMatch(check -> check.kind() == Mission.Check.Kind.MILESTONE
+                    && check.item() != null && check.item().contains("fortress"))
+            && orders.none() && !goals.members().contains(Material.BLAZE_ROD)) {
+            throw new Args.Refused("finding a fortress uses spawner_profiler and walking the nether — not get_items for "
+                + goals.name());
+        }
+        if (request.contains("stronghold") && inspector.have(ItemSet.of(Material.ENDER_EYE)) >= 4 && orders.none()
+            && !goals.members().contains(Material.ENDER_EYE)) {
+            throw new Args.Refused("with eyes of ender held, use follow_ender_eye — not get_items for " + goals.name());
+        }
+        if (inspector.have(ItemSet.of(Material.ENDER_EYE)) >= 4 && orders.none()
+            && goals.members().stream().noneMatch(m -> m == Material.ENDER_EYE || m == Material.BLAZE_POWDER)
+            && (request.contains("portal") || request.contains("stronghold") || request.contains("end"))) {
+            throw new Args.Refused("with eyes of ender ready, use follow_ender_eye or activate_end_portal — not get_items "
+                + "for " + goals.name());
+        }
+        if (mission.plan() != null && mission.plan().doneWhen().stream()
+                .anyMatch(check -> check.kind() == Mission.Check.Kind.MILESTONE
+                    && "nether_fortress".equals(check.item()))
+            && !goals.members().contains(Material.BLAZE_ROD) && orders.none()) {
+            throw new Args.Refused("fortress step needs spawner_profiler and walking the Nether — not get_items for "
+                + goals.name());
+        }
+        if (depthMission && goals.members().contains(Material.DIAMOND) && orders.none()) {
+            throw new Args.Refused("diamond at depth needs get_items with search cave and peak after you are deep "
+                + "enough — not " + goals.name() + " from the surface");
+        }
         Long carrying = mission.pending().map(Mission.Line::task).orElse(null);
         long taskId = carrying != null ? carrying : foreman.post(new Request(mission.owner(), mission.ownerName(),
-            mission.home(), item, count, orders, mission.id()));
+            mission.home(), goals.storageKey(), count, orders, mission.id()));
         if (carrying == null) {
             missions.fetching(mission.id(), taskId);
         }
         Task task = foreman.fetch(taskId);
         String status = task.status().name().toLowerCase(Locale.ROOT);
         String observed = (task.reason() == null ? status : status + ": " + task.reason()) + ". Holding "
-            + inspector.have(ItemSet.of(item)) + " " + ItemSet.key(item) + "."
+            + inspector.have(goals) + " " + goals.name() + "."
             + (task.deaths() == 0 ? "" : " Died " + task.deaths() + " times on the way.");
         return new Receipt("get_items", task.status() == Task.Status.DONE, observed);
     }
@@ -226,7 +302,12 @@ public final class MissionTools {
                 if (kind == null || !kind.isAlive()) {
                     throw new Args.Refused("there is no creature called " + name);
                 }
-                List<UUID> seen = vision.creatures(Set.of(kind), creature -> true, 1);
+                if (kind == EntityType.ENDER_DRAGON && HarnessMarks.emitted("ender_dragon")) {
+                    return Receipt.confirmed("fight", "The ender dragon is already dead.");
+                }
+                List<UUID> seen = kind == EntityType.ENDER_DRAGON
+                    ? vision.creaturesWithin(kind, 128, creature -> true, 1)
+                    : vision.creatures(Set.of(kind), creature -> true, 1);
                 if (seen.isEmpty()) {
                     return Receipt.refused("fight", "No " + name + " in sight.");
                 }
@@ -260,24 +341,116 @@ public final class MissionTools {
             });
     }
 
+    private Tool<Mission> buildNetherPortal() {
+        return Tool.of("build_nether_portal", """
+            Builds a nether portal from obsidian in the inventory, lights it with flint and steel, and walks through \
+            until the helper stands in the Nether.""", (args, mission) -> {
+                try {
+                    worldTravel.buildNetherPortal();
+                    return Receipt.confirmed("build_nether_portal", "Standing in the Nether.");
+                } catch (RuntimeException failed) {
+                    return Receipt.refused("build_nether_portal", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> followEnderEye() {
+        return Tool.of("follow_ender_eye", """
+            Throws eyes of ender, walks toward where they point, picks up dropped eyes, and repeats until a stronghold \
+            is recognised or the budget of eyes runs out.""", """
+            {"type": "object", "properties": {
+              "eyes": {"type": "integer", "minimum": 1, "maximum": 64,
+                       "description": "How many throws to budget; default 12"}
+            }}""", (args, mission) -> {
+                int eyes = args.number("eyes", 1, 64, 12);
+                try {
+                    worldTravel.locateStronghold(eyes);
+                    return Receipt.confirmed("follow_ender_eye", "Stronghold located.");
+                } catch (RuntimeException failed) {
+                    return Receipt.refused("follow_ender_eye", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> activateEndPortal() {
+        return Tool.of("activate_end_portal", """
+            Walks to the stronghold portal room, places eyes of ender in empty end portal frames, and steps into the \
+            portal to reach the End.""", """
+            {"type": "object", "properties": {
+              "eyes": {"type": "integer", "minimum": 1, "maximum": 64, "description": "Max eyes to place; default 12"}
+            }}""", (args, mission) -> {
+                int eyes = args.number("eyes", 1, 64, 12);
+                try {
+                    worldTravel.enterEnd(eyes);
+                    return Receipt.confirmed("activate_end_portal", "Standing in the End.");
+                } catch (RuntimeException failed) {
+                    return Receipt.refused("activate_end_portal", failed.getMessage());
+                }
+            });
+    }
+
     private Tool<Mission> planPreview() {
         return Tool.of("plan_preview", """
             Shows every step get_items would take for an item from what the helper holds now, and for each \
             thing it has to find, where that is and how it is looked for. Does none of them.""", ITEM_AND_COUNT,
             (args, mission) -> {
                 int count = args.count("count");
-                Material item = args.item("item");
+                String itemWords = args.text("item", "");
+                if (ItemSet.resolve(itemWords).isEmpty()) {
+                    throw new Args.Refused("unknown item " + itemWords);
+                }
                 try {
-                    List<Step> steps = foreman.preview(item, count);
-                    return Receipt.confirmed("plan_preview", IntStream.range(0, steps.size())
+                    List<Step> steps = foreman.preview(itemWords, count);
+                    String preview = IntStream.range(0, steps.size())
                         .mapToObj(i -> {
                             String where = crew.prospector().where(steps.get(i));
                             return (i + 1) + ". " + steps.get(i).describe() + (where == null ? "" : " [" + where + "]");
                         })
-                        .collect(Collectors.joining("; ")) + ".");
+                        .collect(Collectors.joining("; ")) + ".";
+                    ItemSet goals = ItemSet.resolve(itemWords).orElseThrow();
+                    String request = mission.request().toLowerCase(Locale.ROOT);
+                    Optional<RoutePlans.Route> route = request.contains("back to spawn") || request.contains("return home")
+                        ? routePlans.byId("diamond_return") : routePlans.forGoal(goals, count);
+                    return Receipt.confirmed("plan_preview", preview + route.map(RoutePlans.Route::previewSuffix)
+                        .orElse(""));
                 } catch (Planner.Unplannable none) {
                     return Receipt.refused("plan_preview", "No plan: " + none.getMessage() + ".");
                 }
+            });
+    }
+
+    private Tool<Mission> markPlace() {
+        return Tool.of("mark_place", """
+            Saves the helper's current spot under a name, so it can be found later from anywhere in this world.""",
+            """
+            {"type": "object", "properties": {
+              "name": {"type": "string", "description": "A short name, such as camp, iron_cave, or home_portal"},
+              "kind": {"type": "string", "enum": ["base", "camp", "portal", "village", "resource", "structure", "other"],
+                       "description": "What kind of place this is"},
+              "note": {"type": "string", "description": "Optional detail, such as iron on the east wall"}
+            }, "required": ["name"]}""", (args, mission) -> {
+                if (!helper.online()) {
+                    throw new Args.Refused("not in the world");
+                }
+                var player = helper.player();
+                var world = player.getWorld();
+                Landmark.Kind kind = Landmark.Kind.parse(args.text("kind", "other"));
+                String name = args.text("name");
+                notebook.remember(new Landmark(name, kind, world.getName(), player.getX(), player.getY(),
+                    player.getZ(), args.text("note", ""), "agent", System.currentTimeMillis()));
+                return Receipt.confirmed("mark_place", "Saved " + name + ".");
+            });
+    }
+
+    private Tool<Mission> pinNote() {
+        return Tool.of("pin_note", """
+            Adds a short note that stays in every briefing until the mission ends, for facts the helper must not forget.""",
+            """
+            {"type": "object", "properties": {
+              "text": {"type": "string", "description": "One or two sentences"}
+            }, "required": ["text"]}""", (args, mission) -> {
+                notebook.pin(args.text("text"));
+                return Receipt.confirmed("pin_note", "Pinned.");
             });
     }
 

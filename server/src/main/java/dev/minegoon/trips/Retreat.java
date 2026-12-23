@@ -128,11 +128,11 @@ public final class Retreat implements Checkpoint {
         };
     }
 
-    /** Nothing left to eat: the next trip waits for food, before the food bar runs down too. */
+    /** True when hunger is dangerous and the worker should stop for food. */
     public boolean needsMeal() {
         return main.call(() -> {
             Player player = helper.player();
-            return player != null && !player.isDead() && Vitals.of(player).outOfFood();
+            return player != null && !player.isDead() && Vitals.of(player).hungerDangerous();
         });
     }
 
@@ -187,7 +187,7 @@ public final class Retreat implements Checkpoint {
 
     private void steady(boolean hungerIsFine) {
         fighter.defend();
-        if (!hungerIsFine && main.call(this::starving)) {
+        if (!hungerIsFine && main.call(this::hungerDangerous)) {
             throw new Needed(Reason.HUNGRY, "I ran out of food");
         }
         if (main.call(this::stillFull)) {
@@ -195,9 +195,9 @@ public final class Retreat implements Checkpoint {
         }
     }
 
-    private boolean starving() {
+    private boolean hungerDangerous() {
         Player player = helper.player();
-        return player != null && !player.isDead() && Vitals.of(player).starving();
+        return player != null && !player.isDead() && Vitals.of(player).hungerDangerous();
     }
 
     /** Drops junk when the inventory is full. True when that did not free a slot. */

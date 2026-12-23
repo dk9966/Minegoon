@@ -97,16 +97,19 @@ public final class Commands {
     }
 
     private void get(Speaker speaker, int count, String item) {
-        Material goal = item.isBlank() ? null : ItemSet.parse(item);
-        if (goal == null) {
-            helper.say(item.isBlank() ? "Get what? Try get 5 diamond." : "I don't know an item called " + item + ".");
+        if (item.isBlank()) {
+            helper.say("Get what? Try get 5 diamond.");
+            return;
+        }
+        if (ItemSet.resolve(item).isEmpty()) {
+            helper.say("I don't know an item called " + item + ".");
             return;
         }
         if (count < 1 || count > MAX_COUNT) {
             helper.say("I can fetch between 1 and " + MAX_COUNT + " at a time.");
             return;
         }
-        foreman.get(Request.of(speaker.id(), speaker.name(), speaker.location(), goal, count));
+        foreman.get(Request.of(speaker.id(), speaker.name(), speaker.location(), item, count));
     }
 
     /** A chore is done around where the speaker stands, so the helper has to be in the same world. */
@@ -125,12 +128,12 @@ public final class Commands {
             foreman.give(speaker.id(), most);
             return;
         }
-        Material goal = ItemSet.parse(item);
-        if (goal == null) {
+        ItemSet goals = ItemSet.resolve(item).orElse(null);
+        if (goals == null) {
             helper.say("I don't know an item called " + item + ".");
             return;
         }
-        foreman.give(speaker.id(), ItemSet.of(goal), most);
+        foreman.give(speaker.id(), goals, most);
     }
 
     private void rename(String name) {

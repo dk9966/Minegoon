@@ -198,15 +198,19 @@ public final class Crafter {
         if (existing != null) {
             return new Station(existing, false);
         }
-        try {
-            return new Station(placer.placeBeside(type), true);
-        } catch (ActionFailed noRoom) {
-            Pos blocking = body.main().call(placer::blockInTheWay);
-            if (blocking == null || !miner.mine(blocking).confirmed()) {
-                throw noRoom;
+        ActionFailed lastFailure = null;
+        for (int attempt = 0; attempt < 8; attempt++) {
+            try {
+                return new Station(placer.placeBeside(type), true);
+            } catch (ActionFailed noRoom) {
+                lastFailure = noRoom;
+                Pos blocking = body.main().call(placer::blockInTheWay);
+                if (blocking == null || !miner.mine(blocking).confirmed()) {
+                    break;
+                }
             }
-            return new Station(placer.placeBeside(type), true);
         }
+        throw lastFailure == null ? new ActionFailed("no room to place " + ItemSet.key(type)) : lastFailure;
     }
 
     private void packUp(Station station) {

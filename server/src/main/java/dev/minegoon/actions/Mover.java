@@ -6,7 +6,9 @@ import static dev.minegoon.world.Traits.WATER;
 import static dev.minegoon.world.Traits.has;
 
 import dev.minegoon.spawn.FakePlayer;
+import dev.minegoon.trips.Tunneler;
 import dev.minegoon.world.BlockReader;
+import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Terrain;
@@ -55,6 +57,7 @@ public final class Mover {
     private final Miner miner;
     private final Boating boating;
     private final PathExecutor executor;
+    private Tunneler tunneler;
     private Boatwright boatwright = Boatwright.NONE;
     /** Making a boat failed on this walk, so its routes go without one. */
     private volatile boolean boatless;
@@ -69,6 +72,11 @@ public final class Mover {
     /** From now on a route may take a boat made on the way. */
     public void craftBoatsWith(Boatwright boatwright) {
         this.boatwright = boatwright;
+    }
+
+  /** Optional tunnel digger for emergency upward egress when a walk stalls. */
+    public void setTunneler(Tunneler tunneler) {
+        this.tunneler = tunneler;
     }
 
     /**
@@ -113,6 +121,11 @@ public final class Mover {
                 closest = left;
                 setbacks = 0;
             } else {
+                if (recoverFromStall(goal, checkpoint, setbacks)) {
+                    setbacks = 0;
+                    closest = Math.min(closest, goal.estimate(feet()));
+                    continue;
+                }
                 setbacks++;
             }
         }
@@ -214,6 +227,35 @@ public final class Mover {
     }
 
     /**
+     * Local recovery before counting a no-progress leg: emergency upward dig,
+     * pillar, step back, or a single block down when boxed in.
+     */
+    private boolean recoverFromStall(Goal goal, Checkpoint checkpoint, int setbacks) {
+        checkpoint.check();
+        if (tunneler != null && tunneler.armed() && goal.focus().y() > feet().y() + 2) {
+            int target = Math.min(goal.focus().y(), feet().y() + (setbacks >= MAX_SETBACKS - 2 ? 24 : 12));
+            if (tunneler.up(target, 12, checkpoint)) {
+                return true;
+            }
+        }
+        Pos before = feet();
+        if (goal.focus().y() > before.y() + 1 && pillar() && feet().y() > before.y()) {
+            return true;
+        }
+        if (digDown() && feet().y() < before.y()) {
+            return true;
+        }
+        int[][] back = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : back) {
+            Pos away = before.offset(d[0], 0, d[1]);
+            if (stepTo(away) && !away.equals(before)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * A leg from {@code start}, in a boat there when {@code aboard}. It plans on
      * the breath the body has now, which is never more than it will have there.
      */
@@ -298,6 +340,11 @@ public final class Mover {
 
     /** Ground or deep water to stand in, with the head out of the water. */
     private static boolean safeToStand(BlockReader live, Pos feet) {
+        Material at = live.type(feet.x(), feet.y(), feet.z());
+        Material under = live.type(feet.x(), feet.y() - 1, feet.z());
+        if (at == Material.LAVA || under == Material.LAVA || Blocks.harmful(at) || Blocks.harmful(under)) {
+            return false;
+        }
         int floor = traits(live, feet.offset(0, -1, 0));
         boolean wet = has(traits(live, feet), WATER);
         return (has(floor, STANDABLE) || wet) && !has(traits(live, feet.offset(0, 1, 0)), WATER);

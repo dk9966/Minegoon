@@ -56,6 +56,14 @@ public record Vitals(double health, double maxHealth, int food, int carried) {
         return outOfFood() && food < REGENERATES_AT;
     }
 
+    /**
+     * Hunger that can hurt the helper soon. A high food bar without carried food
+     * is not an emergency — work can continue until the bar is actually low.
+     */
+    public boolean hungerDangerous() {
+        return food <= 6;
+    }
+
     /** Health can come back, and there is something to eat when it next dips. */
     public boolean fed() {
         return food >= REGENERATES_AT && !outOfFood();

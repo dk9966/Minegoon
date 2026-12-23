@@ -54,7 +54,7 @@ public final class Farmer {
         Prospector.Search search = prospector.search(step);
         while (count(step.crop()) < target) {
             retreat.check();
-            Optional<Pos> soil = findSoil();
+            Optional<Pos> soil = findSoil(step);
             if (soil.isEmpty()) {
                 search.next(retreat);
                 continue;
@@ -106,8 +106,11 @@ public final class Farmer {
             if (age >= max) {
                 return;
             }
+            if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BONE_MEAL))) < 1) {
+                throw new ActionFailed("need bone meal — hunt skeletons for bones, craft meal, then bone-meal the crop");
+            }
             if (!hold(Material.BONE_MEAL) || !click(crop) || age(crop) <= age) {
-                throw new ActionFailed("I ran out of bone meal before the crop ripened");
+                throw new ActionFailed("bone meal didn't advance the crop");
             }
             feeds++;
         }
@@ -115,11 +118,17 @@ public final class Farmer {
     }
 
     /** Open ground near the helper's own height, so the plot is a short walk and not down a cliff. */
-    private Optional<Pos> findSoil() {
+    private Optional<Pos> findSoil(Step.Grow step) {
         int y = mover.feet().y();
+        boolean surfaceCrop = step.crop().contains(Material.WHEAT) || step.crop().contains(Material.CARROT)
+            || step.crop().contains(Material.POTATO);
+        if (surfaceCrop && y < 55) {
+            return Optional.empty();
+        }
         return vision.blocks(SOIL, 1, candidate -> {
             Pos pos = candidate.pos();
             return pos.y() >= y - 8 && pos.y() <= y + 4
+            && (!surfaceCrop || pos.y() >= 58)
                 && Blocks.passable(candidate.view().type(pos.x(), pos.y() + 1, pos.z()))
                 && body.policy().mayBreak(candidate.view(), pos.x(), pos.y(), pos.z());
         }).stream().findFirst();

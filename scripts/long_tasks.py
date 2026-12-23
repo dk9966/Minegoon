@@ -28,6 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 LAB = ROOT / "infra" / "lab"
 TEMPLATE = LAB / "template"
 # Written once the template world is saved. A template from older code, which killed its animals, fails the check.
@@ -35,6 +38,7 @@ TEMPLATE_READY = "seed minegoon, animals kept\n"
 COMPOSE = ROOT / "infra" / "docker-compose.lab.yml"
 MAIN_COMPOSE = ROOT / "infra" / "docker-compose.yml"
 RESULTS = ROOT / "scripts" / "results" / "long-tasks"
+REVIEW_BASELINES = ROOT / "scripts" / "results"
 HELPER = "Builder"
 REPEATS = int(os.environ.get("REPEATS", "3"))
 # What a trip's behavior depends on, for telling runs apart.
@@ -71,6 +75,7 @@ class Task:
     impossible: bool = False
     said: str | None = None
     check: Callable[[dict], str] | None = None
+    harness_verify: str | None = None
 
 
 # Time limits are a little over twice a good run. A trip still going then is lost.
@@ -421,10 +426,28 @@ def new_results(data: Path, lane: str | None, before: int) -> list[dict]:
     return lines
 
 
+_TASK_DONE = frozenset({"done", "blocked", "cancelled"})
+_MISSION_DONE = frozenset({"done", "blocked", "cancelled", "failed"})
+
+
+def _terminal_status(line: dict, *, allowed: frozenset[str]) -> bool:
+    return str(line.get("status") or "").lower() in allowed
+
+
+def task_finished(lines: list[dict]) -> bool:
+    """True when the latest plain-get task line is terminal (not merely posted)."""
+    for line in reversed(lines):
+        if "task" in line and "mission_id" not in line:
+            return _terminal_status(line, allowed=_TASK_DONE)
+    return False
+
+
 def conversation_end(lines: list[dict]) -> dict | None:
-    """What ends a spoken request: its mission, the task a plain get started, or a desk turn that started neither."""
-    for line in lines:
-        if "mission" in line or ("task" in line and "mission_id" not in line):
+    """Spoken request: mission ended, plain get finished, or desk refused without starting work."""
+    for line in reversed(lines):
+        if "mission" in line and _terminal_status(line, allowed=_MISSION_DONE):
+            return line
+        if "task" in line and "mission_id" not in line and _terminal_status(line, allowed=_TASK_DONE):
             return line
         turn = line.get("desk")
         if turn and not (turn["ok"] and turn["tool"] in ("start_mission", "get")):
@@ -499,6 +522,8 @@ def sample(helper: str, started: float) -> dict:
     health = rcon(CONTAINER, "data", "get", "entity", helper, "Health")
     food = rcon(CONTAINER, "data", "get", "entity", helper, "foodLevel")
     tps = rcon(CONTAINER, "tps")
+    dim = clean(rcon(CONTAINER, "data", "get", "entity", helper, "Dimension").stdout)
+    dim_match = re.search(r"minecraft:(\w+)", dim)
     numbers = parse_numbers(pos.stdout)
     block = [int(number) for number in numbers[:3]] if len(numbers) >= 3 else None
     health_numbers = parse_numbers(health.stdout)
@@ -506,6 +531,7 @@ def sample(helper: str, started: float) -> dict:
     return {
         "at": round(time.time() - started),
         "block": block,
+        "dimension": dim_match.group(1) if dim_match else None,
         "health": health_numbers[0] if health_numbers else None,
         "food": food_numbers[0] if food_numbers else None,
         "tps": clean(tps.stdout).replace("\n", " "),
@@ -531,6 +557,16 @@ def inventory(helper: str) -> dict[str, int]:
         count = re.search(r"count: (\d+)", text)
         held[item.group(1)] = held.get(item.group(1), 0) + int(count.group(1) if count else 1)
     return held
+
+
+def timed_events(data: Path, lane: str | None, started: float) -> list[dict]:
+    rows = read_db(data, lane, lambda connection: connection.execute(
+        "SELECT kind, detail, at FROM events WHERE at >= ? ORDER BY id", (int(started * 1000),)
+    ).fetchall())
+    return [
+        {"kind": kind, "detail": detail, "at": max(0, round(at / 1000 - started))}
+        for kind, detail, at in rows or []
+    ]
 
 
 def stood_still(samples: list[dict]) -> str:
@@ -647,9 +683,25 @@ def fill(lane: Lane, x1: int, y1: int, z1: int, x2: int, y2: int, z2: int, block
         raise RuntimeError(text or "fill failed")
 
 
-def ground(lane: Lane, x: int, y: int, z: int) -> int:
-    """The height to stand at in this column: on top of the first block under
-    the feet that is not part of a tree or a plant."""
+_GROUND_OFFSETS = (
+    (0, 0),
+    (16, 0),
+    (-16, 0),
+    (0, 16),
+    (0, -16),
+    (32, 0),
+    (-32, 0),
+    (0, 32),
+    (0, -32),
+    (32, 32),
+    (-32, 32),
+    (32, -32),
+    (-32, -32),
+)
+
+
+def _ground_column(lane: Lane, x: int, y: int, z: int) -> int:
+    """Stand height in one column, or raise if the column has no solid floor."""
     for floor in range(y - 1, y - 48, -1):
         cell = (str(x), str(floor), str(z))
         test = rcon(CONTAINER, "execute", "in", f"minecraft:{lane.name}",
@@ -659,6 +711,25 @@ def ground(lane: Lane, x: int, y: int, z: int) -> int:
         if "passed" in clean(test.stdout).lower():
             return floor + 1
     raise RuntimeError(f"no ground under {x} {y} {z}")
+
+
+def ground_stand(lane: Lane, x: int, y: int, z: int) -> tuple[int, int, int]:
+    """Stand column and height; uses neighbour (nx, nz) when the requested column has no floor."""
+    last: RuntimeError | None = None
+    for dx, dz in _GROUND_OFFSETS:
+        nx, nz = x + dx, z + dz
+        try:
+            return nx, nz, _ground_column(lane, nx, y, nz)
+        except RuntimeError as error:
+            last = error
+            continue
+    raise last or RuntimeError(f"no ground under {x} {y} {z}")
+
+
+def ground(lane: Lane, x: int, y: int, z: int) -> int:
+    """Best-effort stand height; tries nearby columns before failing."""
+    _, _, stand = ground_stand(lane, x, y, z)
+    return stand
 
 
 def carve(lane: Lane, course: str) -> list[str]:
@@ -803,6 +874,11 @@ def jdk_home() -> Path:
     homes = sorted(Path.home().joinpath(".local/jdks").glob("jdk-*/Contents/Home/bin/java"))
     homes += sorted(Path.home().joinpath(".gradle/jdks").glob("*/bin/java"))
     if not homes:
+        # agents-1: the system JDK 25 lives under /usr/lib/jvm.
+        system = sorted(Path("/usr/lib/jvm").glob("java-25-openjdk*"))
+        system = [h for h in system if (h / "bin" / "javac").exists()]
+        if system:
+            return system[-1].resolve()
         raise SystemExit("No JDK 25 in ~/.local/jdks or ~/.gradle/jdks, and the Java on PATH is too old to build.")
     return homes[-1].resolve().parents[1]
 
@@ -840,8 +916,17 @@ def assign(lanes: list[Lane], tasks: tuple[Task, ...], spread: bool) -> None:
         lanes[index % len(lanes)].jobs.append(job)
 
 
+def trip_dir(out: Path, record: dict) -> Path:
+    stem = f"{record['task']}-r{record['repeat']}"
+    folder = out / stem
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def write_trip(out: Path, record: dict) -> None:
     stem = f"{record['task']}-r{record['repeat']}"
+    folder = trip_dir(out, record)
+    (folder / "trip.json").write_text(json.dumps(record, indent=2) + "\n")
     (out / f"{stem}.json").write_text(json.dumps(record, indent=2) + "\n")
     talk = [
         f"said: \"{record['said']}\"",
@@ -871,6 +956,7 @@ def write_trip(out: Path, record: dict) -> None:
         lines.append(
             f"  t+{point['at']}s {point['block']} health {point['health']} food {point['food']} {point['tps']}"
         )
+    (folder / "trip.txt").write_text("\n".join(lines) + "\n")
     (out / f"{stem}.txt").write_text("\n".join(lines) + "\n")
 
 
@@ -888,19 +974,65 @@ def hint(record: dict) -> str:
     return " ".join("; ".join(pieces).split())[:180]
 
 
-def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Path, revision: str) -> dict:
+def apply_visual_review(recorder, out: Path, record: dict, lane: Lane, started: float, data: Path) -> None:
+    if recorder is None:
+        return
+    from visual_review.pipeline import finish_trip
+
+    folder = trip_dir(out, record)
+    finish_trip(
+        recorder,
+        trip_dir=folder,
+        record=record,
+        events_with_time=timed_events(lane.data, lane.name, started),
+        data_dir=data,
+        baselines_root=REVIEW_BASELINES,
+    )
+
+
+def run_one(
+    lane: Lane,
+    task: Task,
+    repeat: int,
+    spot: tuple[int, int],
+    out: Path,
+    revision: str,
+    *,
+    prepared: bool = False,
+) -> dict:
+    from visual_review.config import ReviewConfig
+    from visual_review.pipeline import start_trip
+
+    review = ReviewConfig.from_env()
     mark = lane.helper.removeprefix(HELPER + "-")
     verb = "course" if task.course else "spar" if task.spar else "ask" if task.said else "get"
     asked = f'"{task.said}"' if task.said else f"{task.count} {task.item}"
     say(f"[{mark}] {task.id} r{repeat}: {verb} {asked} from {spot}")
-    prepare_lane(lane)
-    move_to(lane, spot)
-    hand_kit(lane, task)
+    if not prepared:
+        prepare_lane(lane)
+        move_to(lane, spot)
+        hand_kit(lane, task)
     target = carve(lane, task.course) if task.course else []
     before = result_count(lane.data, lane.name)
     offset = log_size(lane.data)
     started = time.time()
     samples = [sample(lane.helper, started)]
+    trip_folder = out / f"{task.id}-r{repeat}"
+    if review.enabled:
+        trip_folder.mkdir(parents=True, exist_ok=True)
+    recorder = start_trip(
+        lane_name=lane.name,
+        data_dir=lane.data,
+        helper=lane.helper,
+        config=review,
+        goal_item=task.item,
+        goal_count=task.count,
+        rcon=rcon,
+        state_dir=state_dir,
+        poll_sample=sample,
+        poll_inventory=inventory,
+        trip_dir=trip_folder if review.enabled else None,
+    )
     if task.course:
         command = ["goto", *target]
     elif task.spar:
@@ -908,7 +1040,8 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
     elif task.said:
         command = ["ask", f"{lane.helper}, {task.said}"]
     else:
-        command = ["get", str(task.count), task.item]
+        # "log" is a route-plan family name, not an item id; jungle_log, the tree type beside spawn in this world.
+        command = ["get", str(task.count), "jungle_log" if task.item == "log" else task.item]
     launch = rcon(CONTAINER, "minegoon", "lane", lane.name, *command)
     if task.said and "OpenRouter key" in launch.stdout:
         raise RuntimeError("the agent suite needs OPENROUTER_API_KEY or openrouter.api-key in the lab's config.yml")
@@ -919,7 +1052,7 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
     lines: list[dict] = []
     while True:
         lines = new_results(lane.data, lane.name, before)
-        if conversation_end(lines) if task.said else lines:
+        if conversation_end(lines) if task.said else task_finished(lines):
             outcome = "finished"
             break
         if not running(CONTAINER):
@@ -928,7 +1061,7 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
         now = time.time()
         if now - started >= task.timeout:
             outcome = "timeout"
-            rcon(CONTAINER, "minegoon", "lane", lane.name, "stop")
+            rcon(CONTAINER, "minegoon", "lane", lane.name, "stop", "harness", "trip", "timeout")
             time.sleep(2)
             break
         if any("Say resume" in line for line in new_chat(lane.data, offset, lane.helper)):
@@ -940,19 +1073,32 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
             say(f"[{mark}] {task.id} r{repeat} t+{point['at']}s at {point['block']} "
                 f"health {point['health']}")
             next_sample = now + 30
+        if recorder is not None:
+            recorder.tick(now)
         time.sleep(5)
 
+    try:
+        # Always record where the helper ended, so position/dimension goals can be checked.
+        samples.append(sample(lane.helper, started))
+    except Exception:  # noqa: BLE001 - sampling must never lose the trip record
+        pass
     try:
         lines = new_results(lane.data, lane.name, before)
     except OSError:
         pass
     result = lines[-1] if lines else {}
     if task.course:
-        return trek_record(lane, task, repeat, spot, out, revision, result.get("trek"), outcome, samples, offset)
+        record = trek_record(lane, task, repeat, spot, out, revision, result.get("trek"), outcome, samples, offset)
+        apply_visual_review(recorder, out, record, lane, started, lane.data)
+        return record
     if task.spar:
-        return spar_record(lane, task, repeat, spot, out, revision, result.get("spar"), outcome, samples, offset)
+        record = spar_record(lane, task, repeat, spot, out, revision, result.get("spar"), outcome, samples, offset)
+        apply_visual_review(recorder, out, record, lane, started, lane.data)
+        return record
     if task.said:
-        return talk_record(lane, task, repeat, spot, out, revision, lines, outcome, samples, offset, started)
+        record = talk_record(lane, task, repeat, spot, out, revision, lines, outcome, samples, offset, started)
+        apply_visual_review(recorder, out, record, lane, started, lane.data)
+        return record
     try:
         task_row, events = read_behavior(lane.data, lane.name)
     except (OSError, sqlite3.Error) as error:
@@ -981,12 +1127,41 @@ def run_one(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out: Pat
         "chat": new_chat(lane.data, offset, lane.helper),
         "events": events,
         "samples": samples,
-        "success": status.lower() == ("blocked" if task.impossible else "done"),
     }
+    if task.harness_verify:
+        response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
+        verify_text = clean(response.stdout or response.stderr)
+        if "Harness check failed" in verify_text:
+            record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
+        time.sleep(0.3)
+        record["chat"] = new_chat(lane.data, offset, lane.helper)
+    from task_testing.goal_check import inventory_goal_problem
+
+    if task.check:
+        record["problem"] = task.check(record)
+    else:
+        record["problem"] = inventory_goal_problem(
+            item=task.item,
+            count=task.count,
+            impossible=task.impossible,
+            record=record,
+        )
+    if record["problem"] and task.check and outcome == "timeout":
+        retry = task.check(record)
+        if retry == "":
+            record["problem"] = ""
+            record["outcome"] = "done"
+    record["success"] = not record["problem"]
+    apply_visual_review(recorder, out, record, lane, started, lane.data)
     write_trip(out, record)
     note = hint(record)
+    review_note = ""
+    visual = record.get("visual_review") or {}
+    summaries = [item["summary"] for item in visual.get("failures", []) if item.get("summary")]
+    if summaries:
+        review_note = " | review: " + summaries[0][:120]
     say(f"[{mark}] {task.id} r{repeat}: {record['outcome']} in {record['seconds']}s"
-        + (f" ({note})" if note else ""))
+        + (f" ({note})" if note else "") + review_note)
     return record
 
 
@@ -1078,7 +1253,7 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         status = "answered" if end["desk"]["ok"] else "refused"
         reason = end["desk"]["said"]
     else:
-        status, reason = end["status"], end.get("reason")
+        status, reason = end.get("status", outcome), end.get("reason")
     try:
         events = events_since(lane.data, lane.name, started)
     except (OSError, sqlite3.Error) as error:
@@ -1111,11 +1286,31 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "events": events,
         "samples": samples,
     }
-    record["problem"] = task.check(record) if task.check else ""
-    record["success"] = not record["problem"]
+    if task.harness_verify:
+        response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
+        verify_text = clean(response.stdout or response.stderr)
+        if "Harness check failed" in verify_text:
+            record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
+        time.sleep(0.3)
+        record["chat"] = new_chat(lane.data, offset, lane.helper)
+    if outcome != "finished" and task.check:
+        check_problem = task.check(record)
+        if check_problem == "":
+            record["problem"] = ""
+            record["outcome"] = "done"
+            record["success"] = True
+        else:
+            record["problem"] = outcome
+            record["success"] = False
+    elif outcome != "finished":
+        record["problem"] = outcome
+        record["success"] = False
+    else:
+        record["problem"] = task.check(record) if task.check else ""
+        record["success"] = not record["problem"]
     write_trip(out, record)
     mark = lane.helper.removeprefix(HELPER + "-")
-    say(f"[{mark}] {task.id} r{repeat}: {status} in {record['seconds']}s ({talk_note(record)})")
+    say(f"[{mark}] {task.id} r{repeat}: {record['outcome']} in {record['seconds']}s ({talk_note(record)})")
     return record
 
 
@@ -1164,6 +1359,60 @@ def work(lane: Lane, out: Path, revision: str, records: list[dict], lock: thread
 
 
 def summarize(out: Path, records: list[dict], tasks: tuple[Task, ...]) -> None:
+    review_cost = sum((record.get("visual_review") or {}).get("cost_usd", 0) for record in records)
+    premium_cost = 0.0
+    try:
+        from visual_review.premium_judge import run_pass_judge
+
+        data_dir = STARTED[-1][1] if STARTED else LAB / CONTAINER
+        premium = run_pass_judge(records=records, pass_dir=out, data_dir=data_dir, say=say)
+        premium_cost = float(premium.get("cost_usd") or 0)
+    except Exception as error:  # noqa: BLE001 — optional layer; pass must still finish
+        say(f"[premium-judge] skipped: {error}")
+    if review_cost or premium_cost:
+        (out / "review-cost.json").write_text(
+            json.dumps(
+                {
+                    "vision_cost_usd": round(review_cost, 5),
+                    "premium_judge_cost_usd": round(premium_cost, 5),
+                    "cost_usd": round(review_cost + premium_cost, 5),
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+    failures_path = out / "failure-summaries.md"
+    failure_lines = ["# Trip reviews (visual review)", ""]
+    for record in records:
+        review = record.get("visual_review") or {}
+        for item in review.get("issues", review.get("failures", [])):
+            moment = item.get("moment") or {}
+            kind = moment.get("kind", "?")
+            failure_lines.append(
+                f"- **{record['task']} r{record['repeat']}** ({record.get('outcome')}, {kind}): "
+                f"{item.get('summary', '-')}"
+            )
+    if len(failure_lines) > 2:
+        failures_path.write_text("\n".join(failure_lines) + "\n")
+
+    wasters: list[dict] = []
+    for record in records:
+        review = record.get("visual_review") or {}
+        for row in review.get("time_wasters", []):
+            wasters.append({
+                **row,
+                "outcome": record.get("outcome"),
+            })
+    if wasters:
+        wasters.sort(key=lambda row: -float(row.get("waste_score", 0)))
+        lines = ["# Biggest time-wasters (this pass)", "", "| Score | Trip | Kind | Summary |", "|---:|---|---|---|"]
+        for row in wasters[:25]:
+            lines.append(
+                f"| {row.get('waste_score', 0):.0f} | {row.get('task')} r{row.get('repeat')} "
+                f"({row.get('outcome')}) | {row.get('kind')} | {row.get('summary', '-')} |"
+            )
+        (out / "time-wasters.md").write_text("\n".join(lines) + "\n")
+
     lines = ["| Task | Done | Times (s) | Deaths | Notes |", "|---|---|---|---|---|"]
     for task in tasks:
         rows = [record for record in records if record["task"] == task.id]

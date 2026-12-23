@@ -75,6 +75,10 @@ public final class Reflexes {
             winded = false;
             return;
         }
+        if (player.getFireTicks() > 0 && !player.isInWater()) {
+            escape(player);
+            return;
+        }
         if (player.isInLava() || FakePlayer.grounded(player) && Blocks.harmful(FakePlayer.under(player).getType())) {
             escape(player);
             return;
@@ -100,7 +104,14 @@ public final class Reflexes {
      * a full bar. Otherwise it waits until the next bite fits whole.
      */
     private static int eatBelow(Player player) {
-        return Vitals.of(player).hurt() ? Vitals.FULL : Vitals.FULL + 1 - Food.bite(player);
+        Vitals vitals = Vitals.of(player);
+        if (vitals.hurt()) {
+            return Vitals.FULL;
+        }
+        if (vitals.food() < Vitals.REGENERATES_AT && vitals.carried() > 0) {
+            return Vitals.REGENERATES_AT;
+        }
+        return Vitals.FULL + 1 - Food.bite(player);
     }
 
     private static boolean stalking(Player player, Creeper creeper) {
@@ -149,7 +160,7 @@ public final class Reflexes {
     }
 
     /** Starts a bite when the food bar is under {@code below}. False when there is nothing to eat. */
-    static boolean eat(Player player, int below) {
+    public static boolean eat(Player player, int below) {
         if (player.hasActiveItem() || player.getFoodLevel() >= below) {
             return true;
         }

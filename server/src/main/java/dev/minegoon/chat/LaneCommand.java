@@ -39,6 +39,24 @@ public final class LaneCommand implements TabExecutor {
             case "reset" -> session.prepare(sender, args.length > 3 && args[3].equals("clear"));
             case "spar" -> spar(sender, session, args);
             case "goto" -> go(sender, session, args);
+            case "stop" -> session.haltTrip(sender, args.length > 3 ? String.join(" ", Arrays.copyOfRange(args, 3, args.length))
+                : "stopped by a player");
+            case "trip-setup" -> session.tripSetup(sender);
+            case "verify" -> {
+                if (args.length < 4) {
+                    sender.sendMessage("Usage: /minegoon lane " + args[1] + " verify <check-id>");
+                } else {
+                    session.harnessVerify(sender, args[3]);
+                }
+            }
+            case "snapshot" -> session.harnessSnapshot(sender);
+            case "mission" -> {
+                if (args.length < 4) {
+                    sender.sendMessage("Usage: /minegoon lane " + args[1] + " mission <request>");
+                } else {
+                    session.mission(sender, String.join(" ", Arrays.copyOfRange(args, 3, args.length)));
+                }
+            }
             default -> session.admin().onCommand(sender, command, label, Arrays.copyOfRange(args, 2, args.length));
         }
         return true;

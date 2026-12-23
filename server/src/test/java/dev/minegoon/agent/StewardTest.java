@@ -32,7 +32,7 @@ import org.junit.jupiter.api.io.TempDir;
 class StewardTest {
 
     private static final UUID STEVE = UUID.randomUUID();
-    private static final Task TASK = new Task(1, STEVE, "Steve", Material.IRON_INGOT, 3, SearchOrders.NONE, null,
+    private static final Task TASK = new Task(1, STEVE, "Steve", Material.IRON_INGOT.name(), 3, SearchOrders.NONE, null,
         Task.Status.ACTIVE, null, "world", 0, 64, 0, Set.of(), 0, 0, 0);
     private static final List<Option> NIGHT = List.of(
         new Option("dig_in", "dig in until morning", "I'll dig in."),

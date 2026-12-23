@@ -24,7 +24,11 @@ import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.Creeper;
+import org.bukkit.Difficulty;
+import org.bukkit.entity.EnderCrystal;
+import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
@@ -196,8 +200,9 @@ public final class Fighter {
         List<LivingEntity> ordered = Bestiary.order(self, foes);
         boolean shield = self.getInventory().contains(Material.SHIELD)
             || self.getInventory().getItemInOffHand().getType() == Material.SHIELD;
+        boolean easy = self.getWorld().getDifficulty() == Difficulty.EASY;
         boolean wins = Bestiary.wins(Bestiary.strength(self),
-            ordered.stream().map(Bestiary.Foe::of).toList(), shield);
+            ordered.stream().map(Bestiary.Foe::of).toList(), shield, easy);
         boolean pillar = Placer.throwaways(self) >= 2 && !self.isInWater() && ordered.stream().noneMatch(foe -> {
             Bestiary.Kind kind = Bestiary.of(foe);
             return kind.climbs() || kind.tactic() != Bestiary.Tactic.MELEE;
@@ -347,6 +352,55 @@ public final class Fighter {
 
     /** Fights one creature until it dies, the helper dies or flees, or it gets away. Worker thread. */
     public Tally fight(UUID target) {
+        boolean dragon = body.main().call(() -> {
+            Entity entity = Bukkit.getEntity(target);
+            return entity != null && entity.getType() == EntityType.ENDER_DRAGON;
+        });
+        if (dragon) {
+            breakEndCrystals();
+        }
+        int rounds = dragon ? 16 : 1;
+        Tally last = null;
+        for (int round = 0; round < rounds; round++) {
+            last = fightOnce(target);
+            if (last.won() || last.died() || last.fled()) {
+                return last;
+            }
+            boolean alive = body.main().call(() -> {
+                Entity entity = Bukkit.getEntity(target);
+                return entity instanceof LivingEntity living && !living.isDead();
+            });
+            if (!alive) {
+                return new Tally(last.target(), true, false, false, last.ticks(), last.swings(), last.hits(),
+                    last.crits(), last.shots(), last.dealt(), last.taken());
+            }
+        }
+        return last;
+    }
+
+    /** Destroy healing crystals with a bow from the ground; never pillar to the bedrock cage. */
+    private void breakEndCrystals() {
+        Pos feet = mover.feet();
+        if (feet.y() > 95) {
+            body.main().sleep(40);
+        }
+        for (int pass = 0; pass < 24; pass++) {
+            List<UUID> crystals = body.main().call(() -> body.player().getNearbyEntities(80, 80, 80).stream()
+                .filter(EnderCrystal.class::isInstance)
+                .filter(entity -> !entity.isDead())
+                .map(Entity::getUniqueId)
+                .toList());
+            if (crystals.isEmpty()) {
+                return;
+            }
+            for (UUID crystal : crystals) {
+                fightOnce(crystal);
+                body.main().sleep(8);
+            }
+        }
+    }
+
+    private Tally fightOnce(UUID target) {
         Duel duel = body.main().call(() -> new Duel(target));
         engaged = true;
         try {
@@ -464,7 +518,8 @@ public final class Fighter {
             }
             enemyHealth = enemy.getHealth();
             double reach = reach(self, enemy);
-            if (++ticks > MAX_TICKS || reach > LOST) {
+            double lost = enemy instanceof EnderDragon ? 128 : LOST;
+            if (++ticks > MAX_TICKS || reach > lost) {
                 return Beat.OVER;
             }
             if (stalled(reach) && !canShoot(self, enemy)) {
@@ -532,7 +587,9 @@ public final class Fighter {
          */
         private boolean shoot(Player self, LivingEntity enemy, double reach) {
             boolean ranged = canShoot(self, enemy)
-                && (reach >= BOW_MIN && (enemy instanceof AbstractSkeleton || enemy instanceof Creeper)
+                && (enemy instanceof EnderCrystal
+                    || enemy.getType() == EntityType.ENDER_DRAGON && reach >= BOW_MIN
+                    || reach >= BOW_MIN && (enemy instanceof AbstractSkeleton || enemy instanceof Creeper)
                     || reach > REACH && sinceCloser > OUT_OF_REACH_TICKS);
             if (!ranged) {
                 if (self.getInventory().getItemInMainHand().getType() == Material.BOW) {

@@ -55,6 +55,10 @@ public final class Planner {
             this.unknown = null;
         }
 
+        public static Unplannable unknown(String reason) {
+            return new Unplannable(reason);
+        }
+
         /** Nothing in the cookbook gets {@code unknown}. */
         Unplannable(ItemSet unknown) {
             super("I don't know a survival way to get " + unknown.name());
@@ -146,7 +150,8 @@ public final class Planner {
                 throw new Unplannable("making " + items.name() + " would need " + items.name() + " first");
             }
             try {
-                List<Way> ways = book.ways(items, avoid);
+                List<Way> ways = preferCraftFromStock(
+                    withoutRipeWheatIfCanGrow(book.ways(items, avoid), items), items, amount);
                 if (ways.isEmpty()) {
                     throw new Unplannable(items);
                 }
@@ -251,6 +256,45 @@ public final class Planner {
 
         List<Step> steps() {
             return steps.values().stream().map(Pending::build).toList();
+        }
+
+        /**
+         * When seeds, a hoe, and bone meal are already on hand, planting beats roaming
+         * for ripe village wheat (lab grow-wheat steps).
+         */
+        private List<Way> withoutRipeWheatIfCanGrow(List<Way> ways, ItemSet items) {
+            if (!items.contains(Material.WHEAT) || ways.isEmpty() || !canGrowWheatHere()) {
+                return ways;
+            }
+            List<Way> filtered = ways.stream()
+                .filter(way -> !(way instanceof Mine mine && mine.ripe()))
+                .toList();
+            return filtered.isEmpty() ? ways : filtered;
+        }
+
+        private boolean canGrowWheatHere() {
+            return stock.count(ItemSet.of(Material.WHEAT_SEEDS)) > 0
+                && stock.count(HOES) > 0
+                && stock.count(ItemSet.of(Material.BONE_MEAL)) > 0;
+        }
+
+        private List<Way> preferCraftFromStock(List<Way> ways, ItemSet items, int amount) {
+            if (ways.isEmpty()) {
+                return ways;
+            }
+            if (items.contains(Material.BREAD) && stock.count(ItemSet.of(Material.WHEAT)) >= amount * 3) {
+                return craftFirst(ways);
+            }
+            if (items.contains(Material.ENDER_EYE) && stock.count(ItemSet.of(Material.ENDER_PEARL)) >= amount
+                    && stock.count(ItemSet.of(Material.BLAZE_POWDER)) >= amount) {
+                return craftFirst(ways);
+            }
+            return ways;
+        }
+
+        private List<Way> craftFirst(List<Way> ways) {
+            List<Way> crafts = ways.stream().filter(Craft.class::isInstance).toList();
+            return crafts.isEmpty() ? ways : crafts;
         }
     }
 
