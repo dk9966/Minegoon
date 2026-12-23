@@ -11,6 +11,7 @@ import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
 import dev.minegoon.jobs.Step;
 import dev.minegoon.harness.HarnessLab;
+import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import java.util.UUID;
@@ -28,6 +29,9 @@ public final class Homecoming {
 
     private static final double ARRIVED = 3;
     private static final double CLOSE_ENOUGH = 8;
+    private static final double CHASE_HORIZON = 5.5;
+    private static final double SPRINT_IF_FARTHER = 5;
+    private static final double RETARGET_DRIFT = 3;
     private static final int MAX_LEGS = 6;
     private static final int MAX_CLIMB_LEGS = 48;
     private static final int CLIMB = 32;
@@ -102,8 +106,31 @@ public final class Homecoming {
                 continue;
             }
             double goalRadius = Math.min(within - 0.5, Math.max(1.5, hold + 0.5));
-            if (!mover.walk(Goal.horizontalNear(aim, goalRadius), checkpoint)) {
-                body.main().sleep(1);
+            Pos legAim = horizon(feet, aim, CHASE_HORIZON);
+            double separation = Math.sqrt(distSq);
+            if (separation > SPRINT_IF_FARTHER) {
+                body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, false, true)));
+            }
+            Goal step = Goal.horizontalNear(legAim, goalRadius);
+            Pos locked = legAim;
+            Checkpoint retarget = () -> {
+                checkpoint.check();
+                Location live = body.main().call(() -> {
+                    Entity entity = Bukkit.getEntity(entityId);
+                    return entity != null && entity.isValid() ? entity.getLocation() : null;
+                });
+                if (live != null && distanceSquared(locked, Pos.of(live)) > RETARGET_DRIFT * RETARGET_DRIFT) {
+                    throw new ActionFailed("retarget");
+                }
+            };
+            try {
+                if (!mover.walk(step, retarget)) {
+                    body.main().sleep(1);
+                }
+            } catch (ActionFailed offCourse) {
+                if (!"retarget".equals(offCourse.getMessage())) {
+                    throw offCourse;
+                }
             }
         }
         if (!continueWhile.getAsBoolean()) {
@@ -130,6 +157,22 @@ public final class Homecoming {
         double dy = feet.y() - target.y();
         double dz = feet.z() - target.z();
         return dx * dx + dy * dy + dz * dz;
+    }
+
+    /** A short-horizon point toward {@code target}, at most {@code maxBlocks} away. */
+    static Pos horizon(Pos from, Pos target, double maxBlocks) {
+        double dx = target.x() - from.x();
+        double dy = target.y() - from.y();
+        double dz = target.z() - from.z();
+        double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist <= maxBlocks || dist < 0.01) {
+            return target;
+        }
+        double scale = maxBlocks / dist;
+        return new Pos(
+            from.x() + (int) Math.round(dx * scale),
+            from.y() + (int) Math.round(dy * scale),
+            from.z() + (int) Math.round(dz * scale));
     }
 
     /**

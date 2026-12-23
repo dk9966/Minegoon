@@ -109,15 +109,24 @@ public final class Results {
             row.put("args", call.args().toString());
             boolean ok = call.receipt() != null && call.receipt().confirmed();
             row.put("ok", ok);
-            if (call.receipt() != null) {
-                row.put("observed", call.receipt().observed());
+            String observed = call.receipt() == null ? null : call.receipt().observed();
+            if (observed == null || observed.isBlank()) {
+                observed = ok ? "confirmed" : fallbackObserved(mission, call.tool());
             }
+            row.put("observed", observed);
             if (call.durationMs() != null) {
                 row.put("duration_ms", call.durationMs());
             }
             return row;
         }).toList());
         append(line);
+    }
+
+    private static String fallbackObserved(Mission mission, String tool) {
+        if (mission.reason() != null && !mission.reason().isBlank()) {
+            return tool + " ended: " + mission.reason();
+        }
+        return tool + " failed with no detail";
     }
 
     private synchronized void append(Map<String, Object> line) {

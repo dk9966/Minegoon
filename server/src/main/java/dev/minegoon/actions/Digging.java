@@ -64,13 +64,29 @@ public final class Digging implements Clearance {
         });
     }
 
-    /** Lava or water next to this block would pour in once it is gone. */
+    /** Lava or water next to this block would pour in once it is gone (route / dig cost). */
     public static boolean floodsIfOpened(BlockReader world, int x, int y, int z) {
-        return Blocks.fluid(world.type(x, y + 1, z))
-            || Blocks.fluid(world.type(x + 1, y, z))
-            || Blocks.fluid(world.type(x - 1, y, z))
-            || Blocks.fluid(world.type(x, y, z + 1))
-            || Blocks.fluid(world.type(x, y, z - 1));
+        return lavaBeside(world, x, y, z) || waterBeside(world, x, y, z);
+    }
+
+    /** Standing or flowing water beside this block. */
+    public static boolean waterBeside(BlockReader world, int x, int y, int z) {
+        return Blocks.water(world.type(x, y + 1, z))
+            || Blocks.water(world.type(x + 1, y, z))
+            || Blocks.water(world.type(x - 1, y, z))
+            || Blocks.water(world.type(x, y, z + 1))
+            || Blocks.water(world.type(x, y, z - 1));
+    }
+
+    /**
+     * Would breaking this block let lava in, or water when {@code allowAdjacentWater} is false?
+     * Surface water beside grass or dirt for a one-block farm hole is allowed.
+     */
+    public static boolean miningHazard(BlockReader world, int x, int y, int z, boolean allowAdjacentWater) {
+        if (lavaBeside(world, x, y, z)) {
+            return true;
+        }
+        return !allowAdjacentWater && waterBeside(world, x, y, z);
     }
 
     /** Lava next to this block. Water the body is already in does not count. */

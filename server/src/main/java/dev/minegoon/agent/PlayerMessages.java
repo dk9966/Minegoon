@@ -78,7 +78,7 @@ public final class PlayerMessages {
         }
         if (looksLikeHarnessReason(internalReason) || internalReason.contains("timeout")
             || internalReason.contains("took more than")) {
-            return "Ran out of time on " + subject + ".";
+            return timeoutChat(subject);
         }
         String explained = explainLimit(internalReason);
         if (explained.equals(internalReason) && looksLikeInternalError(internalReason)) {
@@ -89,6 +89,30 @@ public final class PlayerMessages {
 
     public static String unexpectedFailure() {
         return "Something went wrong on my side — I'm okay, but I need to try again.";
+    }
+
+    private static String timeoutChat(String subject) {
+        String text = subject == null ? "" : subject.trim();
+        if (text.startsWith("\"") && text.endsWith("\"") && text.length() > 2) {
+            text = text.substring(1, text.length() - 1);
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (lower.contains("bridge") && lower.contains("gap")) {
+            return "I ran out of time finishing the bridge — want me to keep going?";
+        }
+        if (lower.contains("shelter") || lower.contains("enclosed")) {
+            return "I ran out of time on the shelter — want me to keep building?";
+        }
+        if (lower.contains("farmland") || lower.contains("wheat") || lower.contains("plant")) {
+            return "I ran out of time on the farm plot — want me to try again?";
+        }
+        if (lower.contains("follow") || lower.contains("marker")) {
+            return "I ran out of time keeping up — want me to try again?";
+        }
+        if (text.isBlank()) {
+            return "I ran out of time on that — want me to try again?";
+        }
+        return "I ran out of time on that — want me to try again?";
     }
 
     private static boolean looksLikeHarnessReason(String reason) {

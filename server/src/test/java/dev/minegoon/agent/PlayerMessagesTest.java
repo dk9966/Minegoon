@@ -29,7 +29,9 @@ class PlayerMessagesTest {
     @Test
     void hidesHarnessTimeoutsAndJavaErrors() {
         assertEquals("this took too long", PlayerMessages.explainLimit("harness trip timeout"));
-        assertTrue(PlayerMessages.workStopped("the job", "harness trip timeout").contains("Ran out of time"));
+        assertTrue(PlayerMessages.workStopped("the job", "harness trip timeout").contains("try again"));
+        assertTrue(PlayerMessages.workStopped("\"Bridge across the gap ahead\"", "harness trip timeout")
+            .contains("bridge"));
         assertFalse(PlayerMessages.workStopped("the job", "STONE_SWORD isn't a block type").contains("STONE_SWORD"));
     }
 

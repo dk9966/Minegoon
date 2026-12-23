@@ -625,7 +625,7 @@ public final class MissionTools {
                     return Receipt.confirmed("follow_entity", "Followed " + token + " within " + within
                         + " blocks while the mission stayed active.");
                 } catch (ActionFailed failed) {
-                    return Receipt.refused("follow_entity", failed.getMessage());
+                    return Receipt.refused("follow_entity", ToolFailures.message(failed));
                 }
             });
     }

@@ -233,7 +233,14 @@ public final class MissionRunner {
     /** Runs a call and saves its receipt. A finish or give_up that went through then ends the mission. */
     private void act(long id, ToolCall call, String by) {
         long started = System.nanoTime();
-        Receipt receipt = toolbox.run(call, mission(id));
+        Receipt receipt;
+        try {
+            receipt = toolbox.run(call, mission(id));
+        } catch (Cancelled stopped) {
+            receipt = Receipt.refused(call.name(), "Interrupted before it finished.");
+            close(id, call, receipt, by, (System.nanoTime() - started) / 1_000_000L);
+            throw stopped;
+        }
         long durationMs = (System.nanoTime() - started) / 1_000_000L;
         close(id, call, receipt, by, durationMs);
         if (!receipt.confirmed()) {

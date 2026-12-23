@@ -2,9 +2,11 @@ package dev.minegoon.actions;
 
 import dev.minegoon.ItemSet;
 import dev.minegoon.world.Pos;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
@@ -37,6 +39,29 @@ public final class Crafter {
         this.miner = miner;
         this.placer = placer;
         this.pickup = pickup;
+    }
+
+    /**
+     * Crafts one inventory-grid batch of {@code planks} from a matching log using the
+     * server's 2x2 recipes. Main thread. False when no recipe fits what is in the bag.
+     */
+    public static boolean craftPlanksInInventory(Player player, Material planks) {
+        if (!Tag.PLANKS.isTagged(planks)) {
+            return false;
+        }
+        Iterator<Recipe> recipes = Bukkit.recipeIterator();
+        while (recipes.hasNext()) {
+            Recipe recipe = recipes.next();
+            if (!planks.equals(recipe.getResult().getType()) || CraftingGrid.needsTable(recipe)) {
+                continue;
+            }
+            if (plan(player.getInventory(), recipe) == null) {
+                continue;
+            }
+            craftOnce(player, recipe);
+            return true;
+        }
+        return false;
     }
 
     public Receipt craft(List<Recipe> candidates, ItemSet output, int times) {

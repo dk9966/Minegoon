@@ -59,11 +59,21 @@ public final class MissionBoard {
     }
 
     public void setStatus(long id, Task.Status status, String reason) {
+        if (status.finished()) {
+            closeInterruptedCall(id, reason);
+        }
         db.update("UPDATE missions SET status = ?, reason = ?, finished_at = ? WHERE id = ?",
             status.name(), reason, status.finished() ? System.currentTimeMillis() : null, id);
         if (status.finished()) {
             mission(id).ifPresent(ended);
         }
+    }
+
+    private void closeInterruptedCall(long id, String reason) {
+        mission(id).flatMap(Mission::pending).ifPresent(line -> {
+            String detail = reason == null || reason.isBlank() ? "stopped before the tool finished" : reason.trim();
+            close(id, Receipt.refused(line.tool(), detail));
+        });
     }
 
     public void setPlan(long id, Mission.Plan plan) {

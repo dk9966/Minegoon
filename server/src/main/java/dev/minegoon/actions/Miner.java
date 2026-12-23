@@ -22,19 +22,24 @@ public final class Miner {
     }
 
     public Receipt mine(Pos pos) {
-        return mine(pos, false);
+        return mine(pos, false, false);
+    }
+
+    public Receipt mine(Pos pos, boolean throughWater) {
+        return mine(pos, throughWater, false);
     }
 
     /**
      * {@code throughWater} is for digging the block over a head that is already
      * under water. The water beside that block is the water the body is in, so
      * it is not a new flood. Lava still stops the break.
+     * {@code allowAdjacentWater} allows shallow surface water beside tillable blocks when opening a farm hole.
      */
-    public Receipt mine(Pos pos, boolean throughWater) {
+    public Receipt mine(Pos pos, boolean throughWater, boolean allowAdjacentWater) {
         String action = "mine " + pos;
         Material target;
         try {
-            target = body.main().call(() -> prepare(pos, throughWater));
+            target = body.main().call(() -> prepare(pos, throughWater, allowAdjacentWater));
         } catch (ActionFailed refused) {
             return Receipt.refused(action, refused.getMessage());
         }
@@ -62,7 +67,7 @@ public final class Miner {
     }
 
     /** Returns the block type to mine, null if there is nothing to mine, or throws if not allowed. */
-    private Material prepare(Pos pos, boolean throughWater) {
+    private Material prepare(Pos pos, boolean throughWater, boolean allowAdjacentWater) {
         Player player = body.player();
         Block block = pos.block(player.getWorld());
         // Vines are passable, but walking into them climbs. They still have to be broken.
@@ -81,8 +86,9 @@ public final class Miner {
             throw new ActionFailed("lava under " + name + " at " + pos);
         }
         if (throughWater ? Digging.lavaBeside(live, pos.x(), pos.y(), pos.z())
-                : Digging.floodsIfOpened(live, pos.x(), pos.y(), pos.z())) {
-            throw new ActionFailed("liquid behind " + name + " at " + pos);
+                : Digging.miningHazard(live, pos.x(), pos.y(), pos.z(), allowAdjacentWater)) {
+            String liquid = Digging.lavaBeside(live, pos.x(), pos.y(), pos.z()) ? "lava" : "water";
+            throw new ActionFailed(liquid + " behind " + name + " at " + pos);
         }
         Location center = block.getLocation().add(0.5, 0.5, 0.5);
         if (player.getEyeLocation().distance(center) > Goal.REACH + 0.5) {

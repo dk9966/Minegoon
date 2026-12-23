@@ -7,12 +7,14 @@ import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
+import dev.minegoon.actions.Receipt;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.bukkit.HeightMap;
@@ -146,8 +148,11 @@ public final class CropPlot {
         if (body.main().call(() -> hasMoistureNear(center, 4))) {
             return;
         }
+        if (existingWaterNearPatch(patch, 4)) {
+            return;
+        }
         returnToAnchor(tripAnchor, checkpoint);
-        Pos hole = digWaterHole(center, checkpoint);
+        Pos hole = digWaterHole(patch, checkpoint);
         fillBucketIfNeeded(tripAnchor, checkpoint);
         if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
             throw new ActionFailed("need a filled water bucket at the plot near " + center);
@@ -323,21 +328,54 @@ public final class CropPlot {
         }
     }
 
-    private Pos digWaterHole(Pos center, Checkpoint checkpoint) {
+    private boolean existingWaterNearPatch(PlotPatch patch, int radius) {
+        if (patch.tillable().size() < 4) {
+            return false;
+        }
+        Pos center = patch.center();
+        Pos water = nearestWater(center, radius);
+        return water != null && water.distanceSquared(center) <= radius * radius;
+    }
+
+    private Pos digWaterHole(PlotPatch patch, Checkpoint checkpoint) {
+        Set<Pos> tried = new HashSet<>();
+        List<Pos> candidates = new ArrayList<>();
+        candidates.add(patch.center());
+        candidates.addAll(patch.tillable());
+        String lastError = null;
+        for (Pos cell : candidates) {
+            if (!tried.add(cell)) {
+                continue;
+            }
+            checkpoint.check();
+            try {
+                return openWaterHoleCell(cell, checkpoint);
+            } catch (ActionFailed failed) {
+                lastError = failed.getMessage();
+            }
+        }
+        throw new ActionFailed(lastError == null ? "could not dig a water hole in the plot near " + patch.center()
+            : lastError);
+    }
+
+    private Pos openWaterHoleCell(Pos center, Checkpoint checkpoint) {
         Material there = body.main().call(() -> body.live().type(center.x(), center.y(), center.z()));
         if (Blocks.passable(there) || Blocks.water(there)) {
             return center;
         }
-        if (!isTillableGround(there) && there != Material.DIRT && there != Material.GRASS_BLOCK) {
+        if (!isTillableGround(there)) {
             throw new ActionFailed("cannot dig a water hole through " + ItemSet.key(there) + " at " + center);
         }
         Material below = body.main().call(() -> body.live().type(center.x(), center.y() - 1, center.z()));
         if (Blocks.passable(below) && !Blocks.water(below)) {
             throw new ActionFailed("water hole at " + center + " has no solid block below");
         }
-        checkpoint.check();
-        if (!miner.mine(center).confirmed()) {
-            throw new ActionFailed("could not dig a water hole at " + center);
+        boolean allowWater = isTillableGround(there);
+        Receipt dug = miner.mine(center, false, allowWater);
+        if (!dug.confirmed()) {
+            throw new ActionFailed(dug.observed() == null || dug.observed().isBlank()
+                ? "could not dig a water hole at " + center
+                : dug.observed());
         }
         Material after = body.main().call(() -> body.live().type(center.x(), center.y(), center.z()));
         if (!Blocks.passable(after)) {
