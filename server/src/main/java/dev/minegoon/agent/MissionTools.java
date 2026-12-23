@@ -101,12 +101,13 @@ public final class MissionTools {
     private final Interactor interactor;
     private final EntitySight entities;
     private final CropPlot cropPlot;
+    private final SkillProgress skillProgress;
 
     public MissionTools(Foreman foreman, RoutePlans routePlans, Foreman.Crew crew, MissionBoard missions,
                         Inspector inspector, Vision vision, Senses senses, Helper helper, Questions questions,
                         Reactions reactions, Predicate<String> knownBiome, Notebook notebook,
                         WorldTravel worldTravel, Builder builder, Interactor interactor, EntitySight entities,
-                        CropPlot cropPlot) {
+                        CropPlot cropPlot, SkillProgress skillProgress) {
         this.foreman = foreman;
         this.routePlans = routePlans;
         this.crew = crew;
@@ -124,6 +125,7 @@ public final class MissionTools {
         this.interactor = interactor;
         this.entities = entities;
         this.cropPlot = cropPlot;
+        this.skillProgress = skillProgress == null ? new SkillProgress() : skillProgress;
     }
 
     public List<Tool<Mission>> all() {
@@ -427,6 +429,7 @@ public final class MissionTools {
                 int length = args.number("length", 1, 16);
                 try {
                     Builder.BridgeResult result = builder.bridgeGap(axis, length, block, checkpoint());
+                    skillProgress.recordBridge(result.spansOverAir());
                     return Receipt.confirmed("bridge_gap", "Bridged " + result.spansOverAir() + " blocks along "
                         + result.direction() + ".");
                 } catch (ActionFailed failed) {
@@ -501,6 +504,7 @@ public final class MissionTools {
                 Pos center = homeFeet(mission);
                 try {
                     int placed = builder.buildHollowBox(center, radius, height, block, checkpoint());
+                    skillProgress.recordHollowShelterBuilt();
                     return Receipt.confirmed("build_hollow_box", "Built hollow shelter with " + placed + " "
                         + ItemSet.key(block) + " blocks around " + center + ".");
                 } catch (ActionFailed failed) {
@@ -524,6 +528,7 @@ public final class MissionTools {
                 Pos anchor = homeFeet(mission);
                 try {
                     int planted = cropPlot.setup(anchor, plots, radius, seed, checkpoint());
+                    skillProgress.recordCropPlot(planted);
                     return Receipt.confirmed("setup_crop_plot", "Planted " + planted + " " + ItemSet.key(seed)
                         + " within " + radius + " blocks of " + anchor + ".");
                 } catch (ActionFailed failed) {

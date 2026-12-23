@@ -217,7 +217,7 @@ public final class Builder {
                     + (SHELTER_BUDGET_MS / 1000) + "s");
             }
         };
-        Pos base = new Pos(center.x(), center.y(), center.z());
+        Pos base = body.main().call(() -> shelterBase(center));
         List<List<Pos>> layers = ShelterBuild.layers(base.x(), base.y(), base.z(), radius, height);
         int shellCells = layers.stream().mapToInt(List::size).sum();
         ensureBlocks(material, budget, shellCells);
@@ -264,6 +264,14 @@ public final class Builder {
         return placed;
     }
 
+    private Pos shelterBase(Pos feetCenter) {
+        int ground = soilSurfaceY(body.live(), feetCenter.x(), feetCenter.z(), feetCenter.y());
+        if (ground == Integer.MIN_VALUE) {
+            return feetCenter;
+        }
+        return new Pos(feetCenter.x(), ground, feetCenter.z());
+    }
+
     private void clearShelterInterior(Pos base, int radius, int height, Checkpoint checkpoint) {
         int cx = base.x();
         int cy = base.y();
@@ -281,18 +289,32 @@ public final class Builder {
 
     private void clearInteriorCell(Pos cell, Checkpoint checkpoint) {
         Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-        if (there.isAir() || Blocks.passable(there)) {
-            if (!there.isAir() && body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
-                miner.mine(cell);
-            }
+        if (there.isAir()) {
             return;
         }
-        if (body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))
-            && (CropPlot.isFoliage(there) || Tag.LEAVES.isTagged(there) || there == Material.SHORT_GRASS
-            || there == Material.TALL_GRASS || there == Material.VINE || Tag.REPLACEABLE.isTagged(there))) {
+        if (Tag.PLANKS.isTagged(there) || Tag.LOGS.isTagged(there)) {
+            return;
+        }
+        if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
+            return;
+        }
+        if (isNaturalTerrain(there) || CropPlot.isFoliage(there) || Tag.LEAVES.isTagged(there)
+            || there == Material.SHORT_GRASS || there == Material.TALL_GRASS || there == Material.VINE
+            || Tag.REPLACEABLE.isTagged(there) || Blocks.passable(there)) {
             checkpoint.check();
             miner.mine(cell);
         }
+    }
+
+    static boolean isNaturalTerrain(Material type) {
+        if (type.isAir()) {
+            return false;
+        }
+        return type == Material.DIRT || type == Material.GRASS_BLOCK || type == Material.STONE
+            || type == Material.COBBLESTONE || type == Material.GRAVEL || type == Material.SAND
+            || type == Material.DEEPSLATE || type == Material.TUFF || type == Material.MUD
+            || type == Material.ROOTED_DIRT || type == Material.COARSE_DIRT
+            || Tag.DIRT.isTagged(type);
     }
 
     private static int soilSurfaceY(dev.minegoon.world.BlockReader live, int x, int z, int aroundY) {

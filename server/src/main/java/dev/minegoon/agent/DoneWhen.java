@@ -6,7 +6,8 @@ import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.spawn.Helper;
-import dev.minegoon.harness.HarnessVerifier;
+import dev.minegoon.world.BlockReader;
+import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Structures;
 import java.util.Locale;
 import java.util.Set;
@@ -32,12 +33,17 @@ public final class DoneWhen {
     private final Helper helper;
     private final Inspector inspector;
     private final Structures structures;
+    private final SkillProgress progress;
+    private final java.util.function.Supplier<BlockReader> live;
 
-    public DoneWhen(MainThread main, Helper helper, Inspector inspector, Structures structures) {
+    public DoneWhen(MainThread main, Helper helper, Inspector inspector, Structures structures,
+                    SkillProgress progress, java.util.function.Supplier<BlockReader> live) {
         this.main = main;
         this.helper = helper;
         this.inspector = inspector;
         this.structures = structures;
+        this.progress = progress == null ? new SkillProgress() : progress;
+        this.live = live == null ? () -> null : live;
     }
 
     public boolean met(Check check, Mission mission) {
@@ -92,14 +98,21 @@ public final class DoneWhen {
         }
         String key = id.toLowerCase(Locale.ROOT);
         Location home = mission.home();
+        BlockReader world = live.get();
+        Location feet = self.getLocation();
+        int hx = home == null ? feet.getBlockX() : home.getBlockX();
+        int hy = home == null ? feet.getBlockY() : home.getBlockY();
+        int hz = home == null ? feet.getBlockZ() : home.getBlockZ();
         return switch (key) {
             case "deliver_logs" -> droppedNear(home, ItemSet.of(Material.OAK_LOG)) >= 4;
-            case "starter_shelter", "gap_bridge", "crop_plot", "follow_anchor", "hostile_cleared" ->
-                home != null && HarnessVerifier.run(helper, key.equals("starter_shelter") ? "starter_shelter"
-                    : key.equals("gap_bridge") ? "gap_bridge"
-                    : key.equals("crop_plot") ? "crop_plot"
-                    : key.equals("follow_anchor") ? "follow_anchor" : "hostile_cleared", home).isEmpty();
-            case "bridge_gap" -> home != null && HarnessVerifier.run(helper, "gap_bridge", home).isEmpty();
+            case "bridge_gap", "gap_bridge" -> progress.bridgeSpansOverAir() >= 2
+                && world != null && GameplayMilestones.bridgeSpansOpenAir(world, hx, hy, hz);
+            case "starter_shelter" -> progress.hollowShelterBuilt()
+                && world != null && GameplayMilestones.starterShelterAround(world, hx, hy, hz, Material.OAK_PLANKS);
+            case "crop_plot" -> progress.cropPlotsPlanted() >= 4
+                && world != null && GameplayMilestones.cropPlotAround(world, hx, hy, hz);
+            case "follow_anchor" -> GameplayMilestones.followEvidence(progress);
+            case "hostile_cleared" -> false;
             case "ender_dragon", "end_kill_dragon" -> dragonSlain(self);
             case "stronghold" -> !structures.inSight(Set.of("stronghold")).isEmpty();
             case "nether_fortress" -> !structures.inSight(Set.of("nether_fortress")).isEmpty();

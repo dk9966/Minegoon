@@ -8,6 +8,7 @@ import dev.minegoon.agent.FrontDesk;
 import dev.minegoon.agent.GearTools;
 import dev.minegoon.agent.Inbox;
 import dev.minegoon.agent.MissionRunner;
+import dev.minegoon.agent.SkillProgress;
 import dev.minegoon.agent.MissionTools;
 import dev.minegoon.agent.Questions;
 import dev.minegoon.agent.Reactions;
@@ -549,10 +550,13 @@ public final class Session {
         Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, tunneler, fighter);
         Crafter crafter = new Crafter(body, miner, placer, pickup);
         mover.craftBoatsWith(new Shipwright(body, new Planner(shared.cookbook()), crafter));
+        SkillProgress skillProgress = new SkillProgress();
+        Homecoming homecoming = new Homecoming(body, mover, tunneler, pickup, fighter, retreat.homeward());
+        homecoming.attachSkillProgress(skillProgress);
         Foreman.Crew crew = new Foreman.Crew(
             gatherer,
             crafter,
-            new Homecoming(body, mover, tunneler, pickup, fighter, retreat.homeward()),
+            homecoming,
             retreat,
             new Farmer(body, mover, miner, pickup, retreat, vision, prospector),
             new Farmhand(body, mover, pickup, retreat),
@@ -598,12 +602,18 @@ public final class Session {
         Interactor interactor = new Interactor(body, mover, miner);
         CropPlot cropPlot = new CropPlot(body, mover, miner, interactor);
         EntitySight entitySight = new EntitySight(main, helper);
+        DoneWhen doneWhen = new DoneWhen(main, helper, inspector, structures, skillProgress, body::live);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
-                reactions, Names::biome, notebook, worldTravel, structural, interactor, entitySight, cropPlot).all(),
-            senses::state, new DoneWhen(main, helper, inspector, structures)::met, helper::say, System::currentTimeMillis,
+                reactions, Names::biome, notebook, worldTravel, structural, interactor, entitySight, cropPlot,
+                skillProgress).all(),
+            senses::state, doneWhen::met, helper::say, System::currentTimeMillis,
             helper::name, fires, notebook, supervisor,
-            () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());
+            () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty(),
+            () -> {
+                mover.clearRouteMemory();
+                skillProgress.clear();
+            });
         foreman.runMissionsWith(runner::run);
         helper.onDeath(spot -> {
             diedAt = Bukkit.getCurrentTick();

@@ -10,6 +10,7 @@ import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
 import dev.minegoon.jobs.Step;
+import dev.minegoon.agent.SkillProgress;
 import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Goal;
@@ -44,6 +45,7 @@ public final class Homecoming {
     private final Pickup pickup;
     private final Fighter fighter;
     private final Checkpoint homeward;
+    private SkillProgress skillProgress;
 
     public Homecoming(Body body, Mover mover, Tunneler tunneler, Pickup pickup, Fighter fighter,
                       Checkpoint homeward) {
@@ -53,6 +55,10 @@ public final class Homecoming {
         this.pickup = pickup;
         this.fighter = fighter;
         this.homeward = homeward;
+    }
+
+    public void attachSkillProgress(SkillProgress progress) {
+        this.skillProgress = progress;
     }
 
     /**
@@ -103,12 +109,18 @@ public final class Homecoming {
             }
             Pos feet = body.main().call(() -> Pos.of(body.player().getLocation()));
             if (!feet.equals(lastFeet)) {
+                if (skillProgress != null) {
+                    skillProgress.addFollowPathBlocks(Math.sqrt(distanceSquared(feet, lastFeet)));
+                }
                 lastFeet = feet;
                 lastProgress = System.currentTimeMillis();
             }
             Pos aim = Pos.of(target);
             double distSq = distanceSquared(feet, aim);
             if (distSq <= hold * hold) {
+                if (skillProgress != null) {
+                    skillProgress.recordFollowNearSample();
+                }
                 body.main().sleep(1);
                 continue;
             }

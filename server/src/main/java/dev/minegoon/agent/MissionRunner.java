@@ -135,6 +135,7 @@ public final class MissionRunner {
     private final Notebook notebook;
     private final Supervisor supervisor;
     private final Supplier<Optional<Location>> here;
+    private final Runnable onMissionStart;
 
     /**
      * {@code tools} are what the helper can do; the runner adds write_plan,
@@ -144,13 +145,13 @@ public final class MissionRunner {
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
                          LongSupplier clock, Supplier<String> helperName, ModelFires fires) {
         this(model, agent, missions, tools, state, met, say, clock, helperName, fires, null, null,
-            Optional::empty);
+            Optional::empty, () -> { });
     }
 
     public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
                          LongSupplier clock, Supplier<String> helperName, ModelFires fires, Notebook notebook,
-                         Supervisor supervisor, Supplier<Optional<Location>> here) {
+                         Supervisor supervisor, Supplier<Optional<Location>> here, Runnable onMissionStart) {
         this.model = model;
         this.agent = agent;
         this.missions = missions;
@@ -165,10 +166,12 @@ public final class MissionRunner {
         this.notebook = notebook;
         this.supervisor = supervisor;
         this.here = here == null ? Optional::empty : here;
+        this.onMissionStart = onMissionStart == null ? () -> { } : onMissionStart;
     }
 
     /** Runs a mission until it ends, pauses, or the worker is interrupted. */
     public void run(long id) {
+        onMissionStart.run();
         try {
             carryOn(mission(id));
             while (turn(mission(id))) {
