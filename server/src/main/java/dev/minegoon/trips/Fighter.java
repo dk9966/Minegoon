@@ -5,7 +5,6 @@ import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Placer;
-import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.spawn.FakePlayer.Controls;
 import dev.minegoon.world.Blocks;
@@ -79,9 +78,8 @@ public final class Fighter {
     private static final int MAX_TICKS = 20 * 90;
     private static final int STALLED_TICKS = 20 * 10;
     private static final double LOST = 32;
-    /** Lab defend tasks: stay near trip spawn while fighting. */
-    private static final int GUARD_ZONE = 16;
-    private static final int GUARD_LEASH = 18;
+    /** Default stay-near-anchor radius while {@link #defend()} is clearing hostiles. */
+    private static final int DEFAULT_DEFEND_LEASH = 16;
     /** Getaways and fights in one defence before the trip carries on. */
     private static final int MAX_ROUNDS = 8;
     /** Walks round to a monster the fight cannot reach straight on, before letting it go. */
@@ -118,10 +116,24 @@ public final class Fighter {
     private volatile int escapes;
     /** How many getaways each mob still in the world has been run from. */
     private final Map<UUID, Integer> shaken = new ConcurrentHashMap<>();
+    /** Blocks from trip spawn hostiles may be chased during {@link #defend()}; 0 means no zone leash. */
+    private int zoneLeashRadius;
 
     public Fighter(Body body, Mover mover) {
         this.body = body;
         this.mover = mover;
+    }
+
+    /**
+     * Limits how far {@link #defend()} and zone fights chase hostiles from {@link Helper#spawnPoint()}.
+     * {@link #defend()} uses {@link #DEFAULT_DEFEND_LEASH} when this is still zero.
+     */
+    public void setZoneLeash(int blocks) {
+        zoneLeashRadius = Math.max(0, blocks);
+    }
+
+    public void clearZoneLeash() {
+        zoneLeashRadius = 0;
     }
 
     /** True while a fight has the helper's body. Reflexes stay out of the way. */
@@ -154,6 +166,18 @@ public final class Fighter {
      * Worker thread.
      */
     public void defend() {
+        int savedLeash = zoneLeashRadius;
+        if (zoneLeashRadius <= 0) {
+            zoneLeashRadius = DEFAULT_DEFEND_LEASH;
+        }
+        try {
+            defendRounds();
+        } finally {
+            zoneLeashRadius = savedLeash;
+        }
+    }
+
+    private void defendRounds() {
         for (int round = 0; round < MAX_ROUNDS; round++) {
             Odds odds = body.main().call(this::sizeUp);
             if (odds == null) {
@@ -197,7 +221,7 @@ public final class Fighter {
             .map(LivingEntity.class::cast)
             .filter(foe -> Bestiary.hostileTo(self, foe)
                 && (huntingMe(self, foe) || foe.getLocation().distance(at) <= CLOSE))
-            .filter(foe -> !guardZoneActive() || guard == null || foe.getLocation().distance(guard) <= GUARD_ZONE + 2)
+            .filter(foe -> !guardZoneActive() || guard == null || foe.getLocation().distance(guard) <= zoneLeashRadius + 2)
             .filter(self::hasLineOfSight)
             .toList();
         if (foes.isEmpty()) {
@@ -485,7 +509,7 @@ public final class Fighter {
         if (anchor == null || anchor.getWorld() == null) {
             return want;
         }
-        double max = GUARD_LEASH;
+        double max = zoneLeashRadius + 2;
         double dx = dirX;
         double dz = dirZ;
         double len = Math.hypot(dx, dz);
@@ -509,11 +533,11 @@ public final class Fighter {
         }
         Location anchor = defendAnchor();
         return anchor != null && anchor.getWorld() != null && anchor.getWorld().equals(self.getWorld())
-            && self.getLocation().distance(anchor) > GUARD_LEASH;
+            && self.getLocation().distance(anchor) > zoneLeashRadius + 2;
     }
 
-    private static boolean guardZoneActive() {
-        return HarnessLab.hostilesSpawned() > 0;
+    private boolean guardZoneActive() {
+        return zoneLeashRadius > 0 && defendAnchor() != null;
     }
 
     /** One fight's state. Every method runs on the main thread. */

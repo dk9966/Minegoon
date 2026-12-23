@@ -26,6 +26,8 @@ import org.bukkit.block.data.type.Farmland;
 public final class CropPlot {
 
     private static final int MAX_RADIUS = 3;
+    private static final int WATER_NEAR = 3;
+    private static final int WATER_FAR = 48;
     private static final Set<Material> SOIL = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK, Material.FARMLAND);
 
     private final Body body;
@@ -171,20 +173,49 @@ public final class CropPlot {
         if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)) > 0)) {
             return;
         }
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
-                for (int dy = -1; dy <= 1; dy++) {
+        if (body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
+            return;
+        }
+        Pos water = nearestWater(anchor, WATER_NEAR);
+        if (water == null) {
+            water = nearestWater(anchor, WATER_FAR);
+        }
+        if (water == null) {
+            return;
+        }
+        if (water.distanceSquared(anchor) > 9) {
+            if (!mover.walk(Goal.near(water, 2), checkpoint)) {
+                throw new ActionFailed("could not reach water at " + water);
+            }
+            interactor.useBucket(water, false, checkpoint);
+            returnToAnchor(anchor, checkpoint);
+            return;
+        }
+        interactor.useBucket(water, false, checkpoint);
+    }
+
+    private Pos nearestWater(Pos anchor, int radius) {
+        Pos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = -2; dy <= 2; dy++) {
                     int x = anchor.x() + dx;
                     int y = anchor.y() + dy;
                     int z = anchor.z() + dz;
                     if (!body.main().call(() -> Blocks.water(body.live().type(x, y, z)))) {
                         continue;
                     }
-                    interactor.useBucket(new Pos(x, y, z), false, checkpoint);
-                    return;
+                    Pos cell = new Pos(x, y, z);
+                    double dist = cell.distanceSquared(anchor);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        best = cell;
+                    }
                 }
             }
         }
+        return best;
     }
 
     private void pourSourceNear(Pos soil, Checkpoint checkpoint) {

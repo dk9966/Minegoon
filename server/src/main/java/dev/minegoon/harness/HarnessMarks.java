@@ -53,17 +53,6 @@ public final class HarnessMarks {
         return id != null && !id.isBlank() && CHECKS.contains(id.toLowerCase(Locale.ROOT));
     }
 
-    /** Harness structural goals the game already satisfied (chat check or in-world deliver counts). */
-    public static boolean goalSatisfied(String id, Helper helper, Location anchor) {
-        if (checkEmitted(id)) {
-            return true;
-        }
-        if ("deliver_logs".equalsIgnoreCase(id) && helper != null && helper.player() != null && anchor != null) {
-            return HarnessLab.deliverBenchmarkMet(helper.player().getWorld(), anchor);
-        }
-        return false;
-    }
-
     public static void advancement(Helper helper, String advancementKey) {
         if (advancementKey == null || advancementKey.isBlank()) {
             return;

@@ -199,12 +199,30 @@ public final class Builder {
         return placed;
     }
 
-    static int scoreGap(dev.minegoon.world.BlockReader types, int feetX, int floorY, int feetZ, int dx, int dz,
+    static boolean standClear(dev.minegoon.world.BlockReader types, int x, int floorY, int z) {
+        return Blocks.passable(types.type(x, floorY + 1, z)) && Blocks.passable(types.type(x, floorY + 2, z));
+    }
+
+    /** Air or fluid beside a solid lip with a drop of at least two blocks. */
+    static boolean isGapStep(dev.minegoon.world.BlockReader types, int lipX, int floorY, int lipZ, int dx, int dz) {
+        int ax = lipX + dx;
+        int az = lipZ + dz;
+        Material step = types.type(ax, floorY, az);
+        if (!Blocks.passable(step) && !Blocks.water(step)) {
+            return false;
+        }
+        return openDropBelow(types, ax, floorY, az) >= 2;
+    }
+
+    static int gapAlong(dev.minegoon.world.BlockReader types, int lipX, int floorY, int lipZ, int dx, int dz,
                         int length) {
+        if (!isGapStep(types, lipX, floorY, lipZ, dx, dz)) {
+            return 0;
+        }
         int air = 0;
         for (int step = 1; step <= length; step++) {
-            int x = feetX + dx * step;
-            int z = feetZ + dz * step;
+            int x = lipX + dx * step;
+            int z = lipZ + dz * step;
             if (openDropBelow(types, x, floorY, z) >= 2) {
                 air++;
             } else if (!Blocks.passable(types.type(x, floorY, z)) && !Blocks.water(types.type(x, floorY, z))) {
@@ -212,6 +230,11 @@ public final class Builder {
             }
         }
         return air;
+    }
+
+    static int scoreGap(dev.minegoon.world.BlockReader types, int feetX, int floorY, int feetZ, int dx, int dz,
+                        int length) {
+        return gapAlong(types, feetX, floorY, feetZ, dx, dz, length);
     }
 
     /** Air or fluid cells straight down from the floor block; solid floor counts from one below. */
@@ -254,18 +277,21 @@ public final class Builder {
                 if (Blocks.passable(floor) || Blocks.water(floor)) {
                     continue;
                 }
-                if (openDropBelow(live, x, floorY, z) < 2) {
+                if (!standClear(live, x, floorY, z)) {
                     continue;
                 }
-                int spans = scoreGap(live, x, floorY, z, d[0], d[1], length);
-                if (spans < 1) {
-                    continue;
-                }
-                Pos stand = new Pos(x, floorY + 1, z);
-                GapEdge edge = new GapEdge(stand, d[0], d[1], spans);
-                if (best == null || spans > best.airSpans()
-                    || spans == best.airSpans() && stand.distanceSquared(feet) < best.stand().distanceSquared(feet)) {
-                    best = edge;
+                for (int[] face : dirs) {
+                    int spans = gapAlong(live, x, floorY, z, face[0], face[1], length);
+                    if (spans < 1) {
+                        continue;
+                    }
+                    Pos stand = new Pos(x, floorY + 1, z);
+                    GapEdge edge = new GapEdge(stand, face[0], face[1], spans);
+                    if (best == null || spans > best.airSpans()
+                        || spans == best.airSpans() && stand.distanceSquared(feet) < best.stand().distanceSquared(
+                        feet)) {
+                        best = edge;
+                    }
                 }
             }
         }

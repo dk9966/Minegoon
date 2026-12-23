@@ -2,14 +2,19 @@ package dev.minegoon.agent;
 
 import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread;
-import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
 import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.spawn.Helper;
+import dev.minegoon.world.Structures;
+import java.util.Locale;
+import java.util.Set;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World.Environment;
+import org.bukkit.entity.EnderDragon;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 
 /**
@@ -19,14 +24,18 @@ import org.bukkit.entity.Player;
  */
 public final class DoneWhen {
 
+    private static final int DELIVER_RADIUS = 8;
+
     private final MainThread main;
     private final Helper helper;
     private final Inspector inspector;
+    private final Structures structures;
 
-    public DoneWhen(MainThread main, Helper helper, Inspector inspector) {
+    public DoneWhen(MainThread main, Helper helper, Inspector inspector, Structures structures) {
         this.main = main;
         this.helper = helper;
         this.inspector = inspector;
+        this.structures = structures;
     }
 
     public boolean met(Check check, Mission mission) {
@@ -39,10 +48,8 @@ public final class DoneWhen {
                 if (inspector.have(items) >= check.count()) {
                     yield true;
                 }
-                if (HarnessMarks.goalSatisfied("deliver_logs", helper, mission.home())) {
-                    yield true;
-                }
-                yield false;
+                Location target = where(check.player(), mission);
+                yield target != null && droppedNear(target, items) >= check.count();
             }
             case NEAR -> main.call(() -> {
                 Player self = helper.player();
@@ -69,9 +76,41 @@ public final class DoneWhen {
                     default -> self.getWorld().getName().equalsIgnoreCase(check.dimension());
                 };
             });
-            case MILESTONE -> HarnessMarks.emitted(check.item()) || HarnessMarks.checkEmitted(check.item())
-                || HarnessMarks.goalSatisfied(check.item(), helper, mission.home());
+            case MILESTONE -> main.call(() -> milestoneMet(check.item(), mission));
         };
+    }
+
+    private boolean milestoneMet(String id, Mission mission) {
+        if (id == null || id.isBlank()) {
+            return false;
+        }
+        Player self = helper.player();
+        if (self == null) {
+            return false;
+        }
+        String key = id.toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "deliver_logs" -> droppedNear(mission.home(), ItemSet.of(Material.OAK_LOG)) >= 4;
+            case "ender_dragon", "end_kill_dragon" -> self.getWorld().getEntitiesByClass(EnderDragon.class).stream()
+                .allMatch(EnderDragon::isDead);
+            case "stronghold" -> !structures.inSight(Set.of("stronghold")).isEmpty();
+            case "nether_fortress" -> !structures.inSight(Set.of("nether_fortress")).isEmpty();
+            case "nether", "nether_portal" -> self.getWorld().getEnvironment() == Environment.NETHER;
+            default -> false;
+        };
+    }
+
+    private int droppedNear(Location at, ItemSet items) {
+        if (at == null || at.getWorld() == null) {
+            return 0;
+        }
+        int total = 0;
+        for (Item dropped : at.getWorld().getNearbyEntitiesByType(Item.class, at, DELIVER_RADIUS)) {
+            if (items.contains(dropped.getItemStack().getType())) {
+                total += dropped.getItemStack().getAmount();
+            }
+        }
+        return total;
     }
 
     private static Location where(String name, Mission mission) {

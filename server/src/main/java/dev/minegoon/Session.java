@@ -601,7 +601,7 @@ public final class Session {
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
                 reactions, Names::biome, notebook, worldTravel, structural, interactor, entitySight, cropPlot).all(),
-            senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
+            senses::state, new DoneWhen(main, helper, inspector, structures)::met, helper::say, System::currentTimeMillis,
             helper::name, fires, notebook, supervisor,
             () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());
         foreman.runMissionsWith(runner::run);

@@ -316,7 +316,10 @@ public final class MissionTools {
             Fights the nearest creature of a kind in sight until one of them is dead. Only when the player asked \
             for it or a hunt needs it: on its own the helper runs from monsters, which keeps it alive.""", """
             {"type": "object", "properties": {
-              "creature": {"type": "string", "description": "An entity id, such as zombie or cow"}
+              "creature": {"type": "string", "description": "An entity id, such as zombie or cow"},
+              "leash_radius": {"type": "integer", "minimum": 4, "maximum": 48,
+                "description": "Stay within this many blocks of trip start while fighting (defend-zone style)"},
+              "max_distance": {"type": "integer", "minimum": 4, "maximum": 48, "description": "Alias for leash_radius"}
             }, "required": ["creature"]}""", (args, mission) -> {
                 String name = args.text("creature");
                 NamespacedKey key = NamespacedKey.fromString(name.toLowerCase(Locale.ROOT));
@@ -334,7 +337,22 @@ public final class MissionTools {
                 if (seen.isEmpty()) {
                     return Receipt.refused("fight", "No " + name + " in sight.");
                 }
-                Fighter.Tally tally = crew.fighter().fight(seen.getFirst());
+                int leash = args.number("leash_radius", 0, 48, 0);
+                if (leash == 0) {
+                    leash = args.number("max_distance", 0, 48, 0);
+                }
+                Fighter fighter = crew.fighter();
+                if (leash > 0) {
+                    fighter.setZoneLeash(leash);
+                }
+                Fighter.Tally tally;
+                try {
+                    tally = fighter.fight(seen.getFirst());
+                } finally {
+                    if (leash > 0) {
+                        fighter.clearZoneLeash();
+                    }
+                }
                 if (tally.won()) {
                     return Receipt.confirmed("fight", "Killed the " + name + ".");
                 }
