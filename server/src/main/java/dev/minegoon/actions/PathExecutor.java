@@ -65,7 +65,7 @@ public final class PathExecutor {
     private static final double OFF_ROUTE_FAR = 3;
     private static final int STEP_SLACK = 100;
     private static final int MAX_DIGS = 12;
-    private static final int FLAKY_FAILS = 2;
+    private static final int FLAKY_FAILS = 3;
     private static final int MAX_UNTRUSTED = 512;
     /** Closer than this to the centre, the 0.6-wide body is wholly inside its column, so nothing beside it catches it going up or down. */
     private static final double CENTERED = 0.15;
@@ -215,6 +215,7 @@ public final class PathExecutor {
                     Receipt receipt = miner.mine(dig.cell());
                     if (!receipt.confirmed()) {
                         refused.add(dig.cell());
+                        flaky(dig.cell());
                         return gaveUp(receipt.toString());
                     }
                 }

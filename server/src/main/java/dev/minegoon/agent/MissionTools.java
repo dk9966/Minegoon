@@ -20,6 +20,7 @@ import dev.minegoon.planner.Planner;
 import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Builder;
+import dev.minegoon.trips.CropPlot;
 import dev.minegoon.trips.EntitySight;
 import dev.minegoon.trips.FarmBuilder;
 import dev.minegoon.trips.Fighter;
@@ -99,11 +100,13 @@ public final class MissionTools {
     private final Builder builder;
     private final Interactor interactor;
     private final EntitySight entities;
+    private final CropPlot cropPlot;
 
     public MissionTools(Foreman foreman, RoutePlans routePlans, Foreman.Crew crew, MissionBoard missions,
                         Inspector inspector, Vision vision, Senses senses, Helper helper, Questions questions,
                         Reactions reactions, Predicate<String> knownBiome, Notebook notebook,
-                        WorldTravel worldTravel, Builder builder, Interactor interactor, EntitySight entities) {
+                        WorldTravel worldTravel, Builder builder, Interactor interactor, EntitySight entities,
+                        CropPlot cropPlot) {
         this.foreman = foreman;
         this.routePlans = routePlans;
         this.crew = crew;
@@ -120,12 +123,14 @@ public final class MissionTools {
         this.builder = builder;
         this.interactor = interactor;
         this.entities = entities;
+        this.cropPlot = cropPlot;
     }
 
     public List<Tool<Mission>> all() {
         List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
             fight(), buildMobFarm(), planPreview(), buildNetherPortal(), followEnderEye(), activateEndPortal(),
-            placeBlock(), bridgeGap(), fillBox(), useItemOnBlock(), tillSoil(), plantCrop(), useBucket(),
+            placeBlock(), bridgeGap(), fillBox(), buildHollowBox(), setupCropPlot(), useItemOnBlock(), tillSoil(),
+            plantCrop(), useBucket(),
             nearbyEntities(), followEntity(), senses.lookAroundTool(), senses.inventoryTool(), senses.spawnerProfilerTool(),
             say(), askPlayer(questions, reactions, Questions.WAIT)));
         if (notebook != null) {
@@ -364,7 +369,7 @@ public final class MissionTools {
               "block": {"type": "string", "description": "Block id to bridge with, such as cobblestone"}
             }, "required": ["length", "block"]}""", (args, mission) -> {
                 Material block = blockMaterial(args.text("block"));
-                String axis = args.text("axis", "east");
+                String axis = args.text("axis", "");
                 int length = args.number("length", 1, 16);
                 try {
                     int placed = builder.bridgeGap(axis, length, block, checkpoint());
@@ -422,6 +427,52 @@ public final class MissionTools {
                     return Receipt.confirmed("use_item_on_block", "Used " + ItemSet.key(item) + " on " + cell + ".");
                 } catch (ActionFailed failed) {
                     return Receipt.refused("use_item_on_block", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> buildHollowBox() {
+        return Tool.of("build_hollow_box", """
+            Builds a hollow shelter with walls, south doorway gap, and roof around where the trip started — faster and \
+            more reliable than fill_box for starter shelters. Places blocks bottom-up with verified coverage.""", """
+            {"type": "object", "properties": {
+              "block": {"type": "string"},
+              "radius": {"type": "integer", "minimum": 2, "maximum": 5},
+              "height": {"type": "integer", "minimum": 2, "maximum": 5}
+            }, "required": ["block"]}""", (args, mission) -> {
+                Material block = blockMaterial(args.text("block"));
+                int radius = args.number("radius", 2, 5, 3);
+                int height = args.number("height", 2, 5, 3);
+                Pos center = homeFeet(mission);
+                try {
+                    int placed = builder.buildHollowBox(center, radius, height, block, checkpoint());
+                    return Receipt.confirmed("build_hollow_box", "Built hollow shelter with " + placed + " "
+                        + ItemSet.key(block) + " blocks around " + center + ".");
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("build_hollow_box", failed.getMessage());
+                }
+            });
+    }
+
+    private Tool<Mission> setupCropPlot() {
+        return Tool.of("setup_crop_plot", """
+            Within a few blocks of where the trip started: place or use water, till farmland, and plant crops on each \
+            plot. Prefer this over roaming for distant natural water.""", """
+            {"type": "object", "properties": {
+              "seed": {"type": "string", "description": "Such as wheat_seeds"},
+              "plots": {"type": "integer", "minimum": 1, "maximum": 9},
+              "radius": {"type": "integer", "minimum": 1, "maximum": 3}
+            }, "required": ["seed"]}""", (args, mission) -> {
+                Material seed = args.item("seed");
+                int plots = args.number("plots", 1, 9, 4);
+                int radius = args.number("radius", 1, 3, 3);
+                Pos anchor = homeFeet(mission);
+                try {
+                    int planted = cropPlot.setup(anchor, plots, radius, seed, checkpoint());
+                    return Receipt.confirmed("setup_crop_plot", "Planted " + planted + " " + ItemSet.key(seed)
+                        + " within " + radius + " blocks of " + anchor + ".");
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("setup_crop_plot", failed.getMessage());
                 }
             });
     }
@@ -497,21 +548,24 @@ public final class MissionTools {
     private Tool<Mission> followEntity() {
         return Tool.of("follow_entity", """
             Follows any entity (player, armor stand, mob, …) matched by short id, custom name, or type, staying \
-            within range while it moves. Use nearby_entities first when unsure of the target. Not for players you \
-            can name in come_to — either works for players.""", """
+            within range while it moves. For escorts and moving markers, omit seconds so the follow runs continuously \
+            until the mission ends — do not pass a time limit. Use nearby_entities first when unsure of the target. \
+            Not for players you can name in come_to — either works for players.""", """
             {"type": "object", "properties": {
               "entity": {"type": "string", "description": "Name, type id, or uuid prefix from nearby_entities"},
               "within": {"type": "integer", "minimum": 2, "maximum": 16},
-              "seconds": {"type": "integer", "minimum": 5, "maximum": 300}
+              "seconds": {"type": "integer", "minimum": 0, "maximum": 600,
+                "description": "Leave out for continuous follow; only use a positive cap when the player asked for one"}
             }, "required": ["entity"]}""", (args, mission) -> {
                 String token = args.text("entity");
                 int within = args.number("within", 2, 16, 8);
-                int seconds = args.number("seconds", 5, 300, 45);
+                int seconds = args.number("seconds", 0, 600, 0);
                 UUID id = entities.resolve(token).orElseThrow(() -> new Args.Refused("no entity matches " + token));
                 try {
-                    crew.homecoming().followEntity(id, within, seconds, checkpoint());
+                    crew.homecoming().followEntity(id, within, seconds, () -> mission.status() == Task.Status.ACTIVE,
+                        checkpoint());
                     return Receipt.confirmed("follow_entity", "Followed " + token + " within " + within
-                        + " blocks for " + seconds + " seconds.");
+                        + " blocks while the mission stayed active.");
                 } catch (ActionFailed failed) {
                     return Receipt.refused("follow_entity", failed.getMessage());
                 }
@@ -688,6 +742,11 @@ public final class MissionTools {
                     answer.cancel(false);
                 }
             });
+    }
+
+    private static Pos homeFeet(Mission mission) {
+        return new Pos((int) Math.floor(mission.homeX()), (int) Math.floor(mission.homeY()),
+            (int) Math.floor(mission.homeZ()));
     }
 
     private static Pos spot(Args args) {

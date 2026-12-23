@@ -18,6 +18,7 @@ import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.SurvivalPlace;
 import dev.minegoon.trips.Builder;
+import dev.minegoon.trips.CropPlot;
 import dev.minegoon.trips.EntitySight;
 import dev.minegoon.trips.Interactor;
 import dev.minegoon.actions.Pickup;
@@ -593,12 +594,13 @@ public final class Session {
         supervisor = new Supervisor(helper, notebook, board, fighter::engaged, fighter::running,
             System::currentTimeMillis);
         WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper, miner, tunneler);
-        Builder structural = new Builder(body, mover, survivalPlace);
+        Builder structural = new Builder(body, mover, survivalPlace, miner);
         Interactor interactor = new Interactor(body, mover);
+        CropPlot cropPlot = new CropPlot(body, mover, miner, interactor);
         EntitySight entitySight = new EntitySight(main, helper);
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
-                reactions, Names::biome, notebook, worldTravel, structural, interactor, entitySight).all(),
+                reactions, Names::biome, notebook, worldTravel, structural, interactor, entitySight, cropPlot).all(),
             senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
             helper::name, fires, notebook, supervisor,
             () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());

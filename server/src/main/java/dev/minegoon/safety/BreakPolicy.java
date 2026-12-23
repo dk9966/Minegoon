@@ -2,6 +2,7 @@ package dev.minegoon.safety;
 
 import dev.minegoon.Database;
 import dev.minegoon.world.BlockReader;
+import dev.minegoon.trips.CropPlot;
 import dev.minegoon.world.Blocks;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,6 +37,8 @@ public final class BreakPolicy {
     private final Map<String, Material> placed = new ConcurrentHashMap<>();
     private final Bases bases = new Bases((world, x, y, z, type) -> type == placed.get(key(world, x, y, z)));
     private volatile boolean gentle;
+    /** With {@link #gentle}, foliage on a bridge approach may still be cleared. */
+    private volatile boolean foliageBreaks;
 
     public BreakPolicy(Database db, Zones zones) {
         this.db = db;
@@ -57,6 +60,9 @@ public final class BreakPolicy {
             return false;
         }
         if (gentle) {
+            if (foliageBreaks && CropPlot.isFoliage(material)) {
+                return true;
+            }
             return Blocks.crop(material) && Blocks.ripe(world.data(x, y, z));
         }
         if (material == placed.get(key(world.world(), x, y, z)) || zones.allows(world.world(), x, z)) {
@@ -102,7 +108,24 @@ public final class BreakPolicy {
      */
     public Scope gentle() {
         gentle = true;
-        return () -> gentle = false;
+        foliageBreaks = false;
+        return () -> {
+            gentle = false;
+            foliageBreaks = false;
+        };
+    }
+
+    /**
+     * Sneak-bridging: routes may not bridge or pillar, but vines, leaves, and
+     * other passable clutter on the path may be broken.
+     */
+    public Scope bridgeApproach() {
+        gentle = true;
+        foliageBreaks = true;
+        return () -> {
+            gentle = false;
+            foliageBreaks = false;
+        };
     }
 
     public boolean isGentle() {

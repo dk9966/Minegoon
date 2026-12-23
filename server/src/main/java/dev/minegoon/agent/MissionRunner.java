@@ -93,10 +93,11 @@ public final class MissionRunner {
         follow_ender_eye with the eyes you hold — walk toward each throw, do not mine stone for filler work.
         For the End use activate_end_portal. To bring items back to spawn after a deep trip, use come_to — not
         another get_items diamond run.
-        For building and bridging in place, use place_block, bridge_gap, and fill_box (hollow true for walled shelters)
-        — not build_mob_farm or build_nether_portal. For farming beside water, use use_bucket: pour true places water
-        from a water_bucket (you get an empty bucket back), pour false scoops a water source into a water_bucket,
-        then till_soil and plant_crop. For armor stands and moving markers, call nearby_entities then follow_entity;
+        For starter shelters use build_hollow_box around the trip start, not fill_box. Bridge gaps with bridge_gap
+        (omit axis to auto-detect the span direction). For crop tasks use setup_crop_plot within three blocks of the
+        trip start before individual till_soil or plant_crop; you may still use use_bucket to pour or scoop water.
+        For armor stands and moving markers, call nearby_entities then follow_entity with no seconds argument so it
+        keeps running until the mission ends or the harness check passes — never pass seconds: 60 on an escort.
         come_to only names online players.
         Give get_items a search only when the player said how or where to look. Never strip or branch mine for ores.
         The helper should never die. Every turn, before anything else, read its health, food, the food points it

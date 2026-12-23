@@ -11,6 +11,7 @@ import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
+import dev.minegoon.world.VoidEdge;
 import dev.minegoon.world.Terrain;
 import dev.minegoon.world.Traits;
 import dev.minegoon.world.WorldView;
@@ -173,6 +174,9 @@ public final class Mover {
     /** Jumps and puts a throwaway block underfoot. False when the helper ends up no higher. */
     public boolean pillar() {
         Pos feet = settle();
+        if (body.main().call(() -> VoidEdge.exposed(body.live(), body.world(), feet))) {
+            return false;
+        }
         return follow(new Step(Move.PILLAR, feet, feet.offset(0, 1, 0), Costs.JUMP + Costs.PLACE, true))
             && settle().y() > feet.y();
     }
@@ -345,9 +349,31 @@ public final class Mover {
         if (at == Material.LAVA || under == Material.LAVA || Blocks.harmful(at) || Blocks.harmful(under)) {
             return false;
         }
+        if (steepDrop(live, feet)) {
+            return false;
+        }
         int floor = traits(live, feet.offset(0, -1, 0));
         boolean wet = has(traits(live, feet), WATER);
         return (has(floor, STANDABLE) || wet) && !has(traits(live, feet.offset(0, 1, 0)), WATER);
+    }
+
+    /** False when stepping onto {@code feet} would walk off a drop of four or more blocks. */
+    private static boolean steepDrop(BlockReader live, Pos feet) {
+        int x = feet.x();
+        int z = feet.z();
+        int y = feet.y();
+        if (!Blocks.passable(live.type(x, y, z))) {
+            return false;
+        }
+        int drop = 0;
+        for (int dy = 1; dy <= 6; dy++) {
+            Material below = live.type(x, y - dy, z);
+            if (!Blocks.passable(below) && !Blocks.water(below)) {
+                break;
+            }
+            drop++;
+        }
+        return drop >= 4;
     }
 
     private static int traits(BlockReader live, Pos cell) {

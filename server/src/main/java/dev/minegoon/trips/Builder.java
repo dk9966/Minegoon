@@ -5,6 +5,7 @@ import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Hands;
+import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.SurvivalPlace;
 import dev.minegoon.spawn.FakePlayer;
@@ -26,42 +27,58 @@ public final class Builder {
     private static final int MAX_BRIDGE = 16;
     private static final int MAX_FILL = 512;
     private static final int MAX_FILL_PASSES = 12;
+    private static final int SHELTER_RADIUS = 3;
+    private static final int SHELTER_HEIGHT = 3;
     private static final FakePlayer.Controls SNEAK_STILL = new FakePlayer.Controls(0, 0, false, false, true);
+    private static final double PLACE_REACH = 4.2;
 
     private final Body body;
     private final Mover mover;
     private final SurvivalPlace place;
+    private final Miner miner;
 
-    public Builder(Body body, Mover mover, SurvivalPlace place) {
+    public Builder(Body body, Mover mover, SurvivalPlace place, Miner miner) {
         this.body = body;
         this.mover = mover;
         this.place = place;
+        this.miner = miner;
     }
 
     /** Walks near {@code cell} and places {@code material} there once. */
     public void placeBlock(Pos cell, Material material, Checkpoint checkpoint) {
         walkToPlace(cell, checkpoint);
+        clearBlockingFoliage(cell, checkpoint);
         if (!body.main().call(() -> place.place(cell, material))) {
             throw new ActionFailed("could not place " + ItemSet.key(material) + " at " + cell);
         }
+        verifyBlock(cell, material);
     }
 
     /**
      * From the helper's feet, places solid blocks along {@code axis} (+/- x/z) on the
      * floor level, stepping forward and sneaking at the edge so each span crosses air.
+     * When {@code axis} is blank, picks the direction with the widest air gap ahead.
      */
     public int bridgeGap(String axis, int length, Material material, Checkpoint checkpoint) {
         if (length < 1 || length > MAX_BRIDGE) {
             throw new ActionFailed("bridge length must be 1.." + MAX_BRIDGE);
         }
-        int dx = 0;
-        int dz = 0;
-        switch (axis.toLowerCase(Locale.ROOT)) {
-            case "east", "+x", "x" -> dx = 1;
-            case "west", "-x" -> dx = -1;
-            case "south", "+z", "z" -> dz = 1;
-            case "north", "-z" -> dz = -1;
-            default -> throw new ActionFailed("axis is east, west, north, or south");
+        int dx;
+        int dz;
+        if (axis == null || axis.isBlank()) {
+            int[] picked = detectGapDirection(length);
+            dx = picked[0];
+            dz = picked[1];
+        } else {
+            dx = 0;
+            dz = 0;
+            switch (axis.toLowerCase(Locale.ROOT)) {
+                case "east", "+x", "x" -> dx = 1;
+                case "west", "-x" -> dx = -1;
+                case "south", "+z", "z" -> dz = 1;
+                case "north", "-z" -> dz = -1;
+                default -> throw new ActionFailed("axis is east, west, north, or south");
+            }
         }
         Pos feet = mover.feet();
         int floorY = feet.y() - 1;
@@ -69,6 +86,7 @@ public final class Builder {
         for (int step = 1; step <= length; step++) {
             checkpoint.check();
             Pos cell = new Pos(feet.x() + dx * step, floorY, feet.z() + dz * step);
+            clearBlockingFoliage(cell.offset(0, 1, 0), checkpoint);
             if (spansAir(cell)) {
                 overAir++;
                 continue;
@@ -86,6 +104,28 @@ public final class Builder {
             throw new ActionFailed("bridge placed no spans over air");
         }
         return overAir;
+    }
+
+    /**
+     * Hollow starter shelter centered on {@code center}: walls, south doorway gap, roof
+     * from edges inward. Verifies wall and roof coverage before returning.
+     */
+    public int buildHollowBox(Pos center, int radius, int height, Material material, Checkpoint checkpoint) {
+        if (radius < 2 || radius > 6 || height < 2 || height > 6) {
+            throw new ActionFailed("shelter radius 2..6, height 2..6");
+        }
+        int placed = 0;
+        for (Pos cell : ShelterBuild.cells(center.x(), center.y(), center.z(), radius, height)) {
+            Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+            if (there == material) {
+                continue;
+            }
+            checkpoint.check();
+            placeBlock(cell, material, checkpoint);
+            placed++;
+        }
+        verifyShelter(center, radius, height, material);
+        return placed;
     }
 
     /**
@@ -149,6 +189,102 @@ public final class Builder {
         return placed;
     }
 
+    static int scoreGap(dev.minegoon.world.BlockReader types, int feetX, int floorY, int feetZ, int dx, int dz,
+                        int length) {
+        int air = 0;
+        for (int step = 1; step <= length; step++) {
+            int x = feetX + dx * step;
+            int z = feetZ + dz * step;
+            if (openDropBelow(types, x, floorY, z) >= 2) {
+                air++;
+            } else if (!Blocks.passable(types.type(x, floorY, z)) && !Blocks.water(types.type(x, floorY, z))) {
+                break;
+            }
+        }
+        return air;
+    }
+
+    /** Air or fluid cells straight down from the floor block; solid floor counts from one below. */
+    static int openDropBelow(dev.minegoon.world.BlockReader types, int x, int floorY, int z) {
+        Material floor = types.type(x, floorY, z);
+        int start = (Blocks.passable(floor) || Blocks.water(floor)) ? floorY : floorY - 1;
+        int depth = 0;
+        for (int y = start; y >= start - 16; y--) {
+            Material there = types.type(x, y, z);
+            if (!Blocks.passable(there) && !Blocks.water(there)) {
+                break;
+            }
+            depth++;
+        }
+        return depth;
+    }
+
+    private int[] detectGapDirection(int length) {
+        return body.main().call(() -> {
+            Pos feet = mover.feet();
+            int floorY = feet.y() - 1;
+            var live = body.live();
+            int best = -1;
+            int bdx = 1;
+            int bdz = 0;
+            int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (int[] d : dirs) {
+                int score = scoreGap(live, feet.x(), floorY, feet.z(), d[0], d[1], length);
+                if (score > best) {
+                    best = score;
+                    bdx = d[0];
+                    bdz = d[1];
+                }
+            }
+            if (best < 1) {
+                throw new ActionFailed("no gap detected ahead — stand at the ledge facing the span");
+            }
+            return new int[] {bdx, bdz};
+        });
+    }
+
+    private void verifyBlock(Pos cell, Material material) {
+        Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        if (there != material) {
+            throw new ActionFailed("placed " + ItemSet.key(material) + " at " + cell + " but world shows "
+                + ItemSet.key(there));
+        }
+    }
+
+    private void verifyShelter(Pos center, int radius, int height, Material material) {
+        int walls = 0;
+        int roof = 0;
+        int cx = center.x();
+        int cy = center.y();
+        int cz = center.z();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                boolean edge = Math.abs(dx) == radius || Math.abs(dz) == radius;
+                for (int dy = 0; dy < height; dy++) {
+                    int x = cx + dx;
+                    int y = cy + dy;
+                    int z = cz + dz;
+                    Material there = body.main().call(() -> body.live().type(x, y, z));
+                    if (edge && dy < height - 1 && there == material) {
+                        walls++;
+                    }
+                    if (dy == height - 1 && there == material) {
+                        roof++;
+                    }
+                }
+            }
+        }
+        int perimeter = (radius * 2 + 1) * 4 - 4;
+        int minWalls = (int) (perimeter * (height - 1) * 0.8);
+        int minRoof = (int) ((radius * 2 + 1) * (radius * 2 + 1) * 0.7);
+        if (walls < minWalls) {
+            throw new ActionFailed("shelter walls incomplete (" + walls + " of ~" + minWalls + ")");
+        }
+        if (roof < minRoof) {
+            throw new ActionFailed("shelter roof incomplete (" + roof + " of ~" + minRoof + ")");
+        }
+    }
+
     private boolean spansAir(Pos floor) {
         return body.main().call(() -> {
             Material there = body.live().type(floor.x(), floor.y(), floor.z());
@@ -168,7 +304,8 @@ public final class Builder {
 
     private void bridgeOne(Pos cell, Material material, int dx, int dz, Checkpoint checkpoint) {
         Pos stand = cell.offset(-dx, 1, -dz);
-        try (var noPlace = body.policy().gentle()) {
+        clearBlockingFoliage(stand, checkpoint);
+        try (var noPlace = body.policy().bridgeApproach()) {
             if (!mover.walk(Goal.near(stand, 1.2), checkpoint)) {
                 throw new ActionFailed("could not reach the edge to bridge at " + cell);
             }
@@ -184,6 +321,7 @@ public final class Builder {
             if (body.main().call(() -> place.place(cell, material))) {
                 int after = body.main().call(() -> Hands.count(body.player(), ItemSet.of(material)));
                 if (after < before || spansAir(cell)) {
+                    verifyBlock(cell, material);
                     return;
                 }
             }
@@ -192,13 +330,44 @@ public final class Builder {
         throw new ActionFailed("could not bridge at " + cell);
     }
 
+    private void clearBlockingFoliage(Pos cell, Checkpoint checkpoint) {
+        Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        if (!CropPlot.isFoliage(there)) {
+            return;
+        }
+        if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
+            return;
+        }
+        checkpoint.check();
+        if (!miner.mine(cell).confirmed()) {
+            throw new ActionFailed("could not clear " + ItemSet.key(there) + " blocking " + cell);
+        }
+    }
+
     private void walkToPlace(Pos cell, Checkpoint checkpoint) {
         Pos stand = cell.offset(0, 1, 0);
+        clearBlockingFoliage(stand, checkpoint);
+        if (body.main().call(() -> inPlaceReach(cell))) {
+            return;
+        }
         if (!mover.walk(Goal.reach(cell), checkpoint)) {
             if (!mover.walk(Goal.near(stand, 2.5), checkpoint)) {
                 throw new ActionFailed("could not reach " + cell + " to place a block");
             }
         }
+    }
+
+    private boolean inPlaceReach(Pos cell) {
+        Player player = body.player();
+        if (player == null) {
+            return false;
+        }
+        Location eye = player.getEyeLocation();
+        Location target = cell.feet(player.getWorld()).add(0.5, 0.5, 0.5);
+        double distance = eye.distance(target);
+        return distance <= PLACE_REACH
+            && dev.minegoon.world.Sight.clearIgnoring(body.live(), eye.getX(), eye.getY(), eye.getZ(),
+            target.getX(), target.getY(), target.getZ(), cell.x(), cell.y(), cell.z());
     }
 
     private static void LookToward(Player player, Pos cell, int dx, int dz) {
@@ -210,4 +379,5 @@ public final class Builder {
             -Math.atan2(target.getY() - eye.getY(), Math.hypot(target.getX() - eye.getX(), target.getZ() - eye.getZ())));
         FakePlayer.face(player, yaw, pitch);
     }
+
 }
