@@ -77,7 +77,7 @@ public final class MinegoonPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new ChatListener(main, sessions), this);
         HarnessLab.install(this);
         getServer().getPluginManager().registerEvents(new HarnessAdvancementListener(sessions), this);
-        getServer().getPluginManager().registerEvents(new HarnessCombatListener(), this);
+        getServer().getPluginManager().registerEvents(new HarnessCombatListener(sessions), this);
         PluginCommand command = Objects.requireNonNull(getCommand("minegoon"));
         command.setExecutor(executor(settings));
         command.setTabCompleter(executor(settings));

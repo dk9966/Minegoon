@@ -4,6 +4,7 @@ import dev.minegoon.spawn.Helper;
 import dev.minegoon.world.Blocks;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
@@ -45,6 +46,7 @@ public final class HarnessVerifier {
             case "crop_plot" -> cropErrors(player.getWorld(), anchor);
             case "follow_anchor" -> followErrors(player, anchor);
             case "hostile_cleared" -> hostileErrors(player.getWorld(), anchor);
+            case "deliver_logs" -> deliverErrors(player, anchor);
             default -> List.of("unknown harness check " + id);
         };
         if (errors.isEmpty()) {
@@ -188,6 +190,27 @@ public final class HarnessVerifier {
         Location patrol = HarnessLab.patrolLocation(player.getWorld());
         if (patrol != null && player.getLocation().distance(patrol) > FOLLOW_RADIUS) {
             errors.add("ended " + Math.round(player.getLocation().distance(patrol)) + " blocks from moving marker");
+        }
+        return errors;
+    }
+
+    /** Real item drops from bring_back/deliver at the trip anchor, not a spoofable chat line. */
+    private static List<String> deliverErrors(Player player, Location anchor) {
+        List<String> errors = new ArrayList<>();
+        if (HarnessLab.deliverMaterial() == null) {
+            errors.add("deliver benchmark not configured in trip harness");
+            return errors;
+        }
+        int radius = HarnessLab.deliverRadius();
+        int need = HarnessLab.deliverNeed();
+        int dropped = HarnessLab.countTaggedDeliveries(player.getWorld(), anchor, radius);
+        if (dropped < need) {
+            errors.add("tagged deliveries " + dropped + " need " + need + " "
+                + HarnessLab.deliverMaterial().name().toLowerCase(Locale.ROOT) + " at anchor");
+        }
+        if (player.getLocation().distance(anchor) > radius) {
+            errors.add("ended " + Math.round(player.getLocation().distance(anchor))
+                + " blocks from delivery anchor (radius " + radius + ")");
         }
         return errors;
     }

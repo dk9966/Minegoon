@@ -412,8 +412,12 @@ tasks:
           item: oak_log
           spot: spawn
           kit: [stone_axe:1, bread:4]
+          setup:
+            harness:
+              deliver: {item: oak_log, count: 4, radius: 8}
           said: chop four oak logs from nearby trees, return to where you started, and hand them over with bring_back
-          done_spec: {kind: deliver_near, item: oak_log, count: 4, radius: 8}
+          done_spec: {kind: harness_check, id: deliver_logs}
+          harness_verify: deliver_logs
 
   general-defend-zone:
     group: general-suite

@@ -12,12 +12,15 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.Material;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -41,6 +44,9 @@ public final class HarnessLab {
     private static int nearPatrolSamples;
     private static int hostilesSpawned;
     private static int hostilesKilled;
+    private static Material deliverMaterial;
+    private static int deliverNeed;
+    private static int deliverRadius = 8;
 
     private HarnessLab() {
     }
@@ -59,6 +65,9 @@ public final class HarnessLab {
         nearPatrolSamples = 0;
         hostilesSpawned = 0;
         hostilesKilled = 0;
+        deliverMaterial = null;
+        deliverNeed = 0;
+        deliverRadius = 8;
     }
 
     public static void begin(Helper helper, JsonObject harness, Location tripAnchor) {
@@ -95,6 +104,18 @@ public final class HarnessLab {
                 spawnHostiles(world, tripAnchor, element.getAsJsonObject());
             }
         }
+        if (harness.has("deliver")) {
+            JsonObject deliver = harness.getAsJsonObject("deliver");
+            String id = deliver.get("item").getAsString();
+            deliverMaterial = Material.matchMaterial(id);
+            if (deliverMaterial == null) {
+                deliverMaterial = Material.matchMaterial(id.toUpperCase(Locale.ROOT));
+            }
+            deliverNeed = deliver.get("count").getAsInt();
+            if (deliver.has("radius")) {
+                deliverRadius = deliver.get("radius").getAsInt();
+            }
+        }
         lastTracked = player.getLocation().clone();
         trackTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> track(player), TRACK_INTERVAL_TICKS,
             TRACK_INTERVAL_TICKS);
@@ -124,6 +145,50 @@ public final class HarnessLab {
         hostilesKilled++;
     }
 
+    /** Tags item entities the helper drops at the trip anchor during a deliver benchmark. */
+    public static void tagDeliveryDrop(Item item, ItemStack stack) {
+        if (deliverMaterial == null || anchor == null || plugin == null || stack.getType() != deliverMaterial) {
+            return;
+        }
+        if (!item.getWorld().equals(anchor.getWorld())) {
+            return;
+        }
+        item.getPersistentDataContainer().set(harnessDropKey(), PersistentDataType.BYTE, (byte) 1);
+    }
+
+    static int deliverNeed() {
+        return deliverNeed;
+    }
+
+    static int deliverRadius() {
+        return deliverRadius;
+    }
+
+    static Material deliverMaterial() {
+        return deliverMaterial;
+    }
+
+    static int countTaggedDeliveries(World world, Location origin, int radius) {
+        if (deliverMaterial == null || origin == null || world == null) {
+            return 0;
+        }
+        NamespacedKey key = harnessDropKey();
+        int total = 0;
+        for (Entity entity : world.getNearbyEntities(origin, radius, radius, radius)) {
+            if (!(entity instanceof Item dropped)) {
+                continue;
+            }
+            if (!dropped.getPersistentDataContainer().has(key, PersistentDataType.BYTE)) {
+                continue;
+            }
+            if (dropped.getItemStack().getType() != deliverMaterial) {
+                continue;
+            }
+            total += dropped.getItemStack().getAmount();
+        }
+        return total;
+    }
+
     public static boolean isHarnessMob(Entity entity) {
         if (plugin == null) {
             return false;
@@ -134,6 +199,10 @@ public final class HarnessLab {
 
     private static NamespacedKey harnessMobKey() {
         return new NamespacedKey(plugin, "harness_mob");
+    }
+
+    private static NamespacedKey harnessDropKey() {
+        return new NamespacedKey(plugin, "harness_drop");
     }
 
   public static Location patrolLocation(World world) {

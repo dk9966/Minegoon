@@ -9,6 +9,7 @@ import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
 import dev.minegoon.jobs.Step;
+import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import java.util.UUID;
@@ -224,6 +225,7 @@ public final class Homecoming {
         Location from = player.getEyeLocation().subtract(0, 0.3, 0);
         Vector toward = target.toVector().subtract(from.toVector()).normalize().multiply(0.3);
         Item item = player.getWorld().dropItem(from, stack);
+        HarnessLab.tagDeliveryDrop(item, stack);
         item.setVelocity(toward);
         item.setPickupDelay(PICKUP_DELAY);
         if (owner != null) {
