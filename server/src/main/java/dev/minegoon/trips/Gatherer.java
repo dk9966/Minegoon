@@ -102,6 +102,15 @@ public final class Gatherer {
         if (minable.isEmpty()) {
             throw new ActionFailed("I don't have a tool that can harvest " + ItemSet.of(step.blocks()).name());
         }
+        mover.setFragileStoneGatherWalk(body.main().call(() -> fragileStoneGatherWalk(step)));
+        try {
+            gatherLoop(step, target, minable);
+        } finally {
+            mover.setFragileStoneGatherWalk(false);
+        }
+    }
+
+    private void gatherLoop(Step.Gather step, int target, Set<Material> minable) {
         Deque<Pos> candidates = new ArrayDeque<>();
         Checkpoint checkpoint = digging(minable, () -> !candidates.isEmpty());
         Prospector.Search search = prospector.search(step);
@@ -203,7 +212,14 @@ public final class Gatherer {
      */
     public void forage() {
         body.main().run(() -> Arms.holdForHunt(body.player()));
-        Checkpoint checkpoint = retreat.ignoringHunger();
+        long deadline = System.currentTimeMillis() + ForagePolicies.MAX_FORAGE_MS;
+        Checkpoint checkpoint = () -> {
+            retreat.ignoringHunger().check();
+            if (System.currentTimeMillis() > deadline) {
+                throw new ActionFailed("gave up looking for food after "
+                    + (ForagePolicies.MAX_FORAGE_MS / 1000) + " seconds");
+            }
+        };
         Prospector.Search search = prospector.search("animals to eat", MEALS.stream().map(Prospector::key).toList());
         while (!body.main().call(() -> Vitals.of(body.player()).fed())) {
             checkpoint.check();
@@ -216,6 +232,13 @@ public final class Gatherer {
                 glance.run();
                 if (body.main().call(() -> Food.any(body.player()))) {
                     continue;
+                }
+                if (body.main().call(() -> ForagePolicies.openOceanBiome(vision.biomeHere()))) {
+                    Pos inland = nearestLandBiomePatch();
+                    if (inland != null && mover.walk(Goal.near(inland, 3), checkpoint)) {
+                        continue;
+                    }
+                    break;
                 }
                 search.next(checkpoint);
                 continue;
@@ -566,12 +589,16 @@ public final class Gatherer {
     }
 
     private boolean walkTo(Goal goal, Step.Gather step, Checkpoint checkpoint) {
-        if (fragileStoneGatherWalk(step)) {
-            try (var gentle = body.policy().gentle()) {
-                return mover.walk(goal, checkpoint);
-            }
-        }
         return mover.walk(goal, checkpoint);
+    }
+
+    private Pos nearestLandBiomePatch() {
+        Pos feet = mover.feet();
+        return vision.biomes().stream()
+            .filter(patch -> !ForagePolicies.openOceanBiome(patch.biome()))
+            .min(Comparator.comparingDouble(patch -> patch.at().distanceSquared(feet)))
+            .map(Vision.Patch::at)
+            .orElse(null);
     }
 
     /** Wooden or gold pick routes must not dig through stone just to reach ore. */
@@ -684,6 +711,9 @@ public final class Gatherer {
         Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
         if (type != Material.IRON_ORE && type != Material.DEEPSLATE_IRON_ORE) {
             return true;
+        }
+        if (mover.avoidingPillars() && candidate.pos().y() > mover.feet().y() + 1) {
+            return false;
         }
         int feet = mover.feet().y();
         if (feet <= 32) {

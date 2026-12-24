@@ -20,6 +20,7 @@ import dev.minegoon.world.path.Costs;
 import dev.minegoon.world.path.Kit;
 import dev.minegoon.world.path.Move;
 import dev.minegoon.world.path.Path;
+import dev.minegoon.world.path.PillarPolicy;
 import dev.minegoon.world.path.Pathfinder;
 import dev.minegoon.world.path.Step;
 import java.util.HashSet;
@@ -65,6 +66,8 @@ public final class Mover {
     private volatile boolean boatless;
     /** A pillar step stalled; replan without pillars for the rest of this walk. */
     private boolean avoidPillar;
+    /** {@link dev.minegoon.trips.Gatherer} stone runs: routes must not dig through rock. */
+    private boolean fragileStoneGatherWalk;
     private final RouteMemory routeMemory = new RouteMemory();
 
     public Mover(Body body, Miner miner, Placer placer) {
@@ -85,6 +88,11 @@ public final class Mover {
         return avoidPillar || routeMemory.avoidPillar();
     }
 
+  /** While true, {@link #walk} uses gentle break rules so a wooden pick is not spent clearing paths. */
+    public void setFragileStoneGatherWalk(boolean fragileStoneGatherWalk) {
+        this.fragileStoneGatherWalk = fragileStoneGatherWalk;
+    }
+
     /** From now on a route may take a boat made on the way. */
     public void craftBoatsWith(Boatwright boatwright) {
         this.boatwright = boatwright;
@@ -102,6 +110,15 @@ public final class Mover {
      * again without boats. The walk ends out of the boat.
      */
     public boolean walk(Goal goal, Checkpoint checkpoint) {
+        if (fragileStoneGatherWalk) {
+            try (var gentle = body.policy().gentle()) {
+                return walkLegs(goal, checkpoint);
+            }
+        }
+        return walkLegs(goal, checkpoint);
+    }
+
+    private boolean walkLegs(Goal goal, Checkpoint checkpoint) {
         boatless = false;
         avoidPillar = routeMemory.avoidPillar();
         Lookahead ahead = new Lookahead(goal);
@@ -119,6 +136,8 @@ public final class Mover {
             Path path = ahead.take(start);
             if (path == null) {
                 path = plan(start, goal, favored, body.main().call(() -> Boating.ridden(body.player()) != null));
+            } else if (pathUsesBlockedPillars(path)) {
+                path = plan(start, goal, favored, body.main().call(() -> Boating.ridden(body.player()) != null));
             }
             if (path != null && rows(path) && !body.main().call(this::boatToHand)) {
                 boatless = !boatwright.make() || !body.main().call(this::boatToHand);
@@ -133,6 +152,7 @@ public final class Mover {
                     if (hadPillar || executor.pillarsBlockedForWalk()) {
                         avoidPillar = true;
                         routeMemory.setAvoidPillar(true);
+                        ahead.invalidate();
                     }
                     favored = cells(walking);
                 }
@@ -322,8 +342,8 @@ public final class Mover {
             boolean gentle = body.policy().isGentle();
             double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
             int blocks = gentle ? 0 : BuildingBlocks.countInInventory(player);
-            boolean pillars = blocks > 0 && goal.allowPillar() && !avoidPillar && !routeMemory.avoidPillar()
-                && !executor.pillarsBlockedForWalk();
+            boolean pillars = PillarPolicy.allowPillars(blocks, goal.allowPillar(),
+                !avoidPillar && !routeMemory.avoidPillar() && !executor.pillarsBlockedForWalk());
             Kit kit = new Kit(blocks,
                 !gentle && player.getInventory().contains(Material.WATER_BUCKET), true, boat, aboard,
                 player.getRemainingAir(), pillars);
@@ -429,6 +449,13 @@ public final class Mover {
         return Traits.of(live.type(cell.x(), cell.y(), cell.z()));
     }
 
+    private boolean pathUsesBlockedPillars(Path path) {
+        if (path == null || !avoidingPillars()) {
+            return false;
+        }
+        return path.steps().stream().anyMatch(step -> step.move() == Move.PILLAR);
+    }
+
     /** The next leg, planned on its own thread while this one is walked. */
     private final class Lookahead {
         private final Goal goal;
@@ -440,9 +467,19 @@ public final class Mover {
         }
 
         void begin(Pos from, Set<Pos> favored, boolean aboard) {
+            if (avoidingPillars()) {
+                return;
+            }
             this.from = from;
             this.next = CompletableFuture.supplyAsync(() -> plan(from, goal, favored, aboard),
                 task -> Thread.ofVirtual().start(task));
+        }
+
+        void invalidate() {
+            if (next != null) {
+                next.cancel(true);
+                next = null;
+            }
         }
 
         /** The leg planned from {@code at}, or null when none was planned from there. */
@@ -453,7 +490,11 @@ public final class Mover {
                 return null;
             }
             try {
-                return planned.join();
+                Path path = planned.join();
+                if (pathUsesBlockedPillars(path)) {
+                    return null;
+                }
+                return path;
             } catch (CompletionException e) {
                 return null;
             }

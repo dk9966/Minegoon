@@ -570,9 +570,13 @@ public final class PathExecutor {
             Pos floor = step.floor();
             if (step.move() == Move.PILLAR) {
                 Pos underfoot = step.from().offset(0, -1, 0);
-                if (!FakePlayer.grounded(player) || !has(traits(live, underfoot), STANDABLE)) {
-                    return failStep(step, "pillar",
-                        "pillar needs solid ground underfoot at " + underfoot + ", not air for " + step);
+                if (!FakePlayer.grounded(player)) {
+                    return GO;
+                }
+                if (!has(traits(live, underfoot), STANDABLE)) {
+                    blockPillarsNow();
+                    return new Failed("pillar needs solid ground underfoot at " + underfoot + " ("
+                        + name(live, underfoot) + "), not air for " + step);
                 }
             }
             if (atStart && floor != null && step.move() != Move.PILLAR && missingFloor(live, step, floor)) {
