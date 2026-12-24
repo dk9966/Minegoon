@@ -3,6 +3,7 @@ package dev.minegoon.trips;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Mover;
+import dev.minegoon.actions.WalkBudget;
 import dev.minegoon.jobs.Step;
 import dev.minegoon.knowledge.Knowledge;
 import dev.minegoon.knowledge.Knowledge.Find;
@@ -160,12 +161,19 @@ public final class Prospector {
         }
         List<String> spoken = names.stream().map(knowledge::canonical).distinct()
             .map(name -> name.replace('_', ' ')).toList();
-        return search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), names);
+        Find find = names.isEmpty()
+            ? Find.ANYWHERE
+            : orders.over(lessons.apply(knowledge.canonical(names.getFirst()), knowledge.find(names)));
+        if (step instanceof Step.Gather gather && ShallowCobbleProspectPolicy.shallowCobbleGather(gather)) {
+            find = ShallowCobbleProspectPolicy.adjustFind(find);
+        }
+        return new Search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), find,
+            step instanceof Step.Gather gather && ShallowCobbleProspectPolicy.shallowCobbleGather(gather));
     }
 
     public Search search(String what, List<String> names) {
         String subject = names.isEmpty() ? what : knowledge.canonical(names.getFirst());
-        return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))));
+        return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))), false);
     }
 
     /** What the player asked for about how to search, until the task ends. */
@@ -261,6 +269,7 @@ public final class Prospector {
     public final class Search {
         private final String what;
         private final Find find;
+        private final boolean shallowCobble;
         private final List<Pos> been;
         private final List<Pos> unreached = new ArrayList<>();
         private int missesHere;
@@ -271,9 +280,10 @@ public final class Prospector {
         private Pos pocketCenter;
         private int movesInPocket;
 
-        private Search(String what, Find find) {
+        private Search(String what, Find find, boolean shallowCobble) {
             this.what = what;
             this.find = find;
+            this.shallowCobble = shallowCobble;
             this.been = visits.computeIfAbsent(what, key -> new ArrayList<>());
         }
 
@@ -489,6 +499,9 @@ public final class Prospector {
                     && tunneler.up(Math.min(find.best(), feet.y() + STAIRS), STAIRS, checkpoint)) {
                 return true;
             }
+            if (shallowCobble && feet.y() < ShallowCobbleProspectPolicy.MIN_PROSPECT_Y) {
+                return false;
+            }
             if (find.best() != null && feet.y() <= find.best() + 2) {
                 return false;
             }
@@ -497,6 +510,9 @@ public final class Prospector {
             openings.removeIf(inland().negate());
             openings.forEach(Prospector.this::rememberOpening);
             openings.removeIf(pos -> pos.y() < find.low());
+            if (shallowCobble) {
+                openings.removeIf(pos -> !ShallowCobbleProspectPolicy.allowCaveTarget(feet, pos));
+            }
             Comparator<Pos> down = worthTheWalk(feet, pos -> feet.y() - pos.y());
             openings.sort(down);
             List<Pos> deeper = openings.stream().filter(pos -> pos.y() <= feet.y() - 4).toList();
@@ -514,7 +530,7 @@ public final class Prospector {
             if (walkToFirst(likelyMouths(feet), checkpoint)) {
                 return true;
             }
-            if (find.best() != null && feet.y() > find.best() + 8 && digging()
+            if (!shallowCobble && find.best() != null && feet.y() > find.best() + 8 && digging()
                 && tunneler.down(Math.max(find.best(), feet.y() - STAIRS), STAIRS, checkpoint)) {
                 return true;
             }
@@ -559,6 +575,9 @@ public final class Prospector {
          * where it stands unless that is still close to the best height.
          */
         private boolean cavern(Checkpoint checkpoint) {
+            if (shallowCobble) {
+                return false;
+            }
             Pos feet = mover.feet();
             if (find.best() == null || surface(feet) - feet.y() <= BURIED) {
                 return false;
@@ -620,9 +639,16 @@ public final class Prospector {
                     continue;
                 }
                 been.add(target);
-                if (mover.walk(Goal.near(target, 2), checkpoint)
-                    || mover.feet().distanceSquared(target) <= CLOSE_ENOUGH * CLOSE_ENOUGH) {
-                    return true;
+                Pos start = mover.feet();
+                Checkpoint bounded = WalkBudget.prospect(checkpoint, start, mover::feet);
+                try {
+                    if (mover.walk(Goal.near(target, 2), bounded)
+                        || mover.feet().distanceSquared(target) <= CLOSE_ENOUGH * CLOSE_ENOUGH) {
+                        return true;
+                    }
+                    log.info(who.get() + " prospect walk gave up on " + target);
+                } catch (WalkBudget.WalkStall stall) {
+                    log.info(who.get() + " prospect walk stalled toward " + target + ": " + stall.getMessage());
                 }
             }
             return false;

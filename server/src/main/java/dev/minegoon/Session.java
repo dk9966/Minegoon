@@ -577,7 +577,7 @@ public final class Session {
                 HarnessMarks.milestone(helper, sighting.name());
             }
         }, worldName);
-        foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
+        foreman = new Foreman(body, mover, board, missions, inspector, new Planner(shared.cookbook()),
             shared.routePlans(), crew, steward, tutor, zones, results, db, notebook, log, settings.lab());
         gatherer.whenIdle(foreman::glance);
         questions = new Questions(new Choices(helper)::show);

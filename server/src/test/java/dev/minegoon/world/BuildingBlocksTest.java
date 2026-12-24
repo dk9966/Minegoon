@@ -51,6 +51,12 @@ class BuildingBlocksTest {
     }
 
     @Test
+    void cobblestoneReservedForPlanCraftNotCraftingTable() {
+        assertTrue(BuildingBlocks.isPathPlaceableName("COBBLESTONE"));
+        assertFalse(BuildingBlocks.isPathPlaceableName("CRAFTING_TABLE"));
+    }
+
+    @Test
     void gatheredCobbleDoesNotCountForRoutes() {
         assertFalse(BuildingBlocks.countsForRoutesName("COBBLESTONE", java.util.Set.of("COBBLESTONE")));
         assertTrue(BuildingBlocks.countsForRoutesName("COBBLESTONE", java.util.Set.of()));

@@ -5,6 +5,7 @@ import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread.Cancelled;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
+import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.jobs.Gate.Option;
@@ -131,6 +132,7 @@ public final class Foreman {
         Lender.Kind.CHESTPLATE, Lender.Kind.LEGGINGS, Lender.Kind.BOOTS);
 
     private final Body body;
+    private final Mover mover;
     private final JobBoard board;
     private final MissionBoard missions;
     private final Inspector inspector;
@@ -169,10 +171,11 @@ public final class Foreman {
     private String lastKit;
     private final boolean lab;
 
-    public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner,
+    public Foreman(Body body, Mover mover, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner,
                    RoutePlans routePlans, Crew crew, Gate gate, Tutor tutor, Zones zones, Results results, Database db,
                    Notebook notebook, Logger log, boolean lab) {
         this.body = body;
+        this.mover = mover;
         this.board = board;
         this.missions = missions;
         this.inspector = inspector;
@@ -1210,6 +1213,7 @@ public final class Foreman {
                 return;
             }
             Job job = next.get();
+            applyPlanRouteReserve(taskId);
             crew.retreat().keep(planItems(taskId));
             if (job.baseline() != null && inspector.done(job)) {
                 completed(task, job);
@@ -1749,6 +1753,7 @@ public final class Foreman {
     }
 
     private void finish(long taskId, Task.Status status, String reason) {
+        mover.setReservedPlaceMaterials(Set.of());
         crew.prospector().orders(SearchOrders.NONE);
         board.setStatus(taskId, status, reason);
         zones.endTask(taskId);
@@ -1822,6 +1827,11 @@ public final class Foreman {
 
     private Map<Material, Integer> inventory() {
         return Hands.counts(body.player());
+    }
+
+    private void applyPlanRouteReserve(long taskId) {
+        Set<Material> reserved = PlanRouteReserve.fromRemainingJobs(board.jobs(taskId), planner.cookbook());
+        mover.setReservedPlaceMaterials(reserved);
     }
 
     /** Everything the unfinished jobs make or use, so none of it is dropped as junk. */

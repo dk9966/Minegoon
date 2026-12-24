@@ -109,13 +109,12 @@ public final class Gatherer {
         if (body.main().call(() -> fragileStoneGatherWalk(step))) {
             reserve = GatherRouteReserve.withCobbleReserved(reserve);
         }
-        mover.setReservedPlaceMaterials(reserve);
+        mover.mergeReservedPlaceMaterials(reserve);
         mover.setFragileStoneGatherWalk(body.main().call(() -> fragileStoneGatherWalk(step)));
         try {
             gatherLoop(step, target);
         } finally {
             mover.setFragileStoneGatherWalk(false);
-            mover.setReservedPlaceMaterials(Set.of());
         }
     }
 
@@ -138,7 +137,7 @@ public final class Gatherer {
             watch.noteItemCount(count(step.item()));
             if (watch.consumeProspectAfterStall() && count(step.item()) < target) {
                 candidates.clear();
-                search.next(checkpoint);
+                search.next(prospectCheckpoint(step));
                 continue;
             }
             minable = body.main().call(() -> harvestTargets(step));
@@ -189,7 +188,7 @@ public final class Gatherer {
                 if (count(step.item()) >= target) {
                     continue;
                 }
-                search.next(checkpoint);
+                search.next(prospectCheckpoint(step));
                 continue;
             }
             Pos seen = candidates.poll();
@@ -240,6 +239,15 @@ public final class Gatherer {
             watch.checkpoint(count(step.item()));
             Set<Material> tools = body.main().call(() -> harvestTargets(step));
             retreat.guarding(neededFor(tools), () -> !candidates.isEmpty()).check();
+        };
+    }
+
+    /** Retreat and tools only, for long prospect walks during {@link Prospector.Search#next}. */
+    private Checkpoint prospectCheckpoint(Step.Gather step) {
+        return () -> {
+            ensureHarvestTool(step);
+            Set<Material> tools = body.main().call(() -> harvestTargets(step));
+            retreat.guarding(neededFor(tools), () -> true).check();
         };
     }
 
@@ -580,7 +588,6 @@ public final class Gatherer {
                                         Pos stone, Pos feet, boolean alreadyExposed) {
         Pos approach = shallowApproach(stone, feet);
         if (!walkToGatherTarget(Goal.near(approach, 2.2), step, checkpoint, stone, watch, search, skipped)) {
-            failTarget(stone, "shallow stone unreachable", search, skipped, checkpoint, watch);
             return false;
         }
         if (!alreadyExposed && !clearSoilDownTo(stone, feet.y(), skipped, checkpoint)) {

@@ -47,6 +47,10 @@ public final class Planner {
         this.book = book;
     }
 
+    public Cookbook cookbook() {
+        return book;
+    }
+
     public static final class Unplannable extends Exception {
         private final ItemSet unknown;
 

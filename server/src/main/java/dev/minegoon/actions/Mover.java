@@ -102,6 +102,15 @@ public final class Mover {
         placer.setReservedFromRoutes(reservedPlaceMaterials);
     }
 
+    public void mergeReservedPlaceMaterials(Set<Material> extra) {
+        if (extra == null || extra.isEmpty()) {
+            return;
+        }
+        Set<Material> merged = new HashSet<>(reservedPlaceMaterials);
+        merged.addAll(extra);
+        setReservedPlaceMaterials(merged);
+    }
+
     /** From now on a route may take a boat made on the way. */
     public void craftBoatsWith(Boatwright boatwright) {
         this.boatwright = boatwright;
@@ -129,7 +138,25 @@ public final class Mover {
         Set<Pos> favored = Set.of();
         int setbacks = 0;
         double closest = goal.estimate(feet());
+        long walkDeadline = System.currentTimeMillis() + WalkBudget.DEFAULT_WALK_MS;
+        Pos paceCenter = settle();
+        long lastPaceEscape = System.currentTimeMillis();
         while (setbacks < MAX_SETBACKS) {
+            long now = System.currentTimeMillis();
+            if (now > walkDeadline) {
+                LOG.info(body.helper().name() + " walk: time budget at " + settle() + " going to " + goal.focus());
+                ashore();
+                return reached(goal, settle());
+            }
+            Pos here = settle();
+            if (here.distanceSquared(paceCenter) > WalkBudget.POCKET_RADIUS_SQ) {
+                paceCenter = here;
+                lastPaceEscape = now;
+            } else if (now - lastPaceEscape >= WalkBudget.POCKET_STALL_MS) {
+                LOG.info(body.helper().name() + " walk: pacing budget at " + here + " going to " + goal.focus());
+                ashore();
+                return reached(goal, settle());
+            }
             surface(checkpoint);
             checkpoint.check();
             Pos start = settle();
