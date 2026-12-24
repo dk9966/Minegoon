@@ -346,13 +346,28 @@ public final class Foreman {
 
     public synchronized void stop(String reason) {
         String why = reason == null || reason.isBlank() ? "stopped by a player" : reason.trim();
+        boolean finishedOk = missions.current().map(m -> m.status() == Task.Status.DONE).orElse(false)
+            || board.current().map(t -> t.status() == Task.Status.DONE).orElse(false);
         halt();
+        if (finishedOk && harnessTimeoutReason(why)) {
+            endMission(Task.Status.CANCELLED, why);
+            board.current().ifPresent(stopped -> finish(stopped.id(), Task.Status.CANCELLED, why));
+            return;
+        }
         Optional<String> mission = endMission(Task.Status.CANCELLED, why);
         Optional<Task> task = board.current();
         task.ifPresent(stopped -> finish(stopped.id(), Task.Status.CANCELLED, why));
         mission.or(() -> task.map(Task::describe)).ifPresentOrElse(
             what -> say(PlayerMessages.workStopped(what, why)),
             () -> say("I'm not working on anything."));
+    }
+
+    private static boolean harnessTimeoutReason(String why) {
+        if (why == null) {
+            return false;
+        }
+        String lower = why.toLowerCase(Locale.ROOT);
+        return (lower.contains("harness") && lower.contains("timeout")) || lower.contains("trip timeout");
     }
 
     public synchronized void pause() {

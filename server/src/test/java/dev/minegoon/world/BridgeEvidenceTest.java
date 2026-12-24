@@ -38,6 +38,18 @@ class BridgeEvidenceTest {
     }
 
     @Test
+    void findsCobbleDeckWhenAnchorFeetAboveCarvedFloor() {
+        MapGrid world = carvedGapCourseNoise();
+        int anchorFeetY = 70;
+        int floorY = 67;
+        world.put(-29, floorY, -48, Material.COBBLESTONE);
+        world.put(-29, floorY - 1, -48, Material.AIR);
+        world.put(-28, floorY, -48, Material.COBBLESTONE);
+        world.put(-28, floorY - 1, -48, Material.AIR);
+        assertTrue(BridgeEvidence.spansOpenAirNear(world, -32, anchorFeetY, -48));
+    }
+
+    @Test
     void acceptsCobblestoneBridgeAcrossTwoBlockTrench() {
         MapGrid world = carvedGapCourseNoise();
         int ay = 68;

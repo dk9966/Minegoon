@@ -4,6 +4,7 @@ import dev.minegoon.spawn.Helper;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.BridgeEvidence;
+import dev.minegoon.world.FarmlandHydration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -218,7 +219,7 @@ public final class HarnessVerifier {
                         continue;
                     }
                     farmland++;
-                    boolean wet = farmlandMoist(world, x, y, z);
+                    boolean wet = FarmlandHydration.moist(asReader(world), x, y, z);
                     if (wet) {
                         moist++;
                     }
@@ -240,26 +241,6 @@ public final class HarnessVerifier {
             errors.add("crop blocks " + crops + " need " + MIN_CROPS);
         }
         return errors;
-    }
-
-    private static boolean farmlandMoist(BlockProbe world, int x, int y, int z) {
-        BlockData data = world.data(x, y, z);
-        if (data instanceof Farmland farm) {
-            return farm.getMoisture() > 0;
-        }
-        if (world.type(x, y, z) != Material.FARMLAND) {
-            return false;
-        }
-        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0, 0}}) {
-            int nx = x + d[0];
-            int nz = z + d[1];
-            int ny = d[0] == 0 && d[1] == 0 ? y - 1 : y;
-            Material near = world.type(nx, ny, nz);
-            if (near == Material.WATER) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean isCrop(Material type) {

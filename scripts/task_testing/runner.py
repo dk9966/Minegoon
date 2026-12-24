@@ -21,7 +21,7 @@ from task_testing.progress_store import append_trip, export_dashboard, write_com
 from task_testing.report import write_history_dashboard, write_pass_report
 from task_testing.stack import apply_full_stack_defaults, warn_if_vision_unavailable
 from task_testing.goal_check import done_spec_problem, inventory_goal_problem
-from task_testing.trip_setup_runner import apply_trip_setup
+from task_testing.trip_setup_runner import apply_trip_setup, sync_trip_setup_position
 
 
 def test_repeats() -> int:
@@ -193,6 +193,7 @@ def run_trip(
     if setup_ok and step and step.isolate.get("course"):
         try:
             lt.carve(lane, str(step.isolate["course"]))
+            sync_trip_setup_position(lane, lt)
         except RuntimeError as error:
             setup_ok = False
             setup_reason = str(error)
@@ -270,10 +271,14 @@ def run_pass(
         profile = plans[ids[0]].profile
         data = boot_lab(jar, profile)
         lane = lt.Lane(lt.LANES[0], lt.helper_name(lt.LANES[0]), data, [])
+        lane_trip_index = 0
         for task_id in ids:
             plan = plans[task_id]
             task_out = out / task_id
             task_out.mkdir(parents=True, exist_ok=True)
+            if lane_trip_index > 0:
+                lt.put_world_back(lane)
+            lane_trip_index += 1
             if not plan.steps:
                 lt.say(f"[task-tests] {task_id}: no plan steps — skip (add steps in catalog.yaml)")
                 continue

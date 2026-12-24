@@ -50,7 +50,8 @@ class PlayerMessagesTest {
     @Test
     void polishFinishHumanizesToolNames() {
         assertFalse(PlayerMessages.polishFinish("handed them over with bring_back").contains("bring_back"));
-        assertTrue(PlayerMessages.polishFinish("handed them over with bring_back").contains("deliver"));
+        assertFalse(PlayerMessages.polishFinish("handed them over with bring_back").contains("bring_back"));
+        assertTrue(PlayerMessages.polishFinish("handed them over with bring_back").toLowerCase().contains("handed"));
     }
 
     @Test

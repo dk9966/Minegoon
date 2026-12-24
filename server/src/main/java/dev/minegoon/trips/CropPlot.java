@@ -9,6 +9,7 @@ import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.FarmlandHydration;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Sight;
@@ -99,6 +100,7 @@ public final class CropPlot {
                 throw progress.fail("only tilled and planted " + planted + " of " + plots + " near " + patch.center());
             }
             verifyField(patch.center(), reach, plots, seed);
+            awaitFarmlandMoisture(patch.tillable(), progress);
             return planted;
         } catch (ActionFailed failed) {
             throw progress.wrap(failed);
@@ -227,7 +229,7 @@ public final class CropPlot {
                 tillable.add(new Pos(x, y, z));
             }
         }
-        if (maxY - minY > 2 || tillable.size() < need) {
+        if (maxY - minY > 1 || tillable.size() < need) {
             return null;
         }
         tillable.sort(Comparator.comparingDouble(p -> p.distanceSquared(center)));
@@ -284,7 +286,8 @@ public final class CropPlot {
             waterCell = dug.offset(0, -1, 0);
         }
         final Pos moistCheck = waterCell;
-        if (!body.main().call(() -> hasMoistureNear(center, 4))) {
+        if (!body.main().call(() -> hasMoistureNear(center, 4) || FarmlandHydration.waterInfluences(body.live(),
+            center.x(), center.y(), center.z()))) {
             throw new ActionFailed("water at " + moistCheck + " did not moisten farmland near " + center);
         }
         return waterCell;
@@ -641,6 +644,30 @@ public final class CropPlot {
         if (crop.isAir()) {
             throw new ActionFailed("nothing planted above " + soil);
         }
+        if (!body.main().call(() -> FarmlandHydration.moist(body.live(), soil.x(), soil.y(), soil.z()))) {
+            throw new ActionFailed("farmland at " + soil + " is not hydrated");
+        }
+    }
+
+    private void awaitFarmlandMoisture(List<Pos> soils, PlotProgress progress) {
+        for (int tick = 0; tick < 40; tick++) {
+            boolean all = body.main().call(() -> {
+                for (Pos soil : soils) {
+                    if (body.live().type(soil.x(), soil.y(), soil.z()) != Material.FARMLAND) {
+                        return false;
+                    }
+                    if (!FarmlandHydration.moist(body.live(), soil.x(), soil.y(), soil.z())) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+            if (all) {
+                return;
+            }
+            body.main().sleep(1);
+        }
+        throw new ActionFailed("farmland stayed dry after watering — " + progress.summary());
     }
 
     public static boolean isFoliage(Material type) {

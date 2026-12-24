@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -34,8 +35,8 @@ public final class Homecoming {
     private static final double SPRINT_IF_FARTHER = 3;
     private static final double RETARGET_DRIFT = 3;
     private static final long STUCK_MS = 2000;
-    private static final long STALL_SAMPLE_MS = 5_000;
-    private static final double STALL_MIN_MOVE = 1.5;
+    private static final long STALL_SAMPLE_MS = 3_000;
+    private static final double STALL_MIN_MOVE = 2.0;
     private static final int MAX_LEGS = 6;
     private static final int MAX_CLIMB_LEGS = 48;
     private static final int CLIMB = 32;
@@ -221,15 +222,39 @@ public final class Homecoming {
 
     private void recoverFromFollowStall(Pos aim, double within, Checkpoint checkpoint) {
         mover.clearRouteMemory();
+        clearFollowObstructions();
         body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, true, true)));
-        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
         Pos feet = mover.feet();
         for (int[] d : dirs) {
             if (mover.stepTo(feet.offset(d[0], 0, d[1]))) {
                 break;
             }
+            if (mover.stepTo(feet.offset(d[0], 1, d[1]))) {
+                break;
+            }
         }
         chaseDirect(aim, Math.max(1.2, within - 2.5), checkpoint);
+    }
+
+    private void clearFollowObstructions() {
+        body.main().run(() -> {
+            var player = body.player();
+            if (player == null) {
+                return;
+            }
+            var eye = player.getEyeLocation();
+            var feet = player.getLocation();
+            for (var offset : new int[][] {{0, 0, 1}, {0, 1, 0}, {0, -1, 0}}) {
+                var block = feet.getBlock().getRelative(offset[0], offset[1], offset[2]);
+                if (block.getType().isAir()) {
+                    block = eye.getBlock();
+                }
+                if (CropPlot.isFoliage(block.getType()) || block.getType() == Material.VINE) {
+                    block.breakNaturally();
+                }
+            }
+        });
     }
 
     private void chaseDirect(Pos aim, double goalRadius, Checkpoint checkpoint) {

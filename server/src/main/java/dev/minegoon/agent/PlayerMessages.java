@@ -100,6 +100,8 @@ public final class PlayerMessages {
             return summary;
         }
         String cleaned = humanizeToolNames(summary.trim())
+            .replaceAll("(?i)handed them over with bringing them back", "handed them over")
+            .replaceAll("(?i)with bringing them back", "")
             .replaceAll("\\(-?\\d+,\\s*-?\\d+,\\s*-?\\d+\\)", "")
             .replaceAll("\\(-?\\d+\\s+-?\\d+\\s+-?\\d+\\)", "")
             .replaceAll("\\bat\\s+-?\\d+\\s+-?\\d+\\s+-?\\d+\\b", "")
@@ -230,7 +232,7 @@ public final class PlayerMessages {
 
     private static String friendlyTool(String snake) {
         return switch (snake.toLowerCase(Locale.ROOT)) {
-            case "bring_back" -> "delivering";
+            case "bring_back" -> "bringing them back";
             case "build_hollow_box" -> "building the shelter";
             case "bridge_gap" -> "bridging";
             case "setup_crop_plot" -> "the farm plot";

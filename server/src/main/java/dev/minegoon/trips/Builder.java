@@ -35,6 +35,7 @@ public final class Builder {
     private static final int MAX_FILL_PASSES = 12;
     private static final long SHELTER_BUDGET_MS = 90_000;
     private static final long SHELTER_CLEAR_BUDGET_MS = 25_000;
+    private static final int SHELTER_MAX_INTERIOR_MINES = 14;
     private static final long BRIDGE_BUDGET_MS = 60_000;
     private static final int SHELTER_RADIUS = 3;
     private static final int SHELTER_HEIGHT = 3;
@@ -324,47 +325,56 @@ public final class Builder {
             return;
         }
         Set<Long> giveUp = new HashSet<>();
+        int mines = 0;
         int cx = base.x();
         int cy = base.y();
         int cz = base.z();
         for (int dx = -radius + 1; dx < radius; dx++) {
             for (int dz = -radius + 1; dz < radius; dz++) {
                 for (int dy = 1; dy < height - 1; dy++) {
-                    if (System.currentTimeMillis() >= clearUntil) {
+                    if (System.currentTimeMillis() >= clearUntil || mines >= SHELTER_MAX_INTERIOR_MINES) {
                         return;
                     }
                     Pos cell = new Pos(cx + dx, cy + dy, cz + dz);
                     shellBudget.check();
-                    clearInteriorCell(cell, giveUp, shellBudget);
+                    if (clearInteriorCell(cell, giveUp, shellBudget)) {
+                        mines++;
+                    }
                 }
             }
         }
     }
 
-    private void clearInteriorCell(Pos cell, Set<Long> giveUp, Checkpoint checkpoint) {
+    private boolean clearInteriorCell(Pos cell, Set<Long> giveUp, Checkpoint checkpoint) {
         long key = cellKey(cell);
         if (giveUp.contains(key)) {
-            return;
+            return false;
         }
         Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
         if (there.isAir()) {
-            return;
+            return false;
         }
         if (Tag.PLANKS.isTagged(there) || Tag.LOGS.isTagged(there)) {
-            return;
+            giveUp.add(key);
+            return false;
         }
         if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
             giveUp.add(key);
-            return;
+            return false;
         }
-        if (isNaturalTerrain(there) || CropPlot.isFoliage(there) || Tag.LEAVES.isTagged(there)
+        boolean mineable = isNaturalTerrain(there) || CropPlot.isFoliage(there) || Tag.LEAVES.isTagged(there)
             || there == Material.SHORT_GRASS || there == Material.TALL_GRASS || there == Material.VINE
-            || Tag.REPLACEABLE.isTagged(there) || Blocks.passable(there)) {
-            checkpoint.check();
-            if (!miner.mine(cell).confirmed()) {
-                giveUp.add(key);
-            }
+            || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
+        if (!mineable) {
+            giveUp.add(key);
+            return false;
         }
+        checkpoint.check();
+        if (!miner.mine(cell).confirmed()) {
+            giveUp.add(key);
+            return false;
+        }
+        return true;
     }
 
     private static long cellKey(Pos cell) {

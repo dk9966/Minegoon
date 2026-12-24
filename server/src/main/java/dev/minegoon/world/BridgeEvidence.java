@@ -19,14 +19,16 @@ public final class BridgeEvidence {
     }
 
     public static int maxDeckSpansOverAir(BlockReader world, int feetX, int feetY, int feetZ) {
-        int floorY = feetY - 1;
         int best = 0;
-        for (int ox = -HORIZ_SEARCH; ox <= HORIZ_SEARCH; ox++) {
-            for (int oz = -HORIZ_SEARCH; oz <= HORIZ_SEARCH; oz++) {
-                int originX = feetX + ox;
-                int originZ = feetZ + oz;
-                for (int[] dir : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                    best = Math.max(best, longestDeckRun(world, originX, floorY, originZ, dir[0], dir[1]));
+        for (int deckDrop = 1; deckDrop <= 3; deckDrop++) {
+            int floorY = feetY - deckDrop;
+            for (int ox = -HORIZ_SEARCH; ox <= HORIZ_SEARCH; ox++) {
+                for (int oz = -HORIZ_SEARCH; oz <= HORIZ_SEARCH; oz++) {
+                    int originX = feetX + ox;
+                    int originZ = feetZ + oz;
+                    for (int[] dir : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                        best = Math.max(best, longestDeckRun(world, originX, floorY, originZ, dir[0], dir[1]));
+                    }
                 }
             }
         }

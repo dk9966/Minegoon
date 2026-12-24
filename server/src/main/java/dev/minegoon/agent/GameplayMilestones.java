@@ -3,9 +3,9 @@ package dev.minegoon.agent;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.BridgeEvidence;
+import dev.minegoon.world.FarmlandHydration;
 import org.bukkit.Material;
 import org.bukkit.Tag;
-import org.bukkit.block.data.type.Farmland;
 
 /** Read-only world checks for mission milestones; never logs harness pass lines. */
 public final class GameplayMilestones {
@@ -84,7 +84,7 @@ public final class GameplayMilestones {
                         continue;
                     }
                     farmland++;
-                    if (world.data(x, y, z) instanceof Farmland farm && farm.getMoisture() > 0) {
+                    if (FarmlandHydration.moist(world, x, y, z)) {
                         moist++;
                     }
                     Material above = world.type(x, y + 1, z);

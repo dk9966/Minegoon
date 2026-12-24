@@ -318,22 +318,8 @@ public final class Session {
             sender.sendMessage(helper.name() + " is not in the world.");
             return;
         }
-        org.bukkit.Location anchor = helper.player().getLocation();
         Path spec = folder.resolve("trip-setup.json");
-        if (Files.exists(spec)) {
-            try {
-                com.google.gson.JsonObject json = com.google.gson.JsonParser.parseString(Files.readString(spec))
-                    .getAsJsonObject();
-                if (json.has("position")) {
-                    com.google.gson.JsonObject pos = json.getAsJsonObject("position");
-                    org.bukkit.World world = helper.player().getWorld();
-                    anchor = new org.bukkit.Location(world, pos.get("x").getAsDouble(), pos.get("y").getAsDouble(),
-                        pos.get("z").getAsDouble());
-                }
-            } catch (Exception ignored) {
-                // Fall back to the helper's current position.
-            }
-        }
+        org.bukkit.Location anchor = dev.minegoon.harness.HarnessAnchor.resolve(helper.player(), spec);
         java.util.List<String> errors = dev.minegoon.harness.HarnessVerifier.run(helper, checkId, anchor);
         if (errors.isEmpty()) {
             sender.sendMessage("Harness check OK: " + checkId);
