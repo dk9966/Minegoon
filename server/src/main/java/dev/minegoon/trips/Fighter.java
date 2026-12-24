@@ -764,11 +764,12 @@ public final class Fighter {
         private Controls steer(Player self, Controls wanted) {
             wanted = clampLeash(self, wanted);
             float side = wanted.strafe();
-            if (side != 0 && !safe(self, 0, side)) {
-                side = safe(self, 0, -side) ? -side : 0;
+            if (side != 0 && !CombatMoves.safeStep(self, 0, side)) {
+                side = CombatMoves.safeStep(self, 0, -side) ? -side : 0;
                 strafe = side > 0 ? 1 : side < 0 ? -1 : strafe;
             }
-            float forward = wanted.forward() != 0 && !safe(self, wanted.forward(), 0) ? 0 : wanted.forward();
+            float forward = wanted.forward() != 0 && !CombatMoves.safeStep(self, wanted.forward(), 0) ? 0
+                : wanted.forward();
             return new Controls(forward, side, wanted.jump(), wanted.sprint() && forward > 0);
         }
 

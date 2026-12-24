@@ -91,7 +91,6 @@ public final class Foreman {
     private static final int SETTLE_AFTER = 4;
     private static final int SETTLE_TICKS = 20;
     private static final long RECOVER_WINDOW_MS = 55_000;
-    private static final int MAX_RECOVER_TRIES = 3;
     private static final int RESPAWN_WAIT_TICKS = 100;
     private static final int OPEN_SKY = 12;
     /**
@@ -223,6 +222,21 @@ public final class Foreman {
      * it has no plan yet, otherwise from where it stopped. A paused task carries
      * on. Returns the task as it ended, or as it was paused again.
      */
+    /**
+     * Ends the task immediately when the goal is already in the bag (for example
+     * a craft step finished while a get_items call was waiting), otherwise runs it.
+     */
+    public synchronized Task fetchWhenReady(long taskId, ItemSet goals, int count) {
+        if (inspector.have(goals) >= count) {
+            Task task = board.task(taskId).orElseThrow();
+            if (!task.status().finished()) {
+                finish(taskId, Task.Status.DONE, null);
+            }
+            return board.task(taskId).orElseThrow();
+        }
+        return fetch(taskId);
+    }
+
     public Task fetch(long taskId) {
         Task task = board.task(taskId).orElseThrow();
         if (task.status().finished()) {
@@ -1171,6 +1185,10 @@ public final class Foreman {
             if (task.status() != Task.Status.ACTIVE) {
                 return;
             }
+            if (inspector.have(task.goalItems()) >= task.count()) {
+                finish(taskId, Task.Status.DONE, null);
+                return;
+            }
             Optional<Job> next = board.next(taskId);
             if (next.isEmpty()) {
                 if (inspector.have(task.goalItems()) >= task.count()) {
@@ -1195,7 +1213,7 @@ public final class Foreman {
             }
             try {
                 run(task, job);
-                if (inspector.done(job)) {
+                if (inspector.done(job) || goalHeld(task)) {
                     completed(task, job);
                     continue;
                 }
@@ -1582,15 +1600,11 @@ public final class Foreman {
             notebook.recordFailure(job.step().describe(), task.describe(), failureClass(problem), lessonFor(problem));
         }
         if (job.step() instanceof Step.Recover) {
-            if (attempts >= MAX_RECOVER_TRIES) {
-                db.log(task.id(), "retry", "giving up on dropped items after " + attempts + " tries");
-                say("I can't get back to where I died — leaving the drops.");
-                board.complete(job);
-                return true;
-            }
-            db.log(task.id(), "retry", "could not recover dropped items yet");
+            db.log(task.id(), "retry", "giving up on dropped items: " + problem);
+            say("I can't get back to where I died — leaving the drops.");
             board.block(job, problem);
-            board.addFront(task.id(), job.step());
+            board.complete(job);
+            replan(task.id(), recoverAvoid(task, job));
             return true;
         }
         String subject = crew.prospector().subject(job.step());
@@ -1831,6 +1845,18 @@ public final class Foreman {
     private static boolean inTheWorld(Step step) {
         return step instanceof Step.Gather || step instanceof Step.Hunt || step instanceof Step.Grow
             || step instanceof Step.Fill;
+    }
+
+    private boolean goalHeld(Task task) {
+        return ForemanPolicies.goalSatisfied(inspector.have(task.goalItems()), task.count());
+    }
+
+    private Set<String> recoverAvoid(Task task, Job job) {
+        Set<String> avoid = new HashSet<>(task.avoid());
+        if (job.step() instanceof Step.Recover recover) {
+            avoid.add(recover.x() + " " + recover.y() + " " + recover.z());
+        }
+        return avoid;
     }
 
     private String progress(Job job) {

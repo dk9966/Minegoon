@@ -26,6 +26,7 @@ import org.bukkit.inventory.RecipeChoice;
 public final class Crafter {
 
     private static final int STATION_REACH = 4;
+    static final int PACKUP_BUDGET_MS = 8_000;
     private static final int TICKS_PER_ITEM = 200;
     private static final List<Material> PREFERRED_FUEL = List.of(Material.COAL, Material.CHARCOAL);
 
@@ -239,8 +240,19 @@ public final class Crafter {
     }
 
     private void packUp(Station station) {
-        if (station != null && station.placedHere() && miner.mine(station.pos()).confirmed()) {
-            pickup.collect(station.pos(), 3, Checkpoint.NONE);
+        if (station == null || !station.placedHere() || !miner.mine(station.pos()).confirmed()) {
+            return;
+        }
+        long deadline = System.currentTimeMillis() + PACKUP_BUDGET_MS;
+        Checkpoint deadlineCheck = () -> {
+            if (System.currentTimeMillis() > deadline) {
+                throw new ActionFailed("gave up picking up the station");
+            }
+        };
+        try {
+            pickup.collect(station.pos(), 3, deadlineCheck);
+        } catch (ActionFailed ignored) {
+            // Leave the drop; the task can continue with what is already in the bag.
         }
     }
 

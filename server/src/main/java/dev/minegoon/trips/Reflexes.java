@@ -177,7 +177,7 @@ public final class Reflexes {
         if (distance < BLAST_CLOSE) {
             Look.at(player, creeper.getLocation().add(0, 0.9, 0));
             if (Fighter.raiseShield(player)) {
-                helper.override(new Controls(-1, 0, false, false));
+                helper.override(CombatMoves.guard(player, new Controls(-1, 0, false, false)));
                 return true;
             }
         }
@@ -187,7 +187,7 @@ public final class Reflexes {
         boolean room = player.getWorld().getBlockAt(player.getLocation().getBlockX(),
             player.getLocation().getBlockY() + 2, player.getLocation().getBlockZ()).isPassable();
         boolean jump = FakePlayer.grounded(player) && (room || player.getTicksLived() % 3 == 0);
-        helper.override(new Controls(1, 0, jump, true));
+        helper.override(CombatMoves.guard(player, new Controls(1, 0, jump, true)));
         return true;
     }
 
@@ -290,7 +290,7 @@ public final class Reflexes {
                 if (Blocks.ground(world.getType(x, y + up - 1, z)) && Blocks.passable(world.getType(x, y + up, z))
                     && Blocks.passable(world.getType(x, y + up + 1, z))) {
                     Look.toward(player, x + 0.5, z + 0.5);
-                    helper.override(new Controls(1, 0, up > 0, false));
+                    helper.override(CombatMoves.guard(player, new Controls(1, 0, up > 0, false)));
                     return;
                 }
             }
@@ -315,7 +315,7 @@ public final class Reflexes {
                 Block support = world.getBlockAt(x, y - 1, z);
                 if (support.getType().isSolid() && FakePlayer.useOn(player, support, BlockFace.UP)) {
                     Look.toward(player, x + 0.5, z + 0.5);
-                    helper.override(new Controls(1, 0, false, false));
+                    helper.override(CombatMoves.guard(player, new Controls(1, 0, false, false)));
                     return true;
                 }
             }
@@ -352,7 +352,7 @@ public final class Reflexes {
             && player.getInventory().getItemInOffHand().getType() == Material.SHIELD) {
             Look.at(player, archer.getBoundingBox().getCenter().toLocation(player.getWorld()));
             if (Fighter.raiseShield(player)) {
-                helper.override(new Controls(0.35f, 0, false, false));
+                helper.override(CombatMoves.guard(player, new Controls(0.35f, 0, false, false)));
                 return;
             }
         }

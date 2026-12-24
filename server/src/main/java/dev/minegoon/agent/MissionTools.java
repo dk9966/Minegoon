@@ -225,7 +225,7 @@ public final class MissionTools {
         if (carrying == null) {
             missions.fetching(mission.id(), taskId);
         }
-        Task task = foreman.fetch(taskId);
+        Task task = foreman.fetchWhenReady(taskId, goals, count);
         String status = task.status().name().toLowerCase(Locale.ROOT);
         String observed = (task.reason() == null ? status : status + ": " + task.reason()) + ". Holding "
             + inspector.have(goals) + " " + goals.name() + "."
