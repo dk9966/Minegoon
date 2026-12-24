@@ -136,6 +136,11 @@ public final class Gatherer {
         while (count(step.item()) < target) {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
+            if (watch.consumeProspectAfterStall() && count(step.item()) < target) {
+                candidates.clear();
+                search.next(checkpoint);
+                continue;
+            }
             minable = body.main().call(() -> harvestTargets(step));
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();

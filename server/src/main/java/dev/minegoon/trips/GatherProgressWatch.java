@@ -15,6 +15,7 @@ final class GatherProgressWatch {
     private int lastItemCount;
     private long lastProgressMs = System.currentTimeMillis();
     private long lastStallLogMs;
+    private boolean prospectAfterStall;
     private final Map<Pos, Integer> failures = new HashMap<>();
     private Pos activeTarget;
 
@@ -55,10 +56,19 @@ final class GatherProgressWatch {
             lastStallLogMs = now;
         }
         if (!abortWalkOnStall) {
+            prospectAfterStall = true;
             return;
         }
         lastProgressMs = now;
         throw new GatherStall(activeTarget);
+    }
+
+    boolean consumeProspectAfterStall() {
+        if (!prospectAfterStall) {
+            return false;
+        }
+        prospectAfterStall = false;
+        return true;
     }
 
     /** Thrown from a walk checkpoint so a long route attempt yields back to the gather loop. */
