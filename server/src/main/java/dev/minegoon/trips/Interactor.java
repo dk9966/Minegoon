@@ -12,6 +12,8 @@ import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
+import java.util.ArrayList;
+import java.util.List;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
@@ -136,24 +138,107 @@ public final class Interactor {
             }
         };
         if (pour) {
-            pourBucket(cell, budget);
+            pourOnto(new PourAim(cell, BlockFace.UP), budget);
         } else {
             scoopBucket(cell, budget);
         }
     }
 
-    /** Pours a water bucket into a one-block hole beside farmland, retrying aim if needed. */
-    public void pourWaterSource(Pos hole, Checkpoint checkpoint) {
+    record PourAim(Pos block, BlockFace face) {
+    }
+
+    /**
+     * Block and face to right-click so water places into an air cell {@code airHole}.
+     * Clicks the UP face of the solid block below the basin (not the air block itself).
+     */
+    static PourAim primaryPourAim(Pos airHole) {
+        return new PourAim(airHole.offset(0, -1, 0), BlockFace.UP);
+    }
+
+    static List<PourAim> pourAimsForAirCell(Pos airHole) {
+        List<PourAim> aims = new ArrayList<>();
+        aims.add(primaryPourAim(airHole));
+        Pos floor = airHole.offset(0, -1, 0);
+        aims.add(new PourAim(floor.offset(1, 0, 0), BlockFace.WEST));
+        aims.add(new PourAim(floor.offset(-1, 0, 0), BlockFace.EAST));
+        aims.add(new PourAim(floor.offset(0, 0, 1), BlockFace.NORTH));
+        aims.add(new PourAim(floor.offset(0, 0, -1), BlockFace.SOUTH));
+        return aims;
+    }
+
+    /** Pours a water bucket into a one-block air basin, retrying aim if needed. */
+    public void pourWaterSource(Pos airHole, Checkpoint checkpoint) {
         if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
-            throw new ActionFailed("need a water bucket to place a source at " + hole);
+            throw new ActionFailed("need a water bucket to place a source at " + airHole);
         }
-        Pos pourTarget = body.main().call(() -> {
-            if (Blocks.passable(body.live().type(hole.x(), hole.y(), hole.z()))) {
-                return hole.offset(0, -1, 0);
+        if (body.main().call(() -> Blocks.water(body.live().type(airHole.x(), airHole.y(), airHole.z())))) {
+            return;
+        }
+        ActionFailed last = null;
+        for (PourAim aim : pourAimsForAirCell(airHole)) {
+            checkpoint.check();
+            Material under = body.main().call(() -> body.live().type(aim.block().x(), aim.block().y(),
+                aim.block().z()));
+            if (under == Material.AIR || (Blocks.passable(under) && under != Material.WATER)) {
+                continue;
             }
-            return hole;
+            try {
+                pourOnto(aim, checkpoint);
+                if (body.main().call(() -> waterSourceAtBasin(airHole))) {
+                    return;
+                }
+            } catch (ActionFailed failed) {
+                last = failed;
+            }
+        }
+        if (last != null) {
+            throw last;
+        }
+        throw new ActionFailed("pouring at " + airHole + " left no water source");
+    }
+
+    static boolean waterSourceAtBasin(dev.minegoon.world.BlockReader live, Pos airHole) {
+        if (Blocks.water(live.type(airHole.x(), airHole.y(), airHole.z()))) {
+            return true;
+        }
+        Material below = live.type(airHole.x(), airHole.y() - 1, airHole.z());
+        return Blocks.water(below);
+    }
+
+    private boolean waterSourceAtBasin(Pos airHole) {
+        return body.main().call(() -> waterSourceAtBasin(body.live(), airHole));
+    }
+
+    private void pourOnto(PourAim aim, Checkpoint checkpoint) {
+        Material held = body.main().call(() -> {
+            Player player = body.player();
+            if (Hands.hold(player, Material.WATER_BUCKET)) {
+                return Material.WATER_BUCKET;
+            }
+            if (Hands.hold(player, Material.LAVA_BUCKET)) {
+                return Material.LAVA_BUCKET;
+            }
+            return null;
         });
-        pourBucket(pourTarget, checkpoint);
+        if (held == null) {
+            throw new ActionFailed("need a water or lava bucket to pour");
+        }
+        if (!approachForBucket(aim.block(), checkpoint)) {
+            throw new ActionFailed("could not reach " + aim.block() + " to pour");
+        }
+        int filledBefore = body.main().call(() -> bucketFilledCount());
+        int emptyBefore = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
+        pourAt(aim.block(), held, aim.face(), true);
+        int filledAfter = body.main().call(() -> bucketFilledCount());
+        int emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
+        if (filledAfter >= filledBefore && emptyAfter <= emptyBefore) {
+            pourAt(aim.block(), held, aim.face(), false);
+            filledAfter = body.main().call(() -> bucketFilledCount());
+            emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
+        }
+        if (filledAfter >= filledBefore && emptyAfter <= emptyBefore) {
+            throw new ActionFailed("pouring on " + aim.block() + " " + aim.face() + " did not empty the bucket");
+        }
     }
 
     private void clearTillCover(Pos soil, Checkpoint checkpoint) {
@@ -171,38 +256,6 @@ public final class Interactor {
         checkpoint.check();
         if (!miner.mine(above).confirmed()) {
             throw new ActionFailed("could not clear " + ItemSet.key(cover) + " above " + soil);
-        }
-    }
-
-    private void pourBucket(Pos cell, Checkpoint checkpoint) {
-        Material held = body.main().call(() -> {
-            Player player = body.player();
-            if (Hands.hold(player, Material.WATER_BUCKET)) {
-                return Material.WATER_BUCKET;
-            }
-            if (Hands.hold(player, Material.LAVA_BUCKET)) {
-                return Material.LAVA_BUCKET;
-            }
-            return null;
-        });
-        if (held == null) {
-            throw new ActionFailed("need a water or lava bucket to pour");
-        }
-        if (!approachForBucket(cell, checkpoint)) {
-            throw new ActionFailed("could not reach " + cell + " to pour");
-        }
-        int filledBefore = body.main().call(() -> bucketFilledCount());
-        int emptyBefore = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
-        pourAt(cell, held, BlockFace.UP, false);
-        int filledAfter = body.main().call(() -> bucketFilledCount());
-        int emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
-        if (filledAfter >= filledBefore || emptyAfter <= emptyBefore) {
-            pourAt(cell, held, BlockFace.UP, true);
-            filledAfter = body.main().call(() -> bucketFilledCount());
-            emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
-        }
-        if (filledAfter >= filledBefore || emptyAfter <= emptyBefore) {
-            throw new ActionFailed("pouring at " + cell + " did not empty the bucket");
         }
     }
 

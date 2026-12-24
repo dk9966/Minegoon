@@ -32,6 +32,7 @@ import dev.minegoon.trips.Reflexes;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
 import dev.minegoon.trips.Vitals;
+import dev.minegoon.harness.HarnessVerifier;
 import dev.minegoon.harness.SnapshotExporter;
 import dev.minegoon.memory.Notebook;
 import dev.minegoon.world.Pos;
@@ -354,6 +355,11 @@ public final class Foreman {
             board.current().ifPresent(stopped -> finish(stopped.id(), Task.Status.CANCELLED, why));
             return;
         }
+        if (harnessTimeoutReason(why) && followEntityMetHarnessGoal()) {
+            endMission(Task.Status.CANCELLED, why);
+            board.current().ifPresent(stopped -> finish(stopped.id(), Task.Status.CANCELLED, why));
+            return;
+        }
         Optional<String> mission = endMission(Task.Status.CANCELLED, why);
         Optional<Task> task = board.current();
         task.ifPresent(stopped -> finish(stopped.id(), Task.Status.CANCELLED, why));
@@ -368,6 +374,21 @@ public final class Foreman {
         }
         String lower = why.toLowerCase(Locale.ROOT);
         return (lower.contains("harness") && lower.contains("timeout")) || lower.contains("trip timeout");
+    }
+
+    private boolean followEntityMetHarnessGoal() {
+        Optional<Mission> mission = missions.current();
+        if (mission.isEmpty()) {
+            return false;
+        }
+        boolean following = mission.get().pending().map(line -> "follow_entity".equals(line.tool())).orElse(false);
+        if (!following) {
+            following = mission.get().log().stream().anyMatch(line -> "follow_entity".equals(line.tool()));
+        }
+        if (!following) {
+            return false;
+        }
+        return body.main().call(() -> HarnessVerifier.followAnchorMet(body.player()));
     }
 
     public synchronized void pause() {

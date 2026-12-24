@@ -52,6 +52,26 @@ public final class ShelterBuild {
         return ordered;
     }
 
+    /**
+     * Interior cells the harness counts as air for a hollow shelter: non-edge blocks
+     * from floor through one block below the roof ({@code dy < height - 1}).
+     */
+    public static List<Pos> interiorCells(int centerX, int centerY, int centerZ, int radius, int height) {
+        List<Pos> out = new ArrayList<>();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                boolean edge = Math.abs(dx) == radius || Math.abs(dz) == radius;
+                if (edge) {
+                    continue;
+                }
+                for (int dy = 0; dy < height - 1; dy++) {
+                    out.add(new Pos(centerX + dx, centerY + dy, centerZ + dz));
+                }
+            }
+        }
+        return out;
+    }
+
     /** Wall layers bottom-up, then the roof, so the builder never climbs unfinished walls. */
     public static List<List<Pos>> layers(int centerX, int centerY, int centerZ, int radius, int height) {
         List<Pos> all = cells(centerX, centerY, centerZ, radius, height);

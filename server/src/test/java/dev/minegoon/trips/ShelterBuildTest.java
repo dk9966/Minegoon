@@ -21,4 +21,28 @@ class ShelterBuildTest {
         assertTrue(set.contains(new Pos(0, 66, 0)));
         assertEquals(49, set.stream().filter(p -> p.y() == 66).count());
     }
+
+    @Test
+    void starterShelterMatchesHarnessInteriorAndShellCounts() {
+        int radius = 2;
+        int height = 3;
+        int floorY = 64;
+        List<Pos> shell = ShelterBuild.cells(0, floorY, 0, radius, height);
+        List<Pos> interior = ShelterBuild.interiorCells(0, floorY, 0, radius, height);
+        assertEquals((radius * 2 - 1) * (radius * 2 - 1) * (height - 1), interior.size());
+        assertEquals(18, interior.size());
+        Set<Pos> shellSet = new HashSet<>(shell);
+        for (Pos inside : interior) {
+            assertFalse(shellSet.contains(inside), "interior cell must not be shell " + inside);
+        }
+        int perimeter = (radius * 2 + 1) * 4 - 4;
+        int doorBlocks = 2;
+        int expectedWalls = perimeter * (height - 1) - doorBlocks;
+        long wallLayers = shell.stream().filter(p -> p.y() < floorY + height - 1).count();
+        assertEquals(expectedWalls, wallLayers);
+        assertEquals((radius * 2 + 1) * (radius * 2 + 1),
+            shell.stream().filter(p -> p.y() == floorY + height - 1).count());
+        assertFalse(shellSet.contains(new Pos(0, floorY, radius)));
+        assertFalse(shellSet.contains(new Pos(0, floorY + 1, radius)));
+    }
 }

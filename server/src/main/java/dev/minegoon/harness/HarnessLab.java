@@ -55,6 +55,10 @@ public final class HarnessLab {
         plugin = minegoon;
     }
 
+    public static Location tripAnchor() {
+        return anchor == null ? null : anchor.clone();
+    }
+
     public static void reset() {
         cancelTasks();
         patrolId = null;

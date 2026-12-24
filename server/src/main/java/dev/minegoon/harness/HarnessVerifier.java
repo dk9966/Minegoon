@@ -269,6 +269,18 @@ public final class HarnessVerifier {
         };
     }
 
+    /** True when follow_anchor harness metrics would pass at trip end (lab trips only). */
+    public static boolean followAnchorMet(Player player) {
+        if (!HarnessLab.patrolActive()) {
+            return false;
+        }
+        Location anchor = HarnessLab.tripAnchor();
+        if (anchor == null || player == null || anchor.getWorld() != player.getWorld()) {
+            return false;
+        }
+        return followErrors(player, anchor).isEmpty();
+    }
+
     /** Followed a moving patrol marker and moved a real distance, not standing still. */
     private static List<String> followErrors(Player player, Location anchor) {
         List<String> errors = new ArrayList<>();
