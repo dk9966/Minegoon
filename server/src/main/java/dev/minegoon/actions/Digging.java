@@ -37,6 +37,9 @@ public final class Digging implements Clearance {
     /** Dirt, sand and gravel: soft, but a run of them dug out is still a tunnel through a hill. */
     private static final float EARTH = 0.5f;
     private static final double EARTH_DETOUR = 40;
+    /** Blocks that drop cobblestone when mined (not granite family). */
+    public static final Set<Material> COBBLE_PRODUCT = EnumSet.of(Material.STONE, Material.COBBLESTONE);
+
     private static final Set<Material> SHALLOW_STONE = EnumSet.of(
         Material.STONE, Material.COBBLESTONE, Material.ANDESITE, Material.DIORITE, Material.GRANITE);
     private static final Set<Material> SURFACE_SOIL = EnumSet.of(
@@ -179,6 +182,17 @@ public final class Digging implements Clearance {
         return blocks.stream().anyMatch(Digging::isStoneGatherBlock);
     }
 
+    /** Narrow harvest targets to blocks that actually yield cobblestone. */
+    public static Set<Material> cobbleProductHarvest(Set<Material> minable) {
+        Set<Material> product = EnumSet.noneOf(Material.class);
+        for (Material material : minable) {
+            if (COBBLE_PRODUCT.contains(material)) {
+                product.add(material);
+            }
+        }
+        return product.isEmpty() ? minable : product;
+    }
+
     public static boolean isStoneGatherBlock(Material block) {
         return block == Material.STONE || block == Material.COBBLESTONE
             || block == Material.COBBLED_DEEPSLATE || block == Material.DEEPSLATE;
@@ -231,7 +245,7 @@ public final class Digging implements Clearance {
         for (int dy = 0; dy <= maxDepth; dy++) {
             int y = feetY - dy;
             Material type = live.type(columnX, y, columnZ);
-            if (SHALLOW_STONE.contains(type)) {
+            if (COBBLE_PRODUCT.contains(type)) {
                 if (floodsIfOpened(live, columnX, y, columnZ)) {
                     return Optional.empty();
                 }
@@ -287,7 +301,7 @@ public final class Digging implements Clearance {
             int colZ = feetZ + offset[1];
             for (int dy = 0; dy <= maxDepthBelow; dy++) {
                 int y = feetY - dy;
-                if (!stoneExposedAt(live, colX, y, colZ) || floodsIfOpened(live, colX, y, colZ)) {
+                if (!cobbleExposedAt(live, colX, y, colZ) || floodsIfOpened(live, colX, y, colZ)) {
                     continue;
                 }
                 stones.add(new Pos(colX, y, colZ));
@@ -381,11 +395,23 @@ public final class Digging implements Clearance {
         return logs;
     }
 
+    public static boolean cobbleExposedAt(BlockReader live, int x, int y, int z) {
+        Material type = live.type(x, y, z);
+        if (!COBBLE_PRODUCT.contains(type)) {
+            return false;
+        }
+        return stoneFaceExposed(live, x, y, z);
+    }
+
     public static boolean stoneExposedAt(BlockReader live, int x, int y, int z) {
         Material type = live.type(x, y, z);
         if (!SHALLOW_STONE.contains(type)) {
             return false;
         }
+        return stoneFaceExposed(live, x, y, z);
+    }
+
+    private static boolean stoneFaceExposed(BlockReader live, int x, int y, int z) {
         if (live.type(x, y + 1, z) == Material.AIR) {
             return true;
         }

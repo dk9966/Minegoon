@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.logging.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -49,6 +50,8 @@ import org.bukkit.inventory.ItemStack;
  * better to look from.
  */
 public final class Gatherer {
+
+    private static final Logger LOG = Logger.getLogger("Minegoon");
 
     private static final int MAX_CANDIDATES = 64;
     private static final int RESCAN_EVERY = 8;
@@ -98,11 +101,14 @@ public final class Gatherer {
 
     /** Mines until the inventory holds {@code target} of the item. */
     public void gather(Step.Gather step, int target) {
-        Set<Material> minable = body.main().call(() -> harvestTargets(step.blocks()));
+        Set<Material> minable = body.main().call(() -> harvestTargets(step));
         if (minable.isEmpty()) {
-            throw new ActionFailed("I don't have a tool that can harvest " + ItemSet.of(step.blocks()).name());
+            throw new ActionFailed("I don't have a tool that can harvest " + step.item().name());
         }
         Set<Material> reserve = GatherRouteReserve.forGather(step.blocks(), step.item());
+        if (body.main().call(() -> fragileStoneGatherWalk(step))) {
+            reserve = GatherRouteReserve.withCobbleReserved(reserve);
+        }
         mover.setReservedPlaceMaterials(reserve);
         mover.setFragileStoneGatherWalk(body.main().call(() -> fragileStoneGatherWalk(step)));
         try {
@@ -115,18 +121,22 @@ public final class Gatherer {
 
     private void gatherLoop(Step.Gather step, int target) {
         Deque<Pos> candidates = new ArrayDeque<>();
-        Checkpoint checkpoint = gatherCheckpoint(step, candidates);
         Prospector.Search search = prospector.search(step);
         Set<Pos> skipped = new HashSet<>();
+        GatherProgressWatch watch = new GatherProgressWatch(
+            body.main().call(() -> body.player().getName()), count(step.item()));
+        Checkpoint checkpoint = gatherCheckpoint(step, candidates, watch);
         Set<UUID> chased = new HashSet<>();
         int minedSinceLook = 0;
-        Set<Material> minable = body.main().call(() -> harvestTargets(step.blocks()));
-        if (Digging.wantsShallowCobbleGather(step.blocks()) && tryShallowSurfaceStone(step, target, minable, skipped, checkpoint)) {
+        Set<Material> minable = body.main().call(() -> harvestTargets(step));
+        if (Digging.wantsShallowCobbleGather(step.blocks())
+            && tryShallowSurfaceStone(step, target, minable, skipped, checkpoint, watch, search)) {
             minedSinceLook++;
         }
         while (count(step.item()) < target) {
             checkpoint.check();
-            minable = body.main().call(() -> harvestTargets(step.blocks()));
+            watch.noteItemCount(count(step.item()));
+            minable = body.main().call(() -> harvestTargets(step));
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();
                 boolean shallowCobble = Digging.wantsShallowCobbleGather(step.blocks());
@@ -138,11 +148,14 @@ public final class Gatherer {
                 minedSinceLook = 0;
                 Pos side = sideOre(step.blocks(), skipped);
                 if (side != null) {
-                    skipped.add(side);
-                    if (walkTo(Goal.reach(side), step, checkpoint) && miner.mine(side).confirmed()) {
+                    if (walkToGatherTarget(Goal.reach(side), step, checkpoint, side, watch, search, skipped)
+                        && miner.mine(side).confirmed()) {
                         vision.touched(side);
                         body.main().sleep(10);
                         pickup.collect(side, 4, checkpoint);
+                        search.found();
+                    } else {
+                        failTarget(side, "side ore unreachable", search, skipped, checkpoint, watch);
                     }
                     continue;
                 }
@@ -159,7 +172,7 @@ public final class Gatherer {
             }
             if (candidates.isEmpty()) {
                 if (Digging.wantsShallowCobbleGather(step.blocks())
-                    && tryShallowSurfaceStone(step, target, minable, skipped, checkpoint)) {
+                    && tryShallowSurfaceStone(step, target, minable, skipped, checkpoint, watch, search)) {
                     minedSinceLook++;
                     continue;
                 }
@@ -180,18 +193,19 @@ public final class Gatherer {
             skipped.add(block);
             Set<Material> canMine = minable;
             boolean still = body.main().call(() -> canMine.contains(body.live().type(block.x(), block.y(), block.z())));
-            boolean walked = still && walkTo(Goal.reach(block), step, checkpoint);
-            if (still && !walked) {
+            if (!still) {
+                failTarget(block, "block gone or wrong tool", search, skipped, checkpoint, watch);
+                continue;
+            }
+            boolean walked = walkToGatherTarget(Goal.reach(block), step, checkpoint, block, watch, search, skipped);
+            if (!walked) {
                 if (mover.avoidingPillars()) {
                     skipped.add(block);
                 }
-                search.missed(block, checkpoint);
                 candidates.clear();
                 continue;
             }
-            if (!walked) {
-                continue;
-            }
+            int beforeMine = count(step.item());
             Receipt dug = miner.mine(block);
             if (dug.confirmed()) {
                 minedSinceLook++;
@@ -199,6 +213,10 @@ public final class Gatherer {
                 vision.touched(block);
                 body.main().sleep(10);
                 pickup.collect(block, 4, checkpoint);
+                watch.noteItemCount(count(step.item()));
+                if (count(step.item()) <= beforeMine) {
+                    failTarget(block, "mined but no pickup", search, skipped, checkpoint, watch);
+                }
             } else if (Digging.liquidBehindFailure(dug.observed())) {
                 skipped.add(block);
                 skipped.add(seen);
@@ -206,21 +224,53 @@ public final class Gatherer {
                 candidates.clear();
             } else {
                 ensureHarvestTool(step);
-                skipped.add(block);
+                failTarget(block, "mine failed", search, skipped, checkpoint, watch);
             }
         }
     }
 
-    private Checkpoint gatherCheckpoint(Step.Gather step, Deque<Pos> candidates) {
+    private Checkpoint gatherCheckpoint(Step.Gather step, Deque<Pos> candidates, GatherProgressWatch watch) {
         return () -> {
             ensureHarvestTool(step);
-            Set<Material> tools = body.main().call(() -> harvestTargets(step.blocks()));
+            watch.checkpoint(count(step.item()));
+            Set<Material> tools = body.main().call(() -> harvestTargets(step));
             retreat.guarding(neededFor(tools), () -> !candidates.isEmpty()).check();
         };
     }
 
+    private void failTarget(Pos block, String reason, Prospector.Search search, Set<Pos> skipped, Checkpoint checkpoint,
+                            GatherProgressWatch watch) {
+        int attempts = watch.recordTargetFailure(block);
+        LOG.info(body.main().call(() -> body.player().getName()) + " gather skip " + block + " (" + reason + ", try "
+            + attempts + ")");
+        skipped.add(block);
+        if (GatherTargetPolicy.exhaustedTargetAttempts(attempts)) {
+            search.missed(block, checkpoint);
+        }
+    }
+
+    private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
+                                       GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped) {
+        watch.beginTarget(target);
+        Checkpoint guarded = () -> {
+            outer.check();
+            watch.checkpoint(count(step.item()), true);
+        };
+        try {
+            boolean reached = mover.walk(goal, guarded);
+            if (!reached) {
+                failTarget(target, "walk failed", search, skipped, outer, watch);
+            }
+            return reached;
+        } catch (GatherProgressWatch.GatherStall stall) {
+            Pos at = stall.target() == null ? target : stall.target();
+            failTarget(at, "stalled walk", search, skipped, outer, watch);
+            return false;
+        }
+    }
+
     private void ensureHarvestTool(Step.Gather step) {
-        Set<Material> tools = body.main().call(() -> harvestTargets(step.blocks()));
+        Set<Material> tools = body.main().call(() -> harvestTargets(step));
         GatherHarvestGuard.requireHarvestTool(tools, step.item().name());
     }
 
@@ -323,7 +373,7 @@ public final class Gatherer {
         if (near != null) {
             mover.walk(Goal.near(near, 8), retreat.ignoringHunger());
         }
-        Set<Material> minable = body.main().call(() -> harvestTargets(step.blocks()));
+        Set<Material> minable = body.main().call(() -> harvestTargets(step));
         if (minable.isEmpty()) {
             return;
         }
@@ -492,7 +542,7 @@ public final class Gatherer {
      * Clears a few blocks of soil above shallow stone and mines it — typical jungle floor cobble.
      */
     private boolean tryShallowSurfaceStone(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
-                                           Checkpoint checkpoint) {
+                                           Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search) {
         if (count(step.item()) >= target) {
             return false;
         }
@@ -507,7 +557,7 @@ public final class Gatherer {
             if (Digging.isUnderFeetColumn(feet.x(), feet.z(), stone.x(), stone.z()) || skipped.contains(stone)) {
                 continue;
             }
-            if (mineOneShallowStone(step, target, minable, skipped, checkpoint, stone, feet, true)) {
+            if (mineOneShallowStone(step, target, minable, skipped, checkpoint, watch, search, stone, feet, true)) {
                 return true;
             }
         }
@@ -515,16 +565,17 @@ public final class Gatherer {
             Digging.SHALLOW_COBBLE_COLUMN_RADIUS, Digging.SHALLOW_STONE_MAX_BELOW_FEET).orElse(null));
         if (soilStone != null && !skipped.contains(soilStone)) {
             checkpoint.check();
-            return mineOneShallowStone(step, target, minable, skipped, checkpoint, soilStone, feet, false);
+            return mineOneShallowStone(step, target, minable, skipped, checkpoint, watch, search, soilStone, feet, false);
         }
         return false;
     }
 
     private boolean mineOneShallowStone(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
-                                        Checkpoint checkpoint, Pos stone, Pos feet, boolean alreadyExposed) {
+                                        Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
+                                        Pos stone, Pos feet, boolean alreadyExposed) {
         Pos approach = shallowApproach(stone, feet);
-        if (!walkTo(Goal.near(approach, 2.2), step, checkpoint)) {
-            skipped.add(stone);
+        if (!walkToGatherTarget(Goal.near(approach, 2.2), step, checkpoint, stone, watch, search, skipped)) {
+            failTarget(stone, "shallow stone unreachable", search, skipped, checkpoint, watch);
             return false;
         }
         if (!alreadyExposed && !clearSoilDownTo(stone, feet.y(), skipped, checkpoint)) {
@@ -532,7 +583,7 @@ public final class Gatherer {
             return false;
         }
         ensureHarvestTool(step);
-        if (!body.main().call(() -> harvestTargets(step.blocks()).contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
+        if (!body.main().call(() -> harvestTargets(step).contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
             skipped.add(stone);
             return false;
         }
@@ -557,12 +608,13 @@ public final class Gatherer {
         }
         boolean gained = count(step.item()) > before;
         if (gained && count(step.item()) < target) {
-            Set<Material> stillMinable = body.main().call(() -> harvestTargets(step.blocks()));
+            Set<Material> stillMinable = body.main().call(() -> harvestTargets(step));
             List<Pos> vein = body.main().call(() -> Digging.adjacentExposedShallowStones(body.live(), stone,
                 Digging.SHALLOW_STONE_MAX_BELOW_FEET, stillMinable));
             for (Pos next : vein) {
                 if (!skipped.contains(next)) {
-                    mineOneShallowStone(step, target, stillMinable, skipped, checkpoint, next, mover.feet(), true);
+                    mineOneShallowStone(step, target, stillMinable, skipped, checkpoint, watch, search, next,
+                        mover.feet(), true);
                     if (count(step.item()) >= target) {
                         break;
                     }
@@ -803,8 +855,12 @@ public final class Gatherer {
      * Harvestable blocks for this gather step. When regular stone is mineable,
      * deepslate variants that need a better pick are dropped so the step does not die on them alone.
      */
-    private Set<Material> harvestTargets(Set<Material> blocks) {
-        return Digging.preferSurfaceStoneHarvest(harvestable(blocks));
+    private Set<Material> harvestTargets(Step.Gather step) {
+        Set<Material> narrowed = Digging.preferSurfaceStoneHarvest(harvestable(step.blocks()));
+        if (step.item().contains(Material.COBBLESTONE) && Digging.wantsShallowCobbleGather(step.blocks())) {
+            narrowed = Digging.cobbleProductHarvest(narrowed);
+        }
+        return narrowed;
     }
 
     private Checkpoint digging(Set<Material> minable, BooleanSupplier oreInSight) {

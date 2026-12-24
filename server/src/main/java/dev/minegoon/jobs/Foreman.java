@@ -25,6 +25,7 @@ import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
 import dev.minegoon.trips.Food;
 import dev.minegoon.trips.Gatherer;
+import dev.minegoon.trips.PickaxeUpgradePolicy;
 import dev.minegoon.trips.Homecoming;
 import dev.minegoon.trips.Lender;
 import dev.minegoon.trips.Prospector;
@@ -730,6 +731,15 @@ public final class Foreman {
             }
         }
         ItemSet craft = Tag.ITEMS_PICKAXES.isTagged(worn) ? pickaxeReplacement(worn) : ItemSet.of(worn);
+        if (Tag.ITEMS_PICKAXES.isTagged(worn) && PickaxeUpgradePolicy.upgradeWoodenBeforeBreak(worn,
+            inspector.have(ItemSet.of(Material.COBBLESTONE)), inspector.have(ItemSet.of(Material.STICK)))) {
+            List<Step> stone = provision(ItemSet.of(Material.STONE_PICKAXE), 1);
+            if (stone != null && !stone.isEmpty()) {
+                board.addAllFront(task.id(), stone);
+                say("My wooden pick is nearly gone — making a stone pick before I dig more.");
+                return true;
+            }
+        }
         List<Step> steps = provision(craft, held(worn) + 1);
         if (steps == null && undecided(kind).isEmpty()) {
             say("My " + name + " is about to break and I can't make another yet, so I'll use it up.");

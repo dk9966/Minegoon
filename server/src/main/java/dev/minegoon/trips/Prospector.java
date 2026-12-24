@@ -369,7 +369,6 @@ public final class Prospector {
             markPocketVisited(center);
             pocketCenter = null;
             movesInPocket = 0;
-            dryPasses = 0;
             escapePocket(checkpoint, center);
         }
 

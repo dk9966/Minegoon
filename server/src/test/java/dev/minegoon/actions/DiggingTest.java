@@ -49,6 +49,25 @@ class DiggingTest {
     }
 
     @Test
+    void cobbleProductHarvestDropsGraniteFamily() {
+        Set<Material> mixed = EnumSet.of(Material.STONE, Material.GRANITE, Material.ANDESITE);
+        Set<Material> product = Digging.cobbleProductHarvest(mixed);
+        assertTrue(product.contains(Material.STONE));
+        assertFalse(product.contains(Material.GRANITE));
+    }
+
+    @Test
+    void cobbleExposedAtIgnoresGranite() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 64, 0), Material.GRANITE);
+        cells.put(new Pos(0, 65, 0), Material.AIR);
+        BlockReader world = reader(cells);
+        assertFalse(Digging.cobbleExposedAt(world, 0, 64, 0));
+        cells.put(new Pos(0, 64, 0), Material.STONE);
+        assertTrue(Digging.cobbleExposedAt(world, 0, 64, 0));
+    }
+
+    @Test
     void shallowStoneUnderGrassSoil() {
         Map<Pos, Material> cells = new HashMap<>();
         cells.put(new Pos(0, 68, 0), Material.AIR);

@@ -3,6 +3,7 @@ package dev.minegoon.trips;
 import dev.minegoon.ItemSet;
 import dev.minegoon.world.BuildingBlocks;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import org.bukkit.Material;
 
@@ -21,6 +22,13 @@ public final class GatherRouteReserve {
             addIfPlaceable(reserved, material);
         }
         return Set.copyOf(reserved);
+    }
+
+    /** Ensures cobblestone is never spent on routes during fragile cobble gathers. */
+    public static Set<Material> withCobbleReserved(Set<Material> reserved) {
+        Set<Material> merged = new LinkedHashSet<>(reserved);
+        merged.add(Material.COBBLESTONE);
+        return Set.copyOf(merged);
     }
 
     private static void addIfPlaceable(Set<Material> reserved, Material material) {

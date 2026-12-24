@@ -96,6 +96,11 @@ public final class Placer {
         return BuildingBlocks.countInInventory(player);
     }
 
+    /** How many blocks this placer may place, honouring gather reserves. Main thread. */
+    public int throwawaysForRoutes(Player player) {
+        return BuildingBlocks.countInInventory(player, reservedFromRoutes);
+    }
+
     /**
      * Puts a throwaway block into {@code cell} the way a player does: against a
      * face of a solid neighbour, under the block's own collision rules. False

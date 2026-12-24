@@ -12,4 +12,10 @@ class GatherRouteReserveTest {
         assertTrue(GatherRouteReserve.reservesMaterialName("COBBLESTONE"));
         assertFalse(GatherRouteReserve.reservesMaterialName("CRAFTING_TABLE"));
     }
+
+    @Test
+    void withCobbleReservedAddsCobble() {
+        var base = GatherRouteReserve.withCobbleReserved(java.util.Set.of());
+        assertTrue(base.contains(org.bukkit.Material.COBBLESTONE));
+    }
 }

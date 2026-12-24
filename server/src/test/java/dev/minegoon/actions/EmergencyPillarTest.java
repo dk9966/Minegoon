@@ -20,4 +20,13 @@ class EmergencyPillarTest {
         assertTrue(EmergencyPillar.canAttempt(PillarPolicy.MIN_PLACE_BLOCKS, false, true));
         assertFalse(EmergencyPillar.canAttempt(PillarPolicy.MIN_PLACE_BLOCKS, true, true));
     }
+
+    @Test
+    void reservedBlocksReduceCountableThrowaways() {
+        int all = 6;
+        int withoutCobble = 2;
+        assertTrue(withoutCobble < all);
+        assertFalse(EmergencyPillar.canAttempt(withoutCobble, false, true));
+        assertTrue(EmergencyPillar.canAttempt(all, false, true));
+    }
 }

@@ -233,8 +233,8 @@ public final class Mover {
             Player player = body.player();
             Pos underfoot = feet.offset(0, -1, 0);
             boolean standable = has(traits(body.live(), underfoot), STANDABLE);
-            if (!EmergencyPillar.canAttempt(player, avoidingPillars(), standable)) {
-                if (BuildingBlocks.countInInventory(player) < PillarPolicy.MIN_PLACE_BLOCKS) {
+            if (!EmergencyPillar.canAttempt(player, reservedPlaceMaterials, avoidingPillars(), standable)) {
+                if (BuildingBlocks.countInInventory(player, reservedPlaceMaterials) < PillarPolicy.MIN_PLACE_BLOCKS) {
                     routeMemory.setAvoidPillar(true);
                     avoidPillar = true;
                 }
