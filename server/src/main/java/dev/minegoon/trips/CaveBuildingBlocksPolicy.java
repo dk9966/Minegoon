@@ -1,6 +1,7 @@
 package dev.minegoon.trips;
 
 import dev.minegoon.jobs.Step;
+import java.util.EnumSet;
 import java.util.Set;
 import org.bukkit.Material;
 import org.bukkit.Tag;
@@ -10,6 +11,9 @@ public final class CaveBuildingBlocksPolicy {
 
     public static final int MIN_BLOCKS = 8;
     public static final int TARGET_BLOCKS = 12;
+
+    public static final Set<Material> TOP_UP_BLOCKS = EnumSet.of(
+        Material.STONE, Material.DEEPSLATE, Material.TUFF, Material.COBBLED_DEEPSLATE);
 
     private static final Set<Material> ORE_PRODUCTS = Set.of(
         Material.RAW_IRON, Material.RAW_COPPER, Material.RAW_GOLD, Material.COAL,
@@ -31,6 +35,11 @@ public final class CaveBuildingBlocksPolicy {
             return true;
         }
         return gather.blocks().stream().anyMatch(CaveBuildingBlocksPolicy::isOreBlock);
+    }
+
+    /** Whether {@code block} is a top-up candidate the helper may mine with {@code harvestableTopUp}. */
+    public static boolean acceptsTopUpCandidate(Material block, Set<Material> harvestableTopUp) {
+        return TOP_UP_BLOCKS.contains(block) && harvestableTopUp.contains(block);
     }
 
     public static boolean isOreBlock(Material block) {

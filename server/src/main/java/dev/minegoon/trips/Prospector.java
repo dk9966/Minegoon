@@ -308,7 +308,8 @@ public final class Prospector {
             this.find = find;
             this.shallowCobble = shallowCobble;
             this.surfaceLogs = surfaceLogs;
-            this.been = visits.computeIfAbsent(what, key -> new ArrayList<>());
+            // Each log-gather step gets a fresh lookout list; other searches share session memory.
+            this.been = surfaceLogs ? new ArrayList<>() : visits.computeIfAbsent(what, key -> new ArrayList<>());
         }
 
         /** Places looked from so far. */
@@ -649,14 +650,12 @@ public final class Prospector {
             Pos feet = mover.feet();
             List<Pos> patches;
             if (surfaceLogs) {
-                patches = vision.patches().stream()
+                List<Pos> inland = vision.patches().stream()
                     .filter(patch -> find.biomes().contains(patch.biome()))
                     .map(Vision.Patch::at)
                     .filter(inland())
-                    .filter(at -> at.distanceSquared(feet) <= SurfaceLogProspectPolicy.ROAM_RADIUS_SQ)
-                    .sorted(Comparator.comparingDouble((Pos at) -> at.distanceSquared(feet)))
-                    .limit(TARGETS)
                     .toList();
+                patches = SurfaceLogProspectPolicy.selectRoamPatches(feet, inland, been, TARGETS);
             } else {
                 patches = vision.patches().stream()
                     .filter(patch -> find.biomes().contains(patch.biome()))
@@ -746,10 +745,10 @@ public final class Prospector {
         }
 
         private boolean visited(Pos target) {
-            if (surfaceLogs && SurfaceLogProspectPolicy.mayRevisitLookout(mover.feet(), target)) {
-                return false;
+            if (surfaceLogs && !SurfaceLogProspectPolicy.roamDistanceOk(mover.feet(), target)) {
+                return true;
             }
-            return been.stream().anyMatch(pos -> pos.distanceSquared(target) <= BEEN_THERE * BEEN_THERE);
+            return SurfaceLogProspectPolicy.alreadyTriedLookout(been, target);
         }
     }
 

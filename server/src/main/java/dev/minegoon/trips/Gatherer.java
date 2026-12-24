@@ -57,8 +57,6 @@ public final class Gatherer {
     private static final Logger LOG = Logger.getLogger("Minegoon");
 
     private static final int MAX_CANDIDATES = 64;
-    private static final Set<Material> CAVE_BUILDING_TOPUP_BLOCKS = EnumSet.of(
-        Material.STONE, Material.DEEPSLATE, Material.TUFF, Material.COBBLED_DEEPSLATE);
     private static final int RESCAN_EVERY = 8;
     private static final double HIT_RANGE = 2.8;
     private static final int MAX_CHASES = 24;
@@ -373,11 +371,11 @@ public final class Gatherer {
         if (!CaveBuildingBlocksPolicy.needsTopUp(step, held)) {
             return;
         }
-        Set<Material> mineable = body.main().call(() -> harvestTargets(step));
-        List<Pos> stones = vision.blocks(CAVE_BUILDING_TOPUP_BLOCKS, 24, takeable(skipped, step.ripe()));
+        Set<Material> topUpHarvestable = body.main().call(() -> harvestable(CaveBuildingBlocksPolicy.TOP_UP_BLOCKS));
+        List<Pos> stones = vision.blocks(CaveBuildingBlocksPolicy.TOP_UP_BLOCKS, 24, takeable(skipped, step.ripe()));
         for (Pos stone : stones) {
             Material block = body.main().call(() -> body.live().type(stone.x(), stone.y(), stone.z()));
-            if (!mineable.contains(block)) {
+            if (!CaveBuildingBlocksPolicy.acceptsTopUpCandidate(block, topUpHarvestable)) {
                 continue;
             }
             checkpoint.check();

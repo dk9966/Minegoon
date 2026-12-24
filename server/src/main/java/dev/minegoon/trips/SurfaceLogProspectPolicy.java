@@ -4,6 +4,7 @@ import dev.minegoon.jobs.Step;
 import dev.minegoon.knowledge.Knowledge.Find;
 import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.world.Pos;
+import java.util.Comparator;
 import java.util.List;
 import org.bukkit.Material;
 import org.bukkit.Tag;
@@ -16,6 +17,12 @@ public final class SurfaceLogProspectPolicy {
     public static final int FRONTIER = 40;
     public static final int ROAM_RADIUS = 48;
     public static final int ROAM_RADIUS_SQ = ROAM_RADIUS * ROAM_RADIUS;
+    /** Roam must move the helper toward a new tree patch, not the ground under its feet. */
+    public static final int MIN_ROAM_DISTANCE = 12;
+    public static final int MIN_ROAM_DISTANCE_SQ = MIN_ROAM_DISTANCE * MIN_ROAM_DISTANCE;
+    /** Same radius {@link dev.minegoon.trips.Prospector} uses when remembering lookouts. */
+    public static final int BEEN_THERE = 8;
+    public static final int BEEN_THERE_SQ = BEEN_THERE * BEEN_THERE;
 
     private SurfaceLogProspectPolicy() {
     }
@@ -45,8 +52,25 @@ public final class SurfaceLogProspectPolicy {
         return new Find(ways, find.low(), find.high(), find.best(), find.biomes(), find.visit(), find.trip());
     }
 
-    /** Nearby trees stay worth revisiting even if an earlier log gather visited the area. */
-    public static boolean mayRevisitLookout(Pos feet, Pos target) {
-        return feet.distanceSquared(target) <= NEARBY_RADIUS_SQ;
+    public static boolean roamDistanceOk(Pos feet, Pos patch) {
+        double distSq = feet.distanceSquared(patch);
+        return distSq >= MIN_ROAM_DISTANCE_SQ && distSq <= ROAM_RADIUS_SQ;
+    }
+
+    public static boolean alreadyTriedLookout(List<Pos> been, Pos target) {
+        return been.stream().anyMatch(pos -> pos.distanceSquared(target) <= BEEN_THERE_SQ);
+    }
+
+    /**
+     * Biome patches worth a short log roam: 12–48 blocks away, not already tried in
+     * this search, nearest first.
+     */
+    public static List<Pos> selectRoamPatches(Pos feet, List<Pos> patches, List<Pos> been, int limit) {
+        return patches.stream()
+            .filter(at -> roamDistanceOk(feet, at))
+            .filter(at -> !alreadyTriedLookout(been, at))
+            .sorted(Comparator.comparingDouble(at -> at.distanceSquared(feet)))
+            .limit(limit)
+            .toList();
     }
 }

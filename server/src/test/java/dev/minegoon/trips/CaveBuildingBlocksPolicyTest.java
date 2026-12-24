@@ -38,4 +38,21 @@ class CaveBuildingBlocksPolicyTest {
         assertTrue(CaveBuildingBlocksPolicy.isOreBlock(Material.DEEPSLATE_IRON_ORE));
         assertFalse(CaveBuildingBlocksPolicy.isOreBlock(Material.STONE));
     }
+
+    @Test
+    void topUpAcceptsStoneForIronOreGatherNotHarvestTargets() {
+        Step.Gather iron = new Step.Gather(
+            ItemSet.of(Material.RAW_IRON),
+            Set.of(Material.IRON_ORE, Material.DEEPSLATE_IRON_ORE),
+            1,
+            false);
+        Set<Material> ironHarvestTargets = iron.blocks();
+        assertFalse(ironHarvestTargets.contains(Material.STONE));
+
+        Set<Material> topUpHarvestable = Set.of(Material.STONE, Material.DEEPSLATE, Material.TUFF);
+        assertTrue(CaveBuildingBlocksPolicy.acceptsTopUpCandidate(Material.STONE, topUpHarvestable));
+        assertTrue(CaveBuildingBlocksPolicy.acceptsTopUpCandidate(Material.DEEPSLATE, topUpHarvestable));
+        assertFalse(CaveBuildingBlocksPolicy.acceptsTopUpCandidate(Material.STONE, ironHarvestTargets));
+        assertFalse(CaveBuildingBlocksPolicy.acceptsTopUpCandidate(Material.IRON_ORE, topUpHarvestable));
+    }
 }
