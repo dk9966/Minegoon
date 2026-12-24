@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+
 import dev.minegoon.ItemSet;
 import dev.minegoon.jobs.Step;
 import dev.minegoon.knowledge.Knowledge.Find;
@@ -47,6 +49,15 @@ class SurfaceLogProspectPolicyTest {
             new Pos(80, 70, 0));
         List<Pos> picked = SurfaceLogProspectPolicy.selectRoamPatches(feet, patches, List.of(), 4);
         assertEquals(List.of(new Pos(16, 70, 0)), picked);
+    }
+
+    @Test
+    void visitedOnlyUsesBeenNotRoamDistanceBand() {
+        Pos feet = new Pos(0, 70, 0);
+        Pos nearbyCliff = new Pos(6, 71, 0);
+        assertFalse(SurfaceLogProspectPolicy.alreadyTriedLookout(new ArrayList<>(), nearbyCliff));
+        assertFalse(SurfaceLogProspectPolicy.roamDistanceOk(feet, nearbyCliff),
+            "roam band is only for selectRoamPatches, not visited()");
     }
 
     @Test

@@ -133,6 +133,9 @@ public final class Gatherer {
         Set<UUID> chased = new HashSet<>();
         int minedSinceLook = 0;
         Set<Material> minable = body.main().call(() -> harvestTargets(step));
+        if (prospector.underground(step)) {
+            topUpCaveBuildingBlocksAtGatherStart(step);
+        }
         if (Digging.wantsShallowCobbleGather(step.blocks())
             && shallowSurfaceStonePass(step, target, minable, skipped, checkpoint, watch, search)) {
             minedSinceLook++;
@@ -210,8 +213,8 @@ public final class Gatherer {
                 continue;
             }
             int beforeMine = count(step.item());
-            Receipt dug = miner.mine(block);
-            if (dug.confirmed()) {
+            MinedBlock mined = mineAt(block);
+            if (mined.dug().confirmed()) {
                 minedSinceLook++;
                 search.found();
                 vision.touched(block);
@@ -219,16 +222,17 @@ public final class Gatherer {
                 pickup.collect(block, 4, checkpoint);
                 watch.noteItemCount(count(step.item()));
                 if (count(step.item()) <= beforeMine) {
-                    noteNonProductiveMine(block, search, skipped, checkpoint, watch);
+                    noteNonProductiveMine(block, mined.type(), mined.held(), mined.mineMs(), search, skipped,
+                        checkpoint, watch);
                 }
-            } else if (Digging.liquidBehindFailure(dug.observed())) {
+            } else if (Digging.liquidBehindFailure(mined.dug().observed())) {
                 skipped.add(block);
                 skipped.add(seen);
                 search.missed(block, checkpoint);
                 candidates.clear();
             } else {
                 ensureHarvestTool(step);
-                failTarget(block, mineFailureReason(dug), search, skipped, checkpoint, watch);
+                failTarget(block, mineFailureReason(mined.dug()), search, skipped, checkpoint, watch);
             }
             } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
                 // failTarget already logged from gatherCheckpoint.
@@ -240,11 +244,24 @@ public final class Gatherer {
         return "mine failed: " + dug.reason();
     }
 
-    private void noteNonProductiveMine(Pos block, Prospector.Search search, Set<Pos> skipped, Checkpoint checkpoint,
+    private record MinedBlock(Material type, Material held, long mineMs, Receipt dug) {
+    }
+
+    private MinedBlock mineAt(Pos pos) {
+        Material type = body.main().call(() -> body.live().type(pos.x(), pos.y(), pos.z()));
+        long start = System.currentTimeMillis();
+        Receipt dug = miner.mine(pos);
+        long mineMs = System.currentTimeMillis() - start;
+        Material held = body.main().call(() -> body.player().getInventory().getItemInMainHand().getType());
+        return new MinedBlock(type, held, mineMs, dug);
+    }
+
+    private void noteNonProductiveMine(Pos block, Material minedType, Material held, long mineMs,
+                                       Prospector.Search search, Set<Pos> skipped, Checkpoint checkpoint,
                                        GatherProgressWatch watch) {
         int digs = watch.recordNonProductiveDig(block);
-        String reason = GatherTargetPolicy.tooManyNonProductiveDigs(digs)
-            ? "repeated wrong dig" : "mined but no pickup";
+        String detail = "mined " + minedType + " with " + held + " in " + mineMs + "ms but no pickup";
+        String reason = GatherTargetPolicy.tooManyNonProductiveDigs(digs) ? "repeated wrong dig" : detail;
         failTarget(block, reason, search, skipped, checkpoint, watch);
     }
 
@@ -292,9 +309,6 @@ public final class Gatherer {
     private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
                                        GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped) {
         watch.beginTarget(target, count(step.item()));
-        if (CaveBuildingBlocksPolicy.deepOreGather(step)) {
-            topUpCaveBuildingBlocks(step, outer, Set.of());
-        }
         if (tryOpenGatherMine(target, outer)) {
             return true;
         }
@@ -357,13 +371,32 @@ public final class Gatherer {
     }
 
     private boolean approachWallOreAfterWalkFail(Pos target, Checkpoint outer, Step.Gather step) {
-        if (CaveBuildingBlocksPolicy.deepOreGather(step)) {
-            topUpCaveBuildingBlocks(step, outer, Set.of());
-        }
         if (tryOpenGatherMine(target, outer)) {
             return true;
         }
         return tryApproachWallOre(target, outer);
+    }
+
+    private void topUpCaveBuildingBlocksAtGatherStart(Step.Gather step) {
+        int before = body.main().call(() -> BuildingBlocks.countInInventory(body.player()));
+        if (!CaveBuildingBlocksPolicy.needsTopUp(step, before)) {
+            return;
+        }
+        long deadline = System.currentTimeMillis() + CaveBuildingBlocksPolicy.TOP_UP_BUDGET_MS;
+        Checkpoint capped = () -> {
+            prospectCheckpoint(step).check();
+            if (System.currentTimeMillis() >= deadline) {
+                throw new ActionFailed("cave block top-up time cap");
+            }
+        };
+        try {
+            topUpCaveBuildingBlocks(step, capped, Set.of());
+        } catch (ActionFailed ignored) {
+            // Partial top-up still helps bridging; wall-ore targets keep their own watch budget.
+        }
+        int after = body.main().call(() -> BuildingBlocks.countInInventory(body.player()));
+        LOG.info(body.main().call(() -> body.player().getName()) + " cave block top-up: now holding " + after
+            + " blocks");
     }
 
     private void topUpCaveBuildingBlocks(Step.Gather step, Checkpoint checkpoint, Set<Pos> skipped) {
@@ -844,13 +877,13 @@ public final class Gatherer {
             return false;
         }
         int before = count(step.item());
-        Receipt dug = miner.mine(stone);
-        if (!dug.confirmed()) {
+        MinedBlock mined = mineAt(stone);
+        if (!mined.dug().confirmed()) {
             ensureHarvestTool(step);
-            if (Digging.liquidBehindFailure(dug.observed())) {
+            if (Digging.liquidBehindFailure(mined.dug().observed())) {
                 blacklistColumn(stone, skipped);
             } else {
-                failTarget(stone, mineFailureReason(dug), search, skipped, checkpoint, watch);
+                failTarget(stone, mineFailureReason(mined.dug()), search, skipped, checkpoint, watch);
             }
             return false;
         }
@@ -859,7 +892,8 @@ public final class Gatherer {
         body.main().sleep(10);
         pickup.collect(stone, 6, checkpoint);
         if (count(step.item()) <= before) {
-            noteNonProductiveMine(stone, search, skipped, checkpoint, watch);
+            noteNonProductiveMine(stone, mined.type(), mined.held(), mined.mineMs(), search, skipped, checkpoint,
+                watch);
             return false;
         }
         boolean gained = true;

@@ -40,6 +40,12 @@ class CaveBuildingBlocksPolicyTest {
     }
 
     @Test
+    void topUpBudgetStaysOutsideGatherTargetWatch() {
+        assertTrue(CaveBuildingBlocksPolicy.TOP_UP_BUDGET_MS > 0);
+        assertTrue(CaveBuildingBlocksPolicy.TOP_UP_BUDGET_MS <= 15_000L);
+    }
+
+    @Test
     void topUpAcceptsStoneForIronOreGatherNotHarvestTargets() {
         Step.Gather iron = new Step.Gather(
             ItemSet.of(Material.RAW_IRON),

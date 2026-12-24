@@ -84,8 +84,19 @@ public final class Hands {
      * dirt) are never equipped; a non-damageable stack or empty hand is used instead.
      */
     public static void holdFastestFor(Player player, BlockData block) {
-        PlayerInventory inventory = player.getInventory();
-        ItemStack[] storage = inventory.getStorageContents();
+        int bestSlot = fastestBreakSlot(block, player.getInventory().getStorageContents());
+        if (bestSlot < 0) {
+            holdNonToolHand(player);
+            return;
+        }
+        hold(player, bestSlot);
+    }
+
+    /**
+     * Inventory slot with the lowest {@link #breakCost} for {@code block}, or -1 when
+     * only bare-hand-equivalent choices exist.
+     */
+    static int fastestBreakSlot(BlockData block, ItemStack[] storage) {
         int bestSlot = -1;
         double best = Double.MAX_VALUE;
         for (int slot = 0; slot < storage.length; slot++) {
@@ -96,10 +107,9 @@ public final class Hands {
             }
         }
         if (bestSlot < 0 || best >= Double.MAX_VALUE / 2) {
-            holdNonToolHand(player);
-            return;
+            return -1;
         }
-        hold(player, bestSlot);
+        return bestSlot;
     }
 
     private static boolean tiesPreferNonTool(BlockData block, ItemStack candidate, ItemStack current, double cost,
@@ -132,8 +142,25 @@ public final class Hands {
             return false;
         }
         boolean sword = Tag.ITEMS_SWORDS.isTagged(tool.getType()) && block.getMaterial() != Material.COBWEB;
-        return ToolWear.wastesDurability(true, sword, block.isPreferredTool(tool),
-            block.getDestroySpeed(tool, false));
+        if (sword) {
+            return true;
+        }
+        if (!block.isPreferredTool(tool)) {
+            return true;
+        }
+        return !toolBreakWorthwhile(block, tool);
+    }
+
+    /** Preferred tool that breaks the block faster than a bare hand. */
+    static boolean toolBreakWorthwhile(BlockData block, ItemStack tool) {
+        if (!block.isPreferredTool(tool)) {
+            return false;
+        }
+        return toolBreakWorthwhileByTicks(Digging.ticks(block, tool), Digging.ticks(block, ItemStack.empty()));
+    }
+
+    static boolean toolBreakWorthwhileByTicks(double toolTicks, double bareHandTicks) {
+        return toolTicks < bareHandTicks;
     }
 
     /** @see ToolWear#wastesDurability */

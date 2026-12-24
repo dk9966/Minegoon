@@ -745,9 +745,6 @@ public final class Prospector {
         }
 
         private boolean visited(Pos target) {
-            if (surfaceLogs && !SurfaceLogProspectPolicy.roamDistanceOk(mover.feet(), target)) {
-                return true;
-            }
             return SurfaceLogProspectPolicy.alreadyTriedLookout(been, target);
         }
     }
