@@ -638,17 +638,20 @@ public final class Prospector {
                 if (visited(target)) {
                     continue;
                 }
-                been.add(target);
                 Pos start = mover.feet();
-                Checkpoint bounded = WalkBudget.prospect(checkpoint, start, mover::feet);
+                Checkpoint bounded = WalkBudget.prospect(checkpoint, target, mover::feet);
                 try {
                     if (mover.walk(Goal.near(target, 2), bounded)
                         || mover.feet().distanceSquared(target) <= CLOSE_ENOUGH * CLOSE_ENOUGH) {
+                        been.add(target);
                         return true;
                     }
                     log.info(who.get() + " prospect walk gave up on " + target);
                 } catch (WalkBudget.WalkStall stall) {
                     log.info(who.get() + " prospect walk stalled toward " + target + ": " + stall.getMessage());
+                    if (stall.getMessage().contains("pacing")) {
+                        been.add(target);
+                    }
                 }
             }
             return false;

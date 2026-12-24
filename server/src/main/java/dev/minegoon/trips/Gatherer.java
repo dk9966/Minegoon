@@ -3,6 +3,7 @@ package dev.minegoon.trips;
 import dev.minegoon.ItemSet;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
+import dev.minegoon.actions.WalkBudget;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Digging;
 import dev.minegoon.actions.Hands;
@@ -109,12 +110,14 @@ public final class Gatherer {
         if (body.main().call(() -> fragileStoneGatherWalk(step))) {
             reserve = GatherRouteReserve.withCobbleReserved(reserve);
         }
+        Set<Material> planReserve = body.main().call(mover::reservedPlaceMaterials);
         mover.mergeReservedPlaceMaterials(reserve);
         mover.setFragileStoneGatherWalk(body.main().call(() -> fragileStoneGatherWalk(step)));
         try {
             gatherLoop(step, target);
         } finally {
             mover.setFragileStoneGatherWalk(false);
+            mover.setReservedPlaceMaterials(planReserve);
         }
     }
 
@@ -265,19 +268,24 @@ public final class Gatherer {
     private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
                                        GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped) {
         watch.beginTarget(target);
-        Checkpoint guarded = () -> {
-            outer.check();
-            watch.checkpoint(count(step.item()), true);
-        };
+        if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {
+            return true;
+        }
+        if (body.main().call(() -> goal.reached(body.live(), mover.feet()))) {
+            return true;
+        }
+        Checkpoint guarded = WalkBudget.gatherTarget(outer, target, mover::feet);
         try {
             boolean reached = mover.walk(goal, guarded);
             if (!reached) {
                 failTarget(target, "walk failed", search, skipped, outer, watch);
             }
             return reached;
-        } catch (GatherProgressWatch.GatherStall stall) {
-            Pos at = stall.target() == null ? target : stall.target();
-            failTarget(at, "stalled walk", search, skipped, outer, watch);
+        } catch (WalkBudget.WalkStall stall) {
+            if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {
+                return true;
+            }
+            failTarget(target, "stalled walk", search, skipped, outer, watch);
             return false;
         }
     }

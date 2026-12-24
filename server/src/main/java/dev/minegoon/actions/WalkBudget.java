@@ -6,36 +6,39 @@ import java.util.function.Supplier;
 /** Wall-clock and pacing limits so walks cannot run for many minutes. */
 public final class WalkBudget {
 
-    public static final long DEFAULT_WALK_MS = 90_000;
-    public static final long PROSPECT_WALK_MS = 30_000;
+    public static final long DEFAULT_WALK_MS = 150_000;
+    public static final long PROSPECT_HARD_CAP_MS = 120_000;
+    public static final long GATHER_WALK_MS = 60_000;
     public static final int POCKET_RADIUS_SQ = 8 * 8;
-    public static final long POCKET_STALL_MS = 30_000;
+    public static final long POCKET_STALL_MS = 28_000;
 
     private WalkBudget() {
     }
 
-    /** Wraps a checkpoint for {@link Prospector} target walks. */
-    public static Checkpoint prospect(Checkpoint outer, Pos startFeet, Supplier<Pos> feet) {
-        return guarding(outer, startFeet, feet, PROSPECT_WALK_MS);
+    /** Long cave descents: hard cap is high; abort only on pacing or while failing to close on target. */
+    public static Checkpoint prospect(Checkpoint outer, Pos target, Supplier<Pos> feet) {
+        return toward(outer, target, feet, WalkProgressGuard.prospect(feet.get(), target));
     }
 
-    public static Checkpoint guarding(Checkpoint outer, Pos startFeet, Supplier<Pos> feet, long budgetMs) {
-        long deadline = System.currentTimeMillis() + budgetMs;
-        Pos[] pocket = {startFeet};
-        long[] lastEscape = {System.currentTimeMillis()};
+    /** Gather target walks: same pacing rules, shorter hard cap. */
+    public static Checkpoint gatherTarget(Checkpoint outer, Pos target, Supplier<Pos> feet) {
+        return toward(outer, target, feet, WalkProgressGuard.gather(feet.get(), target));
+    }
+
+    private static Checkpoint toward(Checkpoint outer, Pos target, Supplier<Pos> feet, WalkProgressGuard guard) {
         return () -> {
             outer.check();
-            long now = System.currentTimeMillis();
-            if (now > deadline) {
-                throw new WalkStall("walk time budget");
-            }
-            Pos here = feet.get();
-            if (here.distanceSquared(pocket[0]) > POCKET_RADIUS_SQ) {
-                pocket[0] = here;
-                lastEscape[0] = now;
-            } else if (now - lastEscape[0] >= POCKET_STALL_MS) {
-                throw new WalkStall("pacing in place");
-            }
+            guard.check(feet.get(), target);
+        };
+    }
+
+    /** Legacy helper for tests. */
+    static Checkpoint guarding(Checkpoint outer, Pos startFeet, Supplier<Pos> feet, long pocketStallMs) {
+        WalkProgressGuard guard = new WalkProgressGuard(startFeet, startFeet, pocketStallMs + 60_000, pocketStallMs,
+            System::currentTimeMillis);
+        return () -> {
+            outer.check();
+            guard.check(feet.get(), startFeet);
         };
     }
 

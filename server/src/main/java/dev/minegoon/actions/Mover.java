@@ -111,6 +111,10 @@ public final class Mover {
         setReservedPlaceMaterials(merged);
     }
 
+    public Set<Material> reservedPlaceMaterials() {
+        return reservedPlaceMaterials;
+    }
+
     /** From now on a route may take a boat made on the way. */
     public void craftBoatsWith(Boatwright boatwright) {
         this.boatwright = boatwright;
@@ -192,6 +196,8 @@ public final class Mover {
             if (left < closest - PROGRESS) {
                 closest = left;
                 setbacks = 0;
+                paceCenter = here;
+                lastPaceEscape = now;
             } else {
                 if (recoverFromStall(goal, checkpoint, setbacks)) {
                     setbacks = 0;
