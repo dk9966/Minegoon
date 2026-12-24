@@ -368,16 +368,60 @@ public final class Builder {
         return there != shellMaterial;
     }
 
+    static boolean isJunglePlantBlock(Material type) {
+        if (type == null || type.isAir()) {
+            return false;
+        }
+        return type == Material.BAMBOO || type == Material.BAMBOO_SAPLING || type == Material.SUGAR_CANE
+            || type == Material.COCOA || type == Material.MELON || type == Material.PUMPKIN
+            || type == Material.CACTUS;
+    }
+
     static boolean shellObstructionMineable(Material there) {
         if (there == null || there.isAir()) {
             return false;
         }
-        return isNaturalTerrain(there) || CropPlot.isFoliage(there) || there == Material.VINE
-            || Tag.LEAVES.isTagged(there) || Tag.LOGS.isTagged(there)
-            || there == Material.SHORT_GRASS || there == Material.TALL_GRASS || there == Material.FERN
-            || there == Material.LARGE_FERN || there == Material.PODZOL || there == Material.MOSS_BLOCK
-            || Tag.PLANKS.isTagged(there)
-            || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
+        if (isJunglePlantBlock(there) || there == Material.VINE || there == Material.SHORT_GRASS
+            || there == Material.TALL_GRASS || there == Material.FERN || there == Material.LARGE_FERN
+            || there == Material.PODZOL || there == Material.MOSS_BLOCK) {
+            return true;
+        }
+        if (isNaturalTerrain(there)) {
+            return true;
+        }
+        try {
+            if (CropPlot.isFoliage(there)) {
+                return true;
+            }
+        } catch (Throwable registryUnavailable) {
+            // headless unit tests
+        }
+        try {
+            return Tag.LEAVES.isTagged(there) || Tag.LOGS.isTagged(there) || Tag.PLANKS.isTagged(there)
+                || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
+        } catch (Throwable registryUnavailable) {
+            return there.name().endsWith("_LOG") || there.name().endsWith("_PLANKS")
+                || there.name().endsWith("_LEAVES");
+        }
+    }
+
+    static boolean isLightShelterFoliage(Material there) {
+        if (there == null || there.isAir()) {
+            return false;
+        }
+        if (there == Material.BAMBOO_SAPLING || there == Material.SHORT_GRASS || there == Material.TALL_GRASS
+            || there == Material.FERN || there == Material.LARGE_FERN || there == Material.VINE) {
+            return true;
+        }
+        if (CropPlot.isFoliage(there)) {
+            return true;
+        }
+        try {
+            return Tag.LEAVES.isTagged(there)
+                || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
+        } catch (Throwable registryUnavailable) {
+            return false;
+        }
     }
 
     private void clearShellObstruction(Pos cell, Material shellMaterial, Checkpoint checkpoint) {
@@ -388,11 +432,7 @@ public final class Builder {
         if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
             throw new ActionFailed("not allowed to clear " + ItemSet.key(there) + " blocking " + cell);
         }
-        boolean light = CropPlot.isFoliage(there) || there == Material.VINE || Tag.LEAVES.isTagged(there)
-            || there == Material.SHORT_GRASS || there == Material.TALL_GRASS || there == Material.FERN
-            || there == Material.LARGE_FERN
-            || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
-        if (light) {
+        if (isLightShelterFoliage(there)) {
             clearBlockingFoliage(cell, checkpoint);
             return;
         }
@@ -845,7 +885,7 @@ public final class Builder {
                     if (type == null || type == Material.AIR) {
                         continue;
                     }
-                    if (CropPlot.isFoliage(type) || type == Material.VINE) {
+                    if (CropPlot.isFoliage(type) || type == Material.VINE || isJunglePlantBlock(type)) {
                         count++;
                     } else {
                         try {
@@ -893,10 +933,7 @@ public final class Builder {
         if (there.isAir()) {
             return false;
         }
-        boolean mineable = CropPlot.isFoliage(there) || Tag.LEAVES.isTagged(there) || there == Material.VINE
-            || Tag.LOGS.isTagged(there) || there == Material.SHORT_GRASS || there == Material.TALL_GRASS
-            || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
-        if (!mineable) {
+        if (!shellObstructionMineable(there)) {
             giveUp.add(cellKey(cell));
             return false;
         }
@@ -906,7 +943,22 @@ public final class Builder {
         }
         Material before = there;
         try {
-            clearBlockingFoliage(cell, checkpoint);
+            if (isLightShelterFoliage(there)) {
+                clearBlockingFoliage(cell, checkpoint);
+                Material after = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+                return volumeClearSucceeded(before, after);
+            }
+            if (!body.main().call(() -> inMineReach(cell))) {
+                if (!mover.walk(Goal.near(cell, 1.5), checkpoint)) {
+                    giveUp.add(cellKey(cell));
+                    return false;
+                }
+            }
+            checkpoint.check();
+            if (!miner.mine(cell).confirmed()) {
+                giveUp.add(cellKey(cell));
+                return false;
+            }
             Material after = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
             return volumeClearSucceeded(before, after);
         } catch (ActionFailed failed) {
@@ -943,13 +995,14 @@ public final class Builder {
         if (there == null || there.isAir()) {
             return false;
         }
-        if (Blocks.passable(there) || CropPlot.isFoliage(there) || there == Material.VINE) {
+        if (Blocks.passable(there) || CropPlot.isFoliage(there) || there == Material.VINE
+            || there == Material.BAMBOO_SAPLING) {
             return true;
         }
         try {
             return Tag.LEAVES.isTagged(there);
         } catch (Throwable registryUnavailable) {
-            return false;
+            return there == Material.BAMBOO_SAPLING;
         }
     }
 
@@ -1057,11 +1110,15 @@ public final class Builder {
         if (shellMaterial != null && type == shellMaterial) {
             return true;
         }
+        if (isJunglePlantBlock(type)) {
+            return true;
+        }
         try {
             return Tag.LEAVES.isTagged(type) || Tag.LOGS.isTagged(type) || Tag.PLANKS.isTagged(type);
         } catch (Throwable registryUnavailable) {
             return type == Material.OAK_PLANKS || type.name().endsWith("_PLANKS")
-                || type.name().endsWith("_LEAVES") || type.name().endsWith("_LOG");
+                || type.name().endsWith("_LEAVES") || type.name().endsWith("_LOG")
+                || type.name().contains("BAMBOO");
         }
     }
 

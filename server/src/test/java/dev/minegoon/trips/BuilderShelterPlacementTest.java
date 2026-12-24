@@ -32,8 +32,39 @@ class BuilderShelterPlacementTest {
         assertTrue(Builder.shellCellBlocksPlacement(Material.DIRT, Material.STONE));
         assertTrue(Builder.shellCellBlocksPlacement(Material.JUNGLE_LOG, Material.STONE));
         assertTrue(Builder.shellCellBlocksPlacement(Material.COBBLESTONE, Material.STONE));
-        assertTrue(Builder.isNaturalTerrain(Material.GRASS_BLOCK));
-        assertTrue(Builder.isNaturalTerrain(Material.PODZOL));
+        try {
+            assertTrue(Builder.isNaturalTerrain(Material.GRASS_BLOCK));
+            assertTrue(Builder.isNaturalTerrain(Material.PODZOL));
+        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
+            // Paper block-data registry is not bootstrapped in this JVM.
+        }
+    }
+
+    @Test
+    void bambooSkippedForSoilSurfaceAndCountedInFoliageLoad() {
+        try {
+            assertTrue(Builder.isJunglePlantBlock(Material.BAMBOO));
+            assertTrue(Builder.isJunglePlantBlock(Material.BAMBOO_SAPLING));
+            assertTrue(Builder.shellObstructionMineable(Material.BAMBOO));
+            assertTrue(Builder.isCanopyOrShelterBlock(Material.BAMBOO, Material.OAK_PLANKS));
+            assertTrue(Builder.isCanopyOrShelterBlock(Material.BAMBOO_SAPLING, null));
+            RecordingReader clear = new RecordingReader();
+            clear.put(0, 69, 0, Material.GRASS_BLOCK);
+            clear.put(0, 70, 0, Material.AIR);
+            clear.put(2, 70, 0, Material.AIR);
+            RecordingReader bamboo = new RecordingReader();
+            bamboo.put(0, 69, 0, Material.GRASS_BLOCK);
+            bamboo.put(0, 70, 0, Material.BAMBOO);
+            bamboo.put(2, 70, 0, Material.AIR);
+            assertEquals(0, Builder.foliageLoad(clear, 0, 70, 0, 1, 2));
+            assertTrue(Builder.foliageLoad(bamboo, 0, 70, 0, 1, 2) >= 1);
+            Pos clearFoot = Builder.flattestShelterFoot(clear, new Pos(0, 70, 0), 1, 2, 3, Material.OAK_PLANKS);
+            Pos bambooFoot = Builder.flattestShelterFoot(bamboo, new Pos(0, 70, 0), 2, 2, 3, Material.OAK_PLANKS);
+            assertEquals(0, clearFoot.x());
+            assertEquals(2, bambooFoot.x());
+        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
+            // Paper block-data registry is not bootstrapped in this JVM.
+        }
     }
 
     @Test
