@@ -412,15 +412,29 @@ public final class Digging implements Clearance {
     }
 
     private static boolean stoneFaceExposed(BlockReader live, int x, int y, int z) {
-        if (live.type(x, y + 1, z) == Material.AIR) {
+        return dev.minegoon.world.Sight.open(live, x, y, z);
+    }
+
+    /** Blocks a gather step may break to open sight to ore or shallow stone. */
+    public static boolean gatherLineOfSightDiggable(Material material) {
+        if (material == null || material == Material.AIR || material == Material.CAVE_AIR || material == Material.VOID_AIR) {
+            return false;
+        }
+        try {
+            if (Blocks.passable(material)) {
+                return false;
+            }
+        } catch (Throwable registryUnavailable) {
+            // Unit tests without a live server still classify stone and soil by name.
+        }
+        if (SHALLOW_STONE.contains(material) || material == Material.DEEPSLATE || material == Material.GRAVEL) {
             return true;
         }
-        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-            if (live.type(x + d[0], y, z + d[1]) == Material.AIR) {
-                return true;
-            }
+        if (SURFACE_SOIL.contains(material)) {
+            return true;
         }
-        return false;
+        String name = material.name();
+        return name.endsWith("_ORE") || name.contains("DEEPSLATE");
     }
 
     public static boolean isSoilCover(Material type) {

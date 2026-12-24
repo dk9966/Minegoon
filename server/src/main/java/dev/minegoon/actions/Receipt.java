@@ -19,6 +19,11 @@ public record Receipt(String action, boolean confirmed, String observed) {
         return this;
     }
 
+    /** Why a refused receipt was not confirmed — same as {@link #observed()}. */
+    public String reason() {
+        return observed;
+    }
+
     @Override
     public String toString() {
         return (confirmed ? "ok " : "failed ") + action + ": " + observed;

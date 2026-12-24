@@ -1,7 +1,11 @@
 package dev.minegoon.world;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.minegoon.trips.GatherMiningAccess;
+import dev.minegoon.world.Pos;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -57,6 +61,22 @@ class SightReachTest {
         }
         world.put(1, ty, tz, Material.DIRT);
         assertFalse(Sight.canReachCell(world, 0.5, 70.62, 0.5, tx, ty, tz, 4.5));
+    }
+
+    @Test
+    void gatherBlockerRayListsStoneAlongLineOfSight() {
+        MapReader world = new MapReader();
+        for (int x = 0; x <= 2; x++) {
+            world.put(x, 63, 0, Material.STONE);
+            world.put(x, 64, 0, Material.AIR);
+        }
+        world.put(1, 65, 0, Material.STONE);
+        world.put(2, 65, 0, Material.STONE);
+        Pos feet = new Pos(0, 64, 0);
+        Pos ore = new Pos(2, 65, 0);
+        var blockers = GatherMiningAccess.blockersOnMineRay(world, feet, ore);
+        assertFalse(blockers.isEmpty());
+        assertEquals(new Pos(1, 65, 0), blockers.getFirst());
     }
 
     private static final class MapReader implements BlockReader {

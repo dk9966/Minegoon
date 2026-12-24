@@ -24,6 +24,7 @@ import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -226,12 +227,16 @@ public final class Gatherer {
                 candidates.clear();
             } else {
                 ensureHarvestTool(step);
-                failTarget(block, "mine failed", search, skipped, checkpoint, watch);
+                failTarget(block, mineFailureReason(dug), search, skipped, checkpoint, watch);
             }
             } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
                 // failTarget already logged from gatherCheckpoint.
             }
         }
+    }
+
+    private static String mineFailureReason(Receipt dug) {
+        return "mine failed: " + dug.reason();
     }
 
     private void noteNonProductiveMine(Pos block, Prospector.Search search, Set<Pos> skipped, Checkpoint checkpoint,
@@ -286,7 +291,7 @@ public final class Gatherer {
     private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
                                        GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped) {
         watch.beginTarget(target, count(step.item()));
-        if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {
+        if (tryOpenGatherMine(target, outer)) {
             return true;
         }
         if (body.main().call(() -> goal.reached(body.live(), mover.feet()))) {
@@ -296,16 +301,75 @@ public final class Gatherer {
         try {
             boolean reached = mover.walk(goal, guarded);
             if (!reached) {
+                if (tryOpenGatherMine(target, outer) || tryApproachWallOre(target, outer)) {
+                    return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
+                }
                 failTarget(target, "walk failed", search, skipped, outer, watch);
             }
-            return reached;
+            return reached || body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
         } catch (WalkBudget.WalkStall stall) {
-            if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {
-                return true;
+            if (tryOpenGatherMine(target, outer) || tryApproachWallOre(target, outer)) {
+                return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
             }
             failTarget(target, "stalled walk", search, skipped, outer, watch);
             return false;
         }
+    }
+
+    static Goal shallowStoneGatherGoal(Pos stone) {
+        return Goal.reach(stone);
+    }
+
+    private boolean tryOpenGatherMine(Pos target, Checkpoint checkpoint) {
+        if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {
+            return true;
+        }
+        List<Pos> blockers = body.main()
+            .call(() -> GatherMiningAccess.blockersOnMineRay(body.live(), mover.feet(), target));
+        int cleared = 0;
+        for (Pos blocker : blockers) {
+            checkpoint.check();
+            if (cleared >= GatherMiningAccess.MAX_BLOCKERS_TO_CLEAR) {
+                break;
+            }
+            if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {
+                return true;
+            }
+            Receipt dug = miner.mine(blocker);
+            if (!dug.confirmed()) {
+                break;
+            }
+            cleared++;
+            vision.touched(blocker);
+        }
+        return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
+    }
+
+    private boolean tryApproachWallOre(Pos target, Checkpoint checkpoint) {
+        Pos feet = mover.feet();
+        if (feet.distanceSquared(target) > GatherMiningAccess.NEAR_ORE_STAND_RADIUS_SQ) {
+            return false;
+        }
+        Material type = body.main().call(() -> body.live().type(target.x(), target.y(), target.z()));
+        boolean ore = type == Material.IRON_ORE || type == Material.DEEPSLATE_IRON_ORE
+            || type == Material.COAL_ORE || type == Material.DEEPSLATE_COAL_ORE;
+        if (!ore && !Digging.isStoneGatherBlock(type)) {
+            return false;
+        }
+        Optional<Pos> stand = body.main().call(() -> GatherMiningAccess.standWithLineToOre(body.live(), target));
+        if (stand.isPresent() && mover.walk(Goal.near(stand.get(), 0.6), checkpoint)) {
+            return true;
+        }
+        if (!tunneler.armed()) {
+            return false;
+        }
+        int dx = Integer.signum(target.x() - feet.x());
+        int dz = Integer.signum(target.z() - feet.z());
+        if (dx == 0 && dz == 0) {
+            return false;
+        }
+        tunneler.face(dx, dz);
+        return tunneler.ahead(Math.min(4, (int) Math.ceil(Math.sqrt(feet.distanceSquared(target)))), checkpoint);
     }
 
     private void ensureHarvestTool(Step.Gather step) {
@@ -671,8 +735,7 @@ public final class Gatherer {
     private boolean mineOneShallowStoneWork(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
                                           Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
                                           Pos stone, Pos feet, boolean alreadyExposed) {
-        Pos approach = shallowApproach(stone, feet);
-        if (!walkToGatherTarget(Goal.near(approach, 2.2), step, checkpoint, stone, watch, search, skipped)) {
+        if (!walkToGatherTarget(shallowStoneGatherGoal(stone), step, checkpoint, stone, watch, search, skipped)) {
             return false;
         }
         if (!alreadyExposed && !clearSoilDownTo(stone, feet.y(), skipped, checkpoint)) {
@@ -691,7 +754,7 @@ public final class Gatherer {
             if (Digging.liquidBehindFailure(dug.observed())) {
                 blacklistColumn(stone, skipped);
             } else {
-                failTarget(stone, "mine failed", search, skipped, checkpoint, watch);
+                failTarget(stone, mineFailureReason(dug), search, skipped, checkpoint, watch);
             }
             return false;
         }
@@ -792,28 +855,6 @@ public final class Gatherer {
                 .anyMatch(m -> m.name().endsWith("_PICKAXE")
                     && m != Material.WOODEN_PICKAXE && m != Material.GOLDEN_PICKAXE);
             return fragile && !strong;
-        });
-    }
-
-    private Pos shallowApproach(Pos stone, Pos feet) {
-        return body.main().call(() -> {
-            BlockReader live = body.live();
-            for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                int ax = stone.x() + d[0];
-                int az = stone.z() + d[1];
-                if (Digging.isUnderFeetColumn(feet.x(), feet.z(), ax, az)) {
-                    continue;
-                }
-                Material feetCell = live.type(ax, feet.y(), az);
-                Material below = live.type(ax, feet.y() - 1, az);
-                if (!feetCell.isAir() && feetCell != Material.WATER) {
-                    continue;
-                }
-                if (below.isSolid() && !below.isAir() && below != Material.WATER && below != Material.LAVA) {
-                    return new Pos(ax, feet.y(), az);
-                }
-            }
-            return new Pos(stone.x(), feet.y(), stone.z());
         });
     }
 

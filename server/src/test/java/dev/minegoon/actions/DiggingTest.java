@@ -190,6 +190,21 @@ class DiggingTest {
     }
 
     @Test
+    void buriedStoneHasNoExposedFace() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 64, 0), Material.STONE);
+        cells.put(new Pos(0, 65, 0), Material.STONE);
+        cells.put(new Pos(0, 63, 0), Material.STONE);
+        cells.put(new Pos(1, 64, 0), Material.STONE);
+        cells.put(new Pos(-1, 64, 0), Material.STONE);
+        cells.put(new Pos(0, 64, 1), Material.STONE);
+        cells.put(new Pos(0, 64, -1), Material.STONE);
+        BlockReader world = reader(cells);
+        assertFalse(Digging.stoneExposedAt(world, 0, 64, 0));
+        assertFalse(Digging.exposedShallowStones(world, 0, 66, 0, 8, 5).contains(new Pos(0, 64, 0)));
+    }
+
+    @Test
     void adjacentExposedShallowStonesAfterMiningVeinFace() {
         Map<Pos, Material> cells = new HashMap<>();
         cells.put(new Pos(1, 65, 0), Material.STONE);

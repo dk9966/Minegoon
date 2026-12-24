@@ -26,7 +26,7 @@ public final class MiningReach {
     }
 
     /** Same eye position as {@link Goal#reach(Pos)}; used in tests and gather skips. */
-    static boolean eyeToCenterWithinReach(Pos feet, Pos block) {
+    public static boolean eyeToCenterWithinReach(Pos feet, Pos block) {
         double ex = feet.x() + 0.5;
         double ey = feet.y() + Goal.EYE_HEIGHT;
         double ez = feet.z() + 0.5;
