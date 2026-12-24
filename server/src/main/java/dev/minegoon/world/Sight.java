@@ -1,5 +1,7 @@
 package dev.minegoon.world;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
@@ -70,6 +72,51 @@ public final class Sight {
     public static boolean clearIgnoring(BlockReader world, double x0, double y0, double z0,
                                         double x1, double y1, double z1, int blockX, int blockY, int blockZ) {
         return walk(world, x0, y0, z0, x1, y1, z1, false, true, blockX, blockY, blockZ);
+    }
+
+    /**
+     * Every block cell the segment crosses after its start cell, in order from the eyes toward
+     * the target. The ignored cell (usually the placement target) is omitted.
+     */
+    public static List<Pos> segmentCells(BlockReader world, double x0, double y0, double z0,
+                                         double x1, double y1, double z1, int ignoreX, int ignoreY, int ignoreZ) {
+        List<Pos> cells = new ArrayList<>();
+        int x = (int) Math.floor(x0);
+        int y = (int) Math.floor(y0);
+        int z = (int) Math.floor(z0);
+        int endX = (int) Math.floor(x1);
+        int endY = (int) Math.floor(y1);
+        int endZ = (int) Math.floor(z1);
+        double dx = x1 - x0;
+        double dy = y1 - y0;
+        double dz = z1 - z0;
+        int stepX = endX > x ? 1 : endX < x ? -1 : 0;
+        int stepY = endY > y ? 1 : endY < y ? -1 : 0;
+        int stepZ = endZ > z ? 1 : endZ < z ? -1 : 0;
+        double deltaX = stepX == 0 ? Double.POSITIVE_INFINITY : Math.abs(1 / dx);
+        double deltaY = stepY == 0 ? Double.POSITIVE_INFINITY : Math.abs(1 / dy);
+        double deltaZ = stepZ == 0 ? Double.POSITIVE_INFINITY : Math.abs(1 / dz);
+        double maxX = stepX == 0 ? Double.POSITIVE_INFINITY : deltaX * (stepX > 0 ? x + 1 - x0 : x0 - x);
+        double maxY = stepY == 0 ? Double.POSITIVE_INFINITY : deltaY * (stepY > 0 ? y + 1 - y0 : y0 - y);
+        double maxZ = stepZ == 0 ? Double.POSITIVE_INFINITY : deltaZ * (stepZ > 0 ? z + 1 - z0 : z0 - z);
+        int budget = Math.abs(endX - x) + Math.abs(endY - y) + Math.abs(endZ - z);
+        for (int step = 0; step < budget; step++) {
+            if (maxX < maxY && maxX < maxZ) {
+                x += stepX;
+                maxX += deltaX;
+            } else if (maxY < maxZ) {
+                y += stepY;
+                maxY += deltaY;
+            } else {
+                z += stepZ;
+                maxZ += deltaZ;
+            }
+            if (ignoreX == x && ignoreY == y && ignoreZ == z) {
+                continue;
+            }
+            cells.add(new Pos(x, y, z));
+        }
+        return cells;
     }
 
     private static boolean seeThrough(Material material) {

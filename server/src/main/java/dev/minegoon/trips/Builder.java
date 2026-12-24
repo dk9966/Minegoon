@@ -38,13 +38,15 @@ public final class Builder {
     private static final int MAX_FILL = 512;
     private static final int MAX_FILL_PASSES = 12;
     private static final long SHELTER_BUDGET_MS = 120_000;
-    private static final long SHELTER_INTERIOR_WALK_CAP_MS = 900;
+    private static final long SHELTER_INTERIOR_WALK_CAP_MS = 1_500;
+    private static final int MAX_INTERIOR_STAND_ATTEMPTS_PER_CELL = 3;
+    private static final double SHELTER_EXTERIOR_FALLBACK_BUDGET_FRACTION = 0.6;
     private static final long SHELTER_EXTERIOR_WALK_CAP_MS = 2_000;
     private static final long SHELTER_PREP_BUDGET_MS = 12_000;
     private static final long SHELTER_CLEAR_BUDGET_MS = 18_000;
     private static final int SHELTER_MAX_INTERIOR_MINES = 48;
     private static final int SHELTER_PRE_SHELL_INTERIOR_MINES = 96;
-    private static final int MAX_INTERIOR_PLACE_STANDS = 4;
+    private static final int MAX_INTERIOR_PLACE_STANDS = 3;
     private static final int EXISTING_SHELL_FOOT_BONUS = 15;
     private static final int SHELTER_SHELL_PLACE_ATTEMPTS = 2;
     private static final int SHELTER_MAX_VOLUME_CLEARS = 48;
@@ -71,7 +73,10 @@ public final class Builder {
     /** Walks near {@code cell} and places {@code material} there once. */
     public void placeBlock(Pos cell, Material material, Checkpoint checkpoint) {
         walkToPlace(cell, checkpoint, false, 8_000);
-        clearBlockingFoliage(cell, checkpoint);
+        clearPlacementLineOfSight(cell, checkpoint);
+        if (!body.main().call(() -> inPlaceReach(cell))) {
+            throw new ActionFailed("no line of sight to place at " + cell);
+        }
         placeBlockAt(cell, material);
     }
 
@@ -136,65 +141,78 @@ public final class Builder {
 
     private InteriorPlaceResult attemptInteriorPlacement(Pos cell, Material material, Pos base, int radius,
                                                        Checkpoint checkpoint) {
-        String lastSkip = null;
-        if (!body.main().call(() -> inPlaceReach(cell))) {
-            lastSkip = "not in reach";
-        } else if (body.main().call(() -> occupiesPlayer(cell))) {
-            lastSkip = "occupies player";
-        } else {
-            try {
-                placeBlockAt(cell, material);
-                return new InteriorPlaceResult(true, null);
-            } catch (ActionFailed fastMiss) {
-                if (!shelterPlacementRetryable(fastMiss)) {
-                    throw fastMiss;
-                }
-                lastSkip = fastMiss.getMessage();
-                if (lastSkip == null || lastSkip.isBlank()) {
-                    lastSkip = body.main().call(() -> place.lastFailure());
-                }
-            }
+        String lastSkip = tryPlaceFromCurrentStand(cell, material, checkpoint, true);
+        if (lastSkip == null) {
+            return new InteriorPlaceResult(true, null);
         }
         List<Pos> stands = body.main().call(
             () -> shelterInteriorStandCandidates(body.live(), base, radius, cell));
         if (stands.isEmpty()) {
-            return new InteriorPlaceResult(false, lastSkip == null ? "no interior stands" : lastSkip);
+            return new InteriorPlaceResult(false, "no interior stands");
         }
+        int standAttempts = 0;
         for (Pos stand : stands) {
+            if (standAttempts >= MAX_INTERIOR_STAND_ATTEMPTS_PER_CELL) {
+                break;
+            }
             checkpoint.check();
             if (!body.main().call(() -> interiorStandUsable(body.live(), stand, cell, base, radius))) {
                 lastSkip = "no usable interior stand at " + stand;
                 continue;
             }
+            standAttempts++;
             if (!moveToInteriorStand(stand, checkpoint)) {
                 lastSkip = "could not reach stand " + stand;
                 continue;
             }
+            lastSkip = tryPlaceFromCurrentStand(cell, material, checkpoint, true);
+            if (lastSkip == null) {
+                return new InteriorPlaceResult(true, null);
+            }
+        }
+        return new InteriorPlaceResult(false, lastSkip);
+    }
+
+    /**
+     * Tries placing from the current feet with optional foliage clearing on the sight line.
+     * Returns {@code null} on success, otherwise the skip reason.
+     */
+    private String tryPlaceFromCurrentStand(Pos cell, Material material, Checkpoint checkpoint,
+                                            boolean clearSightLine) {
+        for (int sightTry = 0; sightTry < 2; sightTry++) {
+            if (clearSightLine && sightTry == 1) {
+                clearPlacementLineOfSight(cell, checkpoint);
+            } else if (clearSightLine && !body.main().call(() -> inPlaceReach(cell))) {
+                clearPlacementLineOfSight(cell, checkpoint);
+            }
             if (!body.main().call(() -> inPlaceReach(cell))) {
-                lastSkip = "not in reach from " + stand;
-                continue;
+                return "not in reach";
             }
             if (body.main().call(() -> occupiesPlayer(cell))) {
-                lastSkip = "occupies player at " + stand;
-                continue;
+                return "occupies player";
             }
             try {
                 placeBlockAt(cell, material);
-                return new InteriorPlaceResult(true, null);
+                return null;
             } catch (ActionFailed fastMiss) {
                 if (!shelterPlacementRetryable(fastMiss)) {
                     throw fastMiss;
                 }
-                lastSkip = fastMiss.getMessage();
+                String lastSkip = fastMiss.getMessage();
                 if (lastSkip == null || lastSkip.isBlank()) {
                     lastSkip = body.main().call(() -> place.lastFailure());
                 }
-                if (lastSkip == null || lastSkip.isBlank()) {
-                    lastSkip = "placement failed from " + stand;
+                if (clearSightLine && sightTry == 0 && lineOfSightPlacementFailure(lastSkip)) {
+                    continue;
                 }
+                return lastSkip == null || lastSkip.isBlank() ? "placement failed" : lastSkip;
             }
         }
-        return new InteriorPlaceResult(false, lastSkip);
+        return "not in reach";
+    }
+
+    static boolean lineOfSightPlacementFailure(String message) {
+        return message != null && message.toLowerCase(Locale.ROOT).contains("line of sight");
     }
 
     private boolean tryShelterPlaceFromInteriorStands(Pos cell, Material material, Pos base, int radius,
@@ -405,7 +423,7 @@ public final class Builder {
     }
 
     public static boolean isJunglePlantBlock(Material type) {
-        if (type == null || type.isAir()) {
+        if (type == null || type == Material.AIR) {
             return false;
         }
         return type == Material.BAMBOO || type == Material.BAMBOO_SAPLING || type == Material.SUGAR_CANE
@@ -672,23 +690,28 @@ public final class Builder {
         pendingCells.clear();
         pendingCells.addAll(pending);
         Map<Long, Integer> placeFailures = new HashMap<>();
+        long shelterStarted = System.currentTimeMillis();
         boolean allowExteriorFallback = false;
         for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
             budget.check();
+            if (shelterExteriorFallbackTimeElapsed(shelterStarted, System.currentTimeMillis())) {
+                allowExteriorFallback = true;
+            }
             int passPlaced = processShelterPendingPass(pending, material, base, radius, height, budget, shellCells,
                 placedCount, pendingCells, placeFailures, lastFail, allowExteriorFallback);
             placed = placedCount[0];
             if (passPlaced > 0) {
-                allowExteriorFallback = false;
+                if (!shelterExteriorFallbackTimeElapsed(shelterStarted, System.currentTimeMillis())) {
+                    allowExteriorFallback = false;
+                }
                 continue;
             }
-            if (!pending.isEmpty() && !allowExteriorFallback) {
+            if (!pending.isEmpty()) {
                 allowExteriorFallback = true;
                 passPlaced = processShelterPendingPass(pending, material, base, radius, height, budget, shellCells,
                     placedCount, pendingCells, placeFailures, lastFail, true);
                 placed = placedCount[0];
                 if (passPlaced > 0) {
-                    allowExteriorFallback = false;
                     continue;
                 }
             }
@@ -811,6 +834,88 @@ public final class Builder {
 
     static boolean isShelterBudgetExhausted(String message) {
         return message != null && message.startsWith("shelter build budget exhausted");
+    }
+
+    static boolean shelterExteriorFallbackTimeElapsed(long shelterStartedMs, long nowMs) {
+        if (shelterStartedMs <= 0 || nowMs <= shelterStartedMs) {
+            return false;
+        }
+        return (nowMs - shelterStartedMs) >= (long) (SHELTER_BUDGET_MS * SHELTER_EXTERIOR_FALLBACK_BUDGET_FRACTION);
+    }
+
+    static int maxInteriorStandAttemptsPerCell() {
+        return MAX_INTERIOR_STAND_ATTEMPTS_PER_CELL;
+    }
+
+    /**
+     * Natural foliage, vines, leaves, bamboo, and replaceable plants along a placement sight line
+     * may be mined; solid terrain, logs, and planks may not.
+     */
+    static boolean placementLosMineable(Material type) {
+        if (type == null || type == Material.AIR) {
+            return false;
+        }
+        if (isNaturalTerrain(type)) {
+            return false;
+        }
+        String name = type.name();
+        if (name.endsWith("_LOG") || name.endsWith("_PLANKS") || name.endsWith("_WOOD")) {
+            return false;
+        }
+        if (name.endsWith("_LEAVES")) {
+            return true;
+        }
+        if (type == Material.VINE || type == Material.SHORT_GRASS || type == Material.TALL_GRASS
+            || type == Material.FERN || type == Material.LARGE_FERN) {
+            return true;
+        }
+        if (isJunglePlantBlock(type)) {
+            return true;
+        }
+        try {
+            if (Tag.LOGS.isTagged(type) || Tag.PLANKS.isTagged(type)) {
+                return false;
+            }
+            if (CropPlot.isFoliage(type) || Tag.LEAVES.isTagged(type)) {
+                return true;
+            }
+            return Tag.REPLACEABLE.isTagged(type) && type != Material.WATER;
+        } catch (Throwable registryUnavailable) {
+            return name.contains("GRASS") || name.equals("VINE") || name.contains("FERN");
+        }
+    }
+
+    static List<Pos> placementSightFoliageToClear(dev.minegoon.world.BlockReader live, double eyeX, double eyeY,
+                                                  double eyeZ, double targetX, double targetY, double targetZ,
+                                                  int cellX, int cellY, int cellZ) {
+        List<Pos> toClear = new ArrayList<>();
+        for (Pos along : dev.minegoon.world.Sight.segmentCells(live, eyeX, eyeY, eyeZ, targetX, targetY, targetZ,
+            cellX, cellY, cellZ)) {
+            Material type = live.type(along.x(), along.y(), along.z());
+            if (placementLosMineable(type)) {
+                toClear.add(along);
+            } else if (!Blocks.passable(type)) {
+                break;
+            }
+        }
+        return toClear;
+    }
+
+    private void clearPlacementLineOfSight(Pos cell, Checkpoint checkpoint) {
+        Player player = body.player();
+        if (player == null) {
+            return;
+        }
+        World world = player.getWorld();
+        Location eye = player.getEyeLocation();
+        Location target = cell.feet(world).add(0.5, 0.5, 0.5);
+        List<Pos> along = body.main().call(() -> placementSightFoliageToClear(body.live(), eye.getX(), eye.getY(),
+            eye.getZ(), target.getX(), target.getY(), target.getZ(), cell.x(), cell.y(), cell.z()));
+        for (Pos obstruction : along) {
+            clearMineableFoliageAt(obstruction, checkpoint, false);
+        }
+        clearMineableFoliageAt(cell, checkpoint, false);
+        clearMineableFoliageAt(cell.offset(0, 1, 0), checkpoint, false);
     }
 
     private ActionFailed shelterBudgetExhaustedNow(int placed, int shellCells, List<Pos> pending, Pos base,
@@ -1560,22 +1665,34 @@ public final class Builder {
     }
 
     private void clearBlockingFoliage(Pos cell, Checkpoint checkpoint) {
+        clearMineableFoliageAt(cell, checkpoint, true);
+    }
+
+    private void clearMineableFoliageAt(Pos cell, Checkpoint checkpoint, boolean throwOnFail) {
         Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-        if (!CropPlot.isFoliage(there) && there != Material.VINE && !Tag.LEAVES.isTagged(there)) {
+        if (!placementLosMineable(there)) {
             return;
         }
         if (!body.main().call(() -> inMineReach(cell))) {
             if (!mover.walk(Goal.near(cell, 1.4), checkpoint)) {
-                throw new ActionFailed("could not reach foliage at " + cell);
+                if (throwOnFail) {
+                    throw new ActionFailed("could not reach foliage at " + cell);
+                }
+                return;
             }
         }
         try (var approach = body.policy().bridgeApproach()) {
             checkpoint.check();
             if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
-                throw new ActionFailed("not allowed to clear " + ItemSet.displayName(there) + " at " + cell);
+                if (throwOnFail) {
+                    throw new ActionFailed("not allowed to clear " + ItemSet.displayName(there) + " at " + cell);
+                }
+                return;
             }
             if (!miner.mine(cell).confirmed()) {
-                throw new ActionFailed("could not clear " + ItemSet.displayName(there) + " blocking " + cell);
+                if (throwOnFail) {
+                    throw new ActionFailed("could not clear " + ItemSet.displayName(there) + " blocking " + cell);
+                }
             }
         }
     }
@@ -1603,6 +1720,7 @@ public final class Builder {
         if (!walkWithTimeCap(reach, checkpoint, walkCapMs)) {
             throw new ActionFailed("could not reach " + cell + " to place a block");
         }
+        clearPlacementLineOfSight(cell, checkpoint);
         if (!body.main().call(() -> inPlaceReach(cell))) {
             throw new ActionFailed("no line of sight to place at " + cell);
         }

@@ -89,7 +89,7 @@ class BuilderShelterPlacementTest {
         Pos base = new Pos(0, floorY, 0);
         Pos eastWall = new Pos(2, floorY, 0);
         var stands = Builder.shelterInteriorStandCandidates(world, base, 2, eastWall);
-        assertTrue(stands.size() >= 2 && stands.size() <= 4);
+        assertTrue(stands.size() >= 2 && stands.size() <= 3);
         assertEquals(base, stands.getFirst());
         for (int i = 1; i < stands.size(); i++) {
             assertTrue(stands.get(i).distanceSquared(eastWall) >= 2);
@@ -138,6 +138,10 @@ class BuilderShelterPlacementTest {
         Pos feet = new Pos(0, 64, 0);
         Pos eastWall = new Pos(2, 64, 0);
         assertTrue(Builder.interiorStandUsable(world, feet, eastWall, base, 2));
+        RecordingReader pit = new RecordingReader();
+        pit.put(0, 63, 0, Material.AIR);
+        pit.put(0, 65, 0, Material.AIR);
+        assertFalse(Builder.interiorStandUsable(pit, feet, eastWall, base, 2));
         assertFalse(Builder.interiorStandUsable(world, feet, new Pos(0, 64, 0), base, 2));
         assertFalse(Builder.interiorStandUsable(world, feet, new Pos(0, 65, 0), base, 2));
     }
@@ -162,6 +166,40 @@ class BuilderShelterPlacementTest {
         assertTrue(ShelterPlacement.deferCell(true, false));
         assertFalse(ShelterPlacement.deferCell(true, true));
         assertFalse(ShelterPlacement.deferCell(false, true));
+    }
+
+    @Test
+    void placementLosMineableRecognizesFoliageNotSolids() {
+        assertTrue(Builder.placementLosMineable(Material.SHORT_GRASS));
+        assertTrue(Builder.placementLosMineable(Material.VINE));
+        assertTrue(Builder.placementLosMineable(Material.BAMBOO));
+        assertTrue(Builder.placementLosMineable(Material.OAK_LEAVES));
+        assertFalse(Builder.placementLosMineable(Material.STONE));
+        assertFalse(Builder.placementLosMineable(Material.DIRT));
+        assertFalse(Builder.placementLosMineable(Material.OAK_LOG));
+        assertFalse(Builder.placementLosMineable(Material.OAK_PLANKS));
+    }
+
+    @Test
+    void placementSightLineListsMineableFoliageAlongRay() {
+        RecordingReader world = new RecordingReader();
+        world.put(1, 64, 0, Material.OAK_LEAVES);
+        world.put(2, 64, 0, Material.AIR);
+        List<Pos> foliage = Builder.placementSightFoliageToClear(world, 0, 64.5, 0, 3, 64.5, 0, 3, 64, 0);
+        assertTrue(foliage.contains(new Pos(1, 64, 0)));
+        assertFalse(foliage.contains(new Pos(3, 64, 0)));
+    }
+
+    @Test
+    void exteriorFallbackTriggersAfterSixtyPercentShelterBudget() {
+        long start = 10_000;
+        assertFalse(Builder.shelterExteriorFallbackTimeElapsed(start, start + 71_999));
+        assertTrue(Builder.shelterExteriorFallbackTimeElapsed(start, start + 72_000));
+    }
+
+    @Test
+    void interiorStandAttemptsCappedSoExteriorGetsTurn() {
+        assertEquals(3, Builder.maxInteriorStandAttemptsPerCell());
     }
 
     /** Mirrors {@link Builder} multi-pass shell build: failed cells stay pending for retry. */
