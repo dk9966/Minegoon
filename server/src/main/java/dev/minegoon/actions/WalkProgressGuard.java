@@ -37,6 +37,11 @@ final class WalkProgressGuard {
             System::currentTimeMillis);
     }
 
+    static WalkProgressGuard pickup(Pos startFeet, Pos target) {
+        return new WalkProgressGuard(startFeet, target, WalkBudget.PICKUP_WALK_MS, WalkBudget.PICKUP_POCKET_STALL_MS,
+            System::currentTimeMillis);
+    }
+
     void check(Pos feet, Pos target) {
         long now = clock.getAsLong();
         if (now > hardDeadlineMs) {

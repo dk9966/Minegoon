@@ -127,7 +127,7 @@ public final class Gatherer {
         Set<Pos> skipped = new HashSet<>();
         GatherProgressWatch watch = new GatherProgressWatch(
             body.main().call(() -> body.player().getName()), count(step.item()));
-        Checkpoint checkpoint = gatherCheckpoint(step, candidates, watch);
+        Checkpoint checkpoint = gatherCheckpoint(step, candidates, watch, search, skipped);
         Set<UUID> chased = new HashSet<>();
         int minedSinceLook = 0;
         Set<Material> minable = body.main().call(() -> harvestTargets(step));
@@ -136,6 +136,7 @@ public final class Gatherer {
             minedSinceLook++;
         }
         while (count(step.item()) < target) {
+            try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
             minable = body.main().call(() -> harvestTargets(step));
@@ -216,7 +217,7 @@ public final class Gatherer {
                 pickup.collect(block, 4, checkpoint);
                 watch.noteItemCount(count(step.item()));
                 if (count(step.item()) <= beforeMine) {
-                    failTarget(block, "mined but no pickup", search, skipped, checkpoint, watch);
+                    noteNonProductiveMine(block, search, skipped, checkpoint, watch);
                 }
             } else if (Digging.liquidBehindFailure(dug.observed())) {
                 skipped.add(block);
@@ -227,14 +228,31 @@ public final class Gatherer {
                 ensureHarvestTool(step);
                 failTarget(block, "mine failed", search, skipped, checkpoint, watch);
             }
+            } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
+                // failTarget already logged from gatherCheckpoint.
+            }
         }
     }
 
-    private Checkpoint gatherCheckpoint(Step.Gather step, Deque<Pos> candidates, GatherProgressWatch watch) {
+    private void noteNonProductiveMine(Pos block, Prospector.Search search, Set<Pos> skipped, Checkpoint checkpoint,
+                                       GatherProgressWatch watch) {
+        int digs = watch.recordNonProductiveDig(block);
+        String reason = GatherTargetPolicy.tooManyNonProductiveDigs(digs)
+            ? "repeated wrong dig" : "mined but no pickup";
+        failTarget(block, reason, search, skipped, checkpoint, watch);
+    }
+
+    private Checkpoint gatherCheckpoint(Step.Gather step, Deque<Pos> candidates, GatherProgressWatch watch,
+                                        Prospector.Search search, Set<Pos> skipped) {
         return () -> {
             ensureHarvestTool(step);
             int items = count(step.item());
-            watch.checkpoint(items, false, candidates.isEmpty());
+            try {
+                watch.checkpoint(items);
+            } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
+                failTarget(timedOut.target(), "timed out on target", search, skipped, Checkpoint.NONE, watch);
+                throw timedOut;
+            }
             Set<Material> tools = body.main().call(() -> harvestTargets(step));
             retreat.guarding(neededFor(tools), () -> !candidates.isEmpty()).check();
         };
@@ -267,7 +285,7 @@ public final class Gatherer {
 
     private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
                                        GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped) {
-        watch.beginTarget(target);
+        watch.beginTarget(target, count(step.item()));
         if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {
             return true;
         }
@@ -644,7 +662,7 @@ public final class Gatherer {
             if (Digging.liquidBehindFailure(dug.observed())) {
                 blacklistColumn(stone, skipped);
             } else {
-                skipped.add(stone);
+                failTarget(stone, "mine failed", search, skipped, checkpoint, watch);
             }
             return false;
         }
@@ -653,11 +671,11 @@ public final class Gatherer {
         body.main().sleep(10);
         pickup.collect(stone, 6, checkpoint);
         if (count(step.item()) <= before) {
-            walkTo(Goal.near(stone, 0.45), step, checkpoint);
-            pickup.collect(stone, 6, checkpoint);
+            noteNonProductiveMine(stone, search, skipped, checkpoint, watch);
+            return false;
         }
-        boolean gained = count(step.item()) > before;
-        if (gained && count(step.item()) < target) {
+        boolean gained = true;
+        if (count(step.item()) < target) {
             Set<Material> stillMinable = body.main().call(() -> harvestTargets(step));
             List<Pos> vein = body.main().call(() -> Digging.adjacentExposedShallowStones(body.live(), stone,
                 Digging.SHALLOW_STONE_MAX_BELOW_FEET, stillMinable));

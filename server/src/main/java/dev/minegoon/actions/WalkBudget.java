@@ -9,6 +9,8 @@ public final class WalkBudget {
     public static final long DEFAULT_WALK_MS = 150_000;
     public static final long PROSPECT_HARD_CAP_MS = 120_000;
     public static final long GATHER_WALK_MS = 60_000;
+    public static final long PICKUP_WALK_MS = 12_000;
+    public static final long PICKUP_POCKET_STALL_MS = 10_000;
     public static final int POCKET_RADIUS_SQ = 8 * 8;
     public static final long POCKET_STALL_MS = 28_000;
 
@@ -23,6 +25,11 @@ public final class WalkBudget {
     /** Gather target walks: same pacing rules, shorter hard cap. */
     public static Checkpoint gatherTarget(Checkpoint outer, Pos target, Supplier<Pos> feet) {
         return toward(outer, target, feet, WalkProgressGuard.gather(feet.get(), target));
+    }
+
+    /** Chasing a drop on the ground; abandon unreachable items quickly. */
+    public static Checkpoint pickup(Checkpoint outer, Pos target, Supplier<Pos> feet) {
+        return toward(outer, target, feet, WalkProgressGuard.pickup(feet.get(), target));
     }
 
     private static Checkpoint toward(Checkpoint outer, Pos target, Supplier<Pos> feet, WalkProgressGuard guard) {

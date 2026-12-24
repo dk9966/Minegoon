@@ -18,9 +18,9 @@ import org.bukkit.entity.Player;
  */
 public final class Pickup {
 
-    private static final int MAX_TRIPS = 12;
-    /** Under one block: the feet block beside a drop is distance 1, and that is not on it. */
-    private static final double ON_TOP = 0.5;
+    private static final int MAX_TRIPS = 6;
+    /** Within vanilla pickup reach; feet need not land on the drop cell. */
+    private static final double PICKUP_RANGE = 1.2;
     /** How long a fresh drop may take to finish its pickup delay and land. */
     private static final int SETTLE_TICKS = 30;
     /** A delay this high never counts down. Junk thrown away on purpose uses it. */
@@ -55,7 +55,8 @@ public final class Pickup {
             }
             settling = 0;
             Drop drop = found.drop();
-            if (!mover.walk(Goal.near(drop.stand(), ON_TOP), checkpoint)) {
+            Checkpoint walk = WalkBudget.pickup(checkpoint, drop.stand(), mover::feet);
+            if (!mover.walk(Goal.near(drop.stand(), PICKUP_RANGE), walk)) {
                 skipped.add(drop.id());
                 continue;
             }

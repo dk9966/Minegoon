@@ -19,4 +19,10 @@ class GatherTargetPolicyTest {
         assertFalse(GatherTargetPolicy.stalledSince(now - 19_000, now));
         assertTrue(GatherTargetPolicy.stalledSince(now - 20_000, now));
     }
+
+    @Test
+    void abandonsAfterThreeNonProductiveDigs() {
+        assertFalse(GatherTargetPolicy.tooManyNonProductiveDigs(2));
+        assertTrue(GatherTargetPolicy.tooManyNonProductiveDigs(3));
+    }
 }

@@ -15,24 +15,33 @@ final class GatherProgressWatch {
     private int lastItemCount;
     private long lastProgressMs = System.currentTimeMillis();
     private long lastStallLogMs;
-    private boolean prospectAfterStall;
     private final Map<Pos, Integer> failures = new HashMap<>();
+    private final Map<Pos, Integer> nonProductiveDigs = new HashMap<>();
     private Pos activeTarget;
+    private long targetAttemptMs;
+    private int targetItemsAtStart;
 
     GatherProgressWatch(String who, int initialCount) {
         this.who = who;
         this.lastItemCount = initialCount;
+        this.targetItemsAtStart = initialCount;
     }
 
     void noteItemCount(int count) {
         if (count > lastItemCount) {
             lastItemCount = count;
             lastProgressMs = System.currentTimeMillis();
+            if (count > targetItemsAtStart) {
+                targetItemsAtStart = count;
+                targetAttemptMs = System.currentTimeMillis();
+            }
         }
     }
 
-    void beginTarget(Pos target) {
+    void beginTarget(Pos target, int stepItemCount) {
         activeTarget = target;
+        targetItemsAtStart = stepItemCount;
+        targetAttemptMs = System.currentTimeMillis();
     }
 
     int recordTargetFailure(Pos target) {
@@ -40,13 +49,17 @@ final class GatherProgressWatch {
         return failures.merge(key, 1, Integer::sum);
     }
 
-    void checkpoint(int itemCount) {
-        checkpoint(itemCount, false, false);
+    int recordNonProductiveDig(Pos target) {
+        return nonProductiveDigs.merge(target, 1, Integer::sum);
     }
 
-    void checkpoint(int itemCount, boolean abortWalkOnStall, boolean mayArmProspectAfterStall) {
+    void checkpoint(int itemCount) {
         noteItemCount(itemCount);
         long now = System.currentTimeMillis();
+        if (activeTarget != null && itemCount <= targetItemsAtStart
+            && now - targetAttemptMs >= GatherTargetPolicy.MAX_TARGET_ATTEMPT_MS) {
+            throw new GatherTargetTimedOut(activeTarget);
+        }
         if (!GatherTargetPolicy.stalledSince(lastProgressMs, now)) {
             return;
         }
@@ -55,30 +68,16 @@ final class GatherProgressWatch {
                 + "inventory progress at " + activeTarget);
             lastStallLogMs = now;
         }
-        if (abortWalkOnStall) {
-            lastProgressMs = now;
-            throw new GatherStall(activeTarget);
-        }
-        if (mayArmProspectAfterStall) {
-            prospectAfterStall = true;
-        }
     }
 
     /** After moving to a new search spot, look for nearby blocks before roaming again. */
     void resetAfterProspect(int itemCount) {
         lastItemCount = itemCount;
+        targetItemsAtStart = itemCount;
         lastProgressMs = System.currentTimeMillis();
         lastStallLogMs = 0;
-        prospectAfterStall = false;
         activeTarget = null;
-    }
-
-    boolean consumeProspectAfterStall() {
-        if (!prospectAfterStall) {
-            return false;
-        }
-        prospectAfterStall = false;
-        return true;
+        targetAttemptMs = System.currentTimeMillis();
     }
 
     /** Thrown from a walk checkpoint so a long route attempt yields back to the gather loop. */
@@ -87,6 +86,20 @@ final class GatherProgressWatch {
 
         GatherStall(Pos target) {
             super("gather stalled without progress");
+            this.target = target;
+        }
+
+        Pos target() {
+            return target;
+        }
+    }
+
+    /** Raised when one block has had no step-item progress for {@link GatherTargetPolicy#MAX_TARGET_ATTEMPT_MS}. */
+    static final class GatherTargetTimedOut extends ActionFailed {
+        private final Pos target;
+
+        GatherTargetTimedOut(Pos target) {
+            super("gather target timed out");
             this.target = target;
         }
 
