@@ -116,6 +116,23 @@ class DiggingTest {
     }
 
     @Test
+    void shallowCobbleColumnsSortByDistance() {
+        var columns = Digging.shallowCobbleColumns(0, 0, 2);
+        assertFalse(columns.isEmpty());
+        assertEquals(1, columns.get(0)[0] * columns.get(0)[0] + columns.get(0)[1] * columns.get(0)[1]);
+    }
+
+    @Test
+    void exposedStoneInWiderRadius() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(8, 64, 0), Material.STONE);
+        cells.put(new Pos(8, 65, 0), Material.AIR);
+        BlockReader world = reader(cells);
+        assertTrue(Digging.stoneExposedAt(world, 8, 64, 0));
+        assertTrue(Digging.shallowCobbleAtColumn(world, 8, 0, 66, 5).filter(p -> p.y() == 64).isPresent());
+    }
+
+    @Test
     void lavaBesideTillableIsStillHazard() {
         Map<Pos, Material> cells = new HashMap<>();
         cells.put(new Pos(0, 66, 0), Material.DIRT);

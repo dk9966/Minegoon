@@ -226,7 +226,7 @@ public final class Foreman {
      * Ends the task immediately when the goal is already in the bag (for example
      * a craft step finished while a get_items call was waiting), otherwise runs it.
      */
-    public synchronized Task fetchWhenReady(long taskId, ItemSet goals, int count) {
+    public Task fetchWhenReady(long taskId, ItemSet goals, int count) {
         if (inspector.have(goals) >= count) {
             Task task = board.task(taskId).orElseThrow();
             if (!task.status().finished()) {

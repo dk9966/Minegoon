@@ -144,7 +144,10 @@ public final class Digging implements Clearance {
     /**
      * Shallow stone directly under a soil column, within {@code maxDepth} below {@code feetY}.
      */
-    public static final int SHALLOW_STONE_MAX_BELOW_FEET = 3;
+    /** How far below the feet shallow cobble scans (under soil or exposed faces). */
+    public static final int SHALLOW_STONE_MAX_BELOW_FEET = 5;
+    /** Horizontal radius for shallow cobble before a long prospected trek. */
+    public static final int SHALLOW_COBBLE_COLUMN_RADIUS = 12;
 
     public static boolean isUnderFeetColumn(int feetX, int feetZ, int columnX, int columnZ) {
         return feetX == columnX && feetZ == columnZ;
@@ -197,6 +200,61 @@ public final class Digging implements Clearance {
             return Optional.empty();
         }
         return Optional.empty();
+    }
+
+    /** Column offsets within {@code radius}, nearest columns first (excluding 0,0). */
+    public static java.util.List<int[]> shallowCobbleColumns(int feetX, int feetZ, int radius) {
+        java.util.List<int[]> offsets = new java.util.ArrayList<>();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                offsets.add(new int[] {dx, dz});
+            }
+        }
+        offsets.sort(java.util.Comparator.comparingInt(o -> o[0] * o[0] + o[1] * o[1]));
+        return offsets;
+    }
+
+    /**
+     * Shallow stone in a column: under jungle soil first, else an exposed face
+     * within {@code maxDepthBelow} of the feet.
+     */
+    public static Optional<Pos> shallowCobbleAtColumn(BlockReader live, int columnX, int columnZ, int feetY,
+                                                    int maxDepthBelow) {
+        Optional<Pos> underSoil = shallowStoneUnderSoil(live, columnX, columnZ, feetY, maxDepthBelow);
+        if (underSoil.isPresent()) {
+            return underSoil;
+        }
+        for (int dy = 0; dy <= maxDepthBelow; dy++) {
+            int y = feetY - dy;
+            if (!stoneExposedAt(live, columnX, y, columnZ)) {
+                continue;
+            }
+            if (floodsIfOpened(live, columnX, y, columnZ)) {
+                continue;
+            }
+            return Optional.of(new Pos(columnX, y, columnZ));
+        }
+        return Optional.empty();
+    }
+
+    /** Stone with air on top or on a side — already dug out or at a cliff face. */
+    public static boolean stoneExposedAt(BlockReader live, int x, int y, int z) {
+        Material type = live.type(x, y, z);
+        if (!SHALLOW_STONE.contains(type)) {
+            return false;
+        }
+        if (live.type(x, y + 1, z) == Material.AIR) {
+            return true;
+        }
+        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            if (live.type(x + d[0], y, z + d[1]) == Material.AIR) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean isSoilCover(Material type) {
