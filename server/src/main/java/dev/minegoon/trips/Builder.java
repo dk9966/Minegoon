@@ -1769,11 +1769,8 @@ public final class Builder {
             return false;
         }
         Location eye = player.getEyeLocation();
-        Location target = cell.feet(player.getWorld()).add(0.5, 0.5, 0.5);
-        double distance = eye.distance(target);
-        return distance <= PLACE_REACH
-            && dev.minegoon.world.Sight.clearIgnoring(body.live(), eye.getX(), eye.getY(), eye.getZ(),
-            target.getX(), target.getY(), target.getZ(), cell.x(), cell.y(), cell.z());
+        return dev.minegoon.world.Sight.canReachCell(body.live(), eye.getX(), eye.getY(), eye.getZ(),
+            cell.x(), cell.y(), cell.z(), PLACE_REACH);
     }
 
     private static void LookToward(Player player, Pos cell, int dx, int dz) {

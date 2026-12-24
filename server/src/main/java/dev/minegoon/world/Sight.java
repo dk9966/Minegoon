@@ -20,6 +20,20 @@ public final class Sight {
         {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
     };
 
+    /**
+     * Points inside a block cell to aim at when checking survival reach: center plus inset
+     * points on each face (how a player clicks the bottom or side of a ceiling block).
+     */
+    private static final double[][] CELL_AIM_POINTS = {
+        {0.5, 0.5, 0.5},
+        {0.5, 0.05, 0.5},
+        {0.5, 0.95, 0.5},
+        {0.05, 0.5, 0.5},
+        {0.95, 0.5, 0.5},
+        {0.5, 0.5, 0.05},
+        {0.5, 0.5, 0.95},
+    };
+
     private Sight() {
     }
 
@@ -75,6 +89,30 @@ public final class Sight {
     }
 
     /**
+     * True when the eyes can interact with {@code (cx, cy, cz)}: within {@code maxReach} of at least
+     * one aim point on the cell and a clear sight line to that point (target cell ignored along the ray).
+     */
+    public static boolean canReachCell(BlockReader world, double eyeX, double eyeY, double eyeZ,
+                                       int cx, int cy, int cz, double maxReach) {
+        double reachSq = maxReach * maxReach;
+        for (double[] offset : CELL_AIM_POINTS) {
+            double tx = cx + offset[0];
+            double ty = cy + offset[1];
+            double tz = cz + offset[2];
+            double dx = tx - eyeX;
+            double dy = ty - eyeY;
+            double dz = tz - eyeZ;
+            if (dx * dx + dy * dy + dz * dz > reachSq) {
+                continue;
+            }
+            if (clearIgnoring(world, eyeX, eyeY, eyeZ, tx, ty, tz, cx, cy, cz)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Every block cell the segment crosses after its start cell, in order from the eyes toward
      * the target. The ignored cell (usually the placement target) is omitted.
      */
@@ -120,7 +158,29 @@ public final class Sight {
     }
 
     private static boolean seeThrough(Material material) {
-        return Blocks.passable(material) || Tag.LEAVES.isTagged(material);
+        return !blocksLeavesRay(material);
+    }
+
+    private static boolean blocksSolidRay(Material material) {
+        if (material == null || material == Material.AIR || material == Material.CAVE_AIR || material == Material.VOID_AIR) {
+            return false;
+        }
+        try {
+            return !Blocks.passable(material);
+        } catch (Throwable registryUnavailable) {
+            return !material.name().endsWith("_AIR");
+        }
+    }
+
+    private static boolean blocksLeavesRay(Material material) {
+        if (blocksSolidRay(material)) {
+            return true;
+        }
+        try {
+            return !Tag.LEAVES.isTagged(material);
+        } catch (Throwable registryUnavailable) {
+            return !material.name().endsWith("_LEAVES");
+        }
     }
 
     /** Visits every cell the segment crosses after the one it starts in. */
@@ -161,7 +221,7 @@ public final class Sight {
                 continue;
             }
             Material type = world.type(x, y, z);
-            if (!(throughLeaves ? seeThrough(type) : Blocks.passable(type))) {
+            if (throughLeaves ? blocksLeavesRay(type) : blocksSolidRay(type)) {
                 return false;
             }
         }
