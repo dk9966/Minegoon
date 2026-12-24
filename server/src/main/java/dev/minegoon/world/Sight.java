@@ -173,8 +173,8 @@ public final class Sight {
     }
 
     private static boolean blocksLeavesRay(Material material) {
-        if (blocksSolidRay(material)) {
-            return true;
+        if (!blocksSolidRay(material)) {
+            return false;
         }
         try {
             return !Tag.LEAVES.isTagged(material);

@@ -12,6 +12,22 @@ import org.junit.jupiter.api.Test;
 class SightReachTest {
 
     @Test
+    void clearThroughLeavesPassesAirAndLeavesBlocksStone() {
+        MapReader world = new MapReader();
+        double x0 = 0.5;
+        double y0 = 0.5;
+        double z0 = 0.5;
+        double x1 = 2.5;
+        double y1 = 0.5;
+        double z1 = 0.5;
+        assertTrue(Sight.clear(world, x0, y0, z0, x1, y1, z1));
+        world.put(1, 0, 0, Material.OAK_LEAVES);
+        assertTrue(Sight.clear(world, x0, y0, z0, x1, y1, z1));
+        world.put(1, 0, 0, Material.STONE);
+        assertFalse(Sight.clear(world, x0, y0, z0, x1, y1, z1));
+    }
+
+    @Test
     void canReachCeilingPastNeighboringRoofBlockPhase429() {
         MapReader world = new MapReader();
         world.put(-34, 71, -47, Material.DIRT);
