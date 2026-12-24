@@ -1,5 +1,6 @@
 package dev.minegoon.trips;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,6 +33,33 @@ class BuilderShelterPlacementTest {
         assertTrue(Builder.shellCellBlocksPlacement(Material.COBBLESTONE, Material.STONE));
         assertTrue(Builder.isNaturalTerrain(Material.GRASS_BLOCK));
         assertTrue(Builder.isNaturalTerrain(Material.PODZOL));
+    }
+
+    @Test
+    void boxOverlapsCellCoversFeetHeadAndEdgeClip() {
+        assertTrue(Builder.boxOverlapsCell(-0.3, 70.0, -0.3, 0.3, 71.8, 0.3, new Pos(0, 70, 0)));
+        assertTrue(Builder.boxOverlapsCell(-0.3, 70.0, -0.3, 0.3, 71.8, 0.3, new Pos(0, 71, 0)));
+        assertTrue(Builder.boxOverlapsCell(0.65, 70.0, -0.3, 1.25, 71.8, 0.3, new Pos(1, 70, 0)));
+        assertFalse(Builder.boxOverlapsCell(-0.2, 70.0, -0.2, 0.2, 71.8, 0.2, new Pos(3, 70, 0)));
+    }
+
+    @Test
+    void interiorStandCandidatesCenterFirstAndCapTwo() {
+        RecordingReader world = new RecordingReader();
+        int floorY = 64;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                world.put(dx, floorY - 1, dz, Material.DIRT);
+                world.put(dx, floorY, dz, Material.AIR);
+                world.put(dx, floorY + 1, dz, Material.AIR);
+            }
+        }
+        Pos base = new Pos(0, floorY, 0);
+        Pos eastWall = new Pos(2, floorY, 0);
+        var stands = Builder.shelterInteriorStandCandidates(world, base, 2, eastWall);
+        assertEquals(2, stands.size());
+        assertEquals(base, stands.getFirst());
+        assertTrue(stands.get(1).distanceSquared(eastWall) >= 2);
     }
 
     @Test
