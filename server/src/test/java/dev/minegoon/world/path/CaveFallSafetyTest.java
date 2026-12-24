@@ -43,7 +43,7 @@ class CaveFallSafetyTest {
         Grid grid = new Grid().fill(-1, 4, -1, 3, 5, 3, STONE).fill(0, 5, 0, 0, 5, 0, AIR)
             .fill(1, 4, 0, 1, -12, 0, AIR);
         DiagonalRecorder recorder = new DiagonalRecorder();
-        new Moves(grid, Kit.BARE).expand(0, 5, 0, false, false, recorder);
+        new Moves(grid, Kit.BARE).expand(0, 5, 0, false, false, java.util.Set.of(), recorder);
         assertFalse(recorder.offered);
     }
 }

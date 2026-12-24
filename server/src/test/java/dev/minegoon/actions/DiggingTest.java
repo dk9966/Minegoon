@@ -162,6 +162,31 @@ class DiggingTest {
     }
 
     @Test
+    void adjacentExposedShallowStonesAfterMiningVeinFace() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(1, 65, 0), Material.STONE);
+        cells.put(new Pos(2, 65, 0), Material.STONE);
+        cells.put(new Pos(2, 66, 0), Material.AIR);
+        cells.put(new Pos(1, 66, 0), Material.AIR);
+        BlockReader world = reader(cells);
+        Set<Material> minable = EnumSet.of(Material.STONE);
+        var neighbors = Digging.adjacentExposedShallowStones(world, new Pos(2, 65, 0), 3, minable);
+        assertFalse(neighbors.isEmpty());
+        assertTrue(neighbors.stream().anyMatch(p -> p.x() == 1));
+    }
+
+    @Test
+    void nearbyColumnLogsFromPitFindsTrunksAbove() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(5, 72, 0), Material.OAK_LOG);
+        cells.put(new Pos(0, 63, 0), Material.STONE);
+        BlockReader world = reader(cells);
+        var logs = Digging.nearbyColumnLogs(world, 0, 62, 0, 24, 20);
+        assertFalse(logs.isEmpty());
+        assertEquals(5, logs.getFirst().x());
+    }
+
+    @Test
     void lavaBesideTillableIsStillHazard() {
         Map<Pos, Material> cells = new HashMap<>();
         cells.put(new Pos(0, 66, 0), Material.DIRT);

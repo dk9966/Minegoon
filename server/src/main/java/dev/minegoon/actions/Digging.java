@@ -281,6 +281,63 @@ public final class Digging implements Clearance {
     }
 
     /** Stone with air on top or on a side — already dug out or at a cliff face. */
+    /** Stone faces beside a block just mined, still within shallow cobble depth. */
+    public static java.util.List<Pos> adjacentExposedShallowStones(BlockReader live, Pos mined, int maxBelowMined,
+                                                                  java.util.Set<Material> minable) {
+        java.util.List<Pos> neighbors = new java.util.ArrayList<>();
+        for (int[] d : new int[][] {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}}) {
+            int x = mined.x() + d[0];
+            int y = mined.y() + d[1];
+            int z = mined.z() + d[2];
+            if (y < mined.y() - maxBelowMined) {
+                continue;
+            }
+            Material type = live.type(x, y, z);
+            if (!minable.contains(type) || !SHALLOW_STONE.contains(type)) {
+                continue;
+            }
+            if (!stoneExposedAt(live, x, y, z) || floodsIfOpened(live, x, y, z)) {
+                continue;
+            }
+            neighbors.add(new Pos(x, y, z));
+        }
+        return neighbors;
+    }
+
+    /** Log trunk blocks without touching Bukkit tags (safe in unit tests). */
+    static boolean isLogBlock(Material type) {
+        if (type == null || type == Material.AIR) {
+            return false;
+        }
+        String name = type.name();
+        return name.endsWith("_LOG") || name.endsWith("_WOOD");
+    }
+
+    /** Log columns within horizontal reach from a pit, from feet up to {@code maxUp}. */
+    public static java.util.List<Pos> nearbyColumnLogs(BlockReader live, int feetX, int feetY, int feetZ, int horizontal,
+                                                       int maxUp) {
+        int radiusSq = horizontal * horizontal;
+        java.util.List<Pos> logs = new java.util.ArrayList<>();
+        for (int dx = -horizontal; dx <= horizontal; dx++) {
+            for (int dz = -horizontal; dz <= horizontal; dz++) {
+                if (dx * dx + dz * dz > radiusSq) {
+                    continue;
+                }
+                int x = feetX + dx;
+                int z = feetZ + dz;
+                for (int y = feetY; y <= feetY + maxUp; y++) {
+                    Material type = live.type(x, y, z);
+                    if (isLogBlock(type)) {
+                        logs.add(new Pos(x, y, z));
+                    }
+                }
+            }
+        }
+        logs.sort(java.util.Comparator.comparingInt(p -> (p.x() - feetX) * (p.x() - feetX) + (p.z() - feetZ) * (p.z() - feetZ)
+            + Math.abs(p.y() - feetY)));
+        return logs;
+    }
+
     public static boolean stoneExposedAt(BlockReader live, int x, int y, int z) {
         Material type = live.type(x, y, z);
         if (!SHALLOW_STONE.contains(type)) {

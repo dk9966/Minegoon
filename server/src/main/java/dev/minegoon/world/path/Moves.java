@@ -12,7 +12,9 @@ import static dev.minegoon.world.Traits.WATER;
 import static dev.minegoon.world.Traits.has;
 
 import dev.minegoon.world.Clearance;
+import dev.minegoon.world.Pos;
 import dev.minegoon.world.Terrain;
+import java.util.Set;
 
 /**
  * Every move the body can make from one feet position, and what each costs.
@@ -53,9 +55,9 @@ final class Moves {
      * {@code afloat}: the body sits in a boat here, so it rows on, or gets out and
      * goes on by any other move.
      */
-    void expand(int x, int y, int z, boolean onPlaced, boolean afloat, Sink sink) {
+    void expand(int x, int y, int z, boolean onPlaced, boolean afloat, Set<Pos> placedFloors, Sink sink) {
         int here = traits(x, y, z);
-        boolean grounded = onPlaced || standable(x, y - 1, z);
+        boolean grounded = onPlaced || firmUnderfoot(x, y - 1, z, placedFloors);
         boolean swimming = has(here, WATER) && !grounded;
         boolean climbing = has(here, CLIMBABLE);
         if (!grounded && !swimming && !climbing) {
@@ -87,7 +89,7 @@ final class Moves {
                 diagonal(x, y, z, d[0], d[1], sink);
             }
         }
-        up(x, y, z, here, grounded, sink);
+        up(x, y, z, here, grounded, placedFloors, sink);
         if (!onPlaced) {
             down(x, y, z, here, grounded, sink);
         }
@@ -256,17 +258,40 @@ final class Moves {
     }
 
     /** Up a ladder, or straight up on a block placed underfoot. */
-    private void up(int x, int y, int z, int here, boolean grounded, Sink sink) {
+    private void up(int x, int y, int z, int here, boolean grounded, Set<Pos> placedFloors, Sink sink) {
         double head = head(x, y + 2, z);
         if (head == INF) {
             return;
         }
         if (has(traits(x, y + 1, z), CLIMBABLE)) {
             sink.offer(Move.CLIMB_UP, x, y + 1, z, Costs.LADDER_UP + head, false);
-        } else if (kit.allowPillar() && grounded && kit.blocks() > 0 && !has(here, WATER) && has(here, REPLACEABLE)
+        } else if (kit.allowPillar() && grounded && kit.blocks() > 0 && pillarUnderfoot(x, y, z, placedFloors)
+            && !has(here, WATER) && has(here, REPLACEABLE)
             && !(head > 0 && has(traits(x, y + 3, z), LOOSE))) {
             sink.offer(Move.PILLAR, x, y + 1, z, Costs.JUMP + Costs.PLACE + Costs.JUMP_PENALTY + head, true);
         }
+    }
+
+    /** Same solid-underfoot rule as {@link dev.minegoon.actions.PathExecutor} for pillar steps. */
+    boolean pillarUnderfoot(int x, int y, int z, Set<Pos> placedFloors) {
+        return firmUnderfoot(x, y - 1, z, placedFloors);
+    }
+
+    private boolean firmUnderfoot(int x, int footY, int z, Set<Pos> placedFloors) {
+        Pos under = new Pos(x, footY, z);
+        return standable(x, footY, z) || placedFloors.contains(under);
+    }
+
+    /** Whether a pillar up would be offered from this cell (for tests). */
+    static boolean plansPillar(Terrain terrain, Kit kit, int x, int y, int z, Set<Pos> placedFloors) {
+        Moves moves = new Moves(terrain, kit);
+        boolean[] pillar = {false};
+        moves.expand(x, y, z, false, false, placedFloors, (move, nx, ny, nz, cost, placed) -> {
+            if (move == Move.PILLAR) {
+                pillar[0] = true;
+            }
+        });
+        return pillar[0];
     }
 
     /** Down a ladder, or digging out the block underfoot onto the one below it. Never through a block the route put down. */

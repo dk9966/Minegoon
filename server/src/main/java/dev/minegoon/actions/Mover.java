@@ -315,9 +315,10 @@ public final class Mover {
             Player player = body.player();
             boolean gentle = body.policy().isGentle();
             double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
-            boolean pillars = goal.allowPillar() && !avoidPillar && !routeMemory.avoidPillar()
+            int blocks = gentle ? 0 : BuildingBlocks.countInInventory(player);
+            boolean pillars = blocks > 0 && goal.allowPillar() && !avoidPillar && !routeMemory.avoidPillar()
                 && !executor.pillarsBlockedForWalk();
-            Kit kit = new Kit(gentle ? 0 : BuildingBlocks.countInInventory(player),
+            Kit kit = new Kit(blocks,
                 !gentle && player.getInventory().contains(Material.WATER_BUCKET), true, boat, aboard,
                 player.getRemainingAir(), pillars);
             return new Means(Digging.of(player, body.policy()), kit);

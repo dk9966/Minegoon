@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -44,6 +45,8 @@ public final class Pathfinder {
      * of strokes or not: the same block is a different place to go on from in
      * each, since a body short of breath cannot go on as far as one that just breathed.
      */
+    private static final Set<Pos> NO_PLACED = Set.of();
+
     private static final class Node {
         final Pos pos;
         final boolean afloat;
@@ -53,6 +56,7 @@ public final class Pathfinder {
         Move move;
         double stepCost;
         boolean onPlaced;
+        Set<Pos> placed = NO_PLACED;
         double air;
         /** Ticks with the head under water since the last breath; zero while it breathes. */
         double under;
@@ -130,7 +134,7 @@ public final class Pathfinder {
                 }
             }
             Pos p = current.pos;
-            moves.expand(p.x(), p.y(), p.z(), current.onPlaced, current.afloat,
+            moves.expand(p.x(), p.y(), p.z(), current.onPlaced, current.afloat, current.placed,
                 (move, x, y, z, stepCost, placed) -> offer(current, move, x, y, z, stepCost, placed));
         }
         Node partial = partial(start, best);
@@ -161,10 +165,26 @@ public final class Pathfinder {
             next.move = move;
             next.stepCost = stepCost;
             next.onPlaced = placed;
+            if (placed) {
+                Pos floor = placedFloor(move, from.pos, pos);
+                if (floor != null) {
+                    Set<Pos> floors = from.placed.isEmpty() ? new HashSet<>() : new HashSet<>(from.placed);
+                    floors.add(floor);
+                    next.placed = floors;
+                } else {
+                    next.placed = from.placed;
+                }
+            } else {
+                next.placed = from.placed;
+            }
             next.air = air;
             next.under = under;
             open.add(new Queued(next, cost + next.estimate));
         }
+    }
+
+    private static Pos placedFloor(Move move, Pos from, Pos to) {
+        return move == Move.PILLAR ? from : to.offset(0, -1, 0);
     }
 
     /** The first weighting's best node that is at least {@link #MIN_PARTIAL} blocks from the start. */

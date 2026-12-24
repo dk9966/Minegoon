@@ -152,6 +152,10 @@ public final class Gatherer {
                     minedSinceLook++;
                     continue;
                 }
+                if (tryNearbySurfaceLogs(step, minable, skipped, checkpoint)) {
+                    minedSinceLook++;
+                    continue;
+                }
                 glance.run();
                 if (count(step.item()) >= target) {
                     continue;
@@ -483,25 +487,79 @@ public final class Gatherer {
             return false;
         }
         if (!body.main().call(() -> minable.contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
+            skipped.add(stone);
             return false;
         }
         int before = count(step.item());
         Receipt dug = miner.mine(stone);
-        if (dug.confirmed()) {
-            skipped.add(stone);
-            vision.touched(stone);
-            body.main().sleep(10);
-            pickup.collect(stone, 6, checkpoint);
-            if (count(step.item()) <= before) {
-                mover.walk(Goal.near(stone, 0.45), checkpoint);
-                pickup.collect(stone, 6, checkpoint);
+        if (!dug.confirmed()) {
+            if (Digging.liquidBehindFailure(dug.observed())) {
+                blacklistColumn(stone, skipped);
+            } else {
+                skipped.add(stone);
             }
-            return count(step.item()) > before;
+            return false;
         }
-        if (Digging.liquidBehindFailure(dug.observed())) {
-            blacklistColumn(stone, skipped);
+        skipped.add(stone);
+        vision.touched(stone);
+        body.main().sleep(10);
+        pickup.collect(stone, 6, checkpoint);
+        if (count(step.item()) <= before) {
+            mover.walk(Goal.near(stone, 0.45), checkpoint);
+            pickup.collect(stone, 6, checkpoint);
         }
-        return false;
+        boolean gained = count(step.item()) > before;
+        if (gained) {
+            List<Pos> vein = body.main().call(() -> Digging.adjacentExposedShallowStones(body.live(), stone,
+                Digging.SHALLOW_STONE_MAX_BELOW_FEET, minable));
+            for (Pos next : vein) {
+                if (!skipped.contains(next)) {
+                    mineOneShallowStone(step, target, minable, skipped, checkpoint, next, mover.feet(), true);
+                    if (count(step.item()) >= target) {
+                        break;
+                    }
+                }
+            }
+        }
+        return gained;
+    }
+
+    private boolean wantsSurfaceLogs(Step.Gather step) {
+        return step.blocks().stream().anyMatch(Tag.LOGS::isTagged);
+    }
+
+    /** In a pit or cave, chop jungle trees above before roaming across the world for logs. */
+    private boolean tryNearbySurfaceLogs(Step.Gather step, Set<Material> minable, Set<Pos> skipped, Checkpoint checkpoint) {
+        if (!wantsSurfaceLogs(step)) {
+            return false;
+        }
+        if (body.main().call(() -> body.player().getLocation().getBlock().getLightFromSky() >= 12)) {
+            return false;
+        }
+        Pos feet = mover.feet();
+        List<Pos> logs = body.main().call(() -> Digging.nearbyColumnLogs(body.live(), feet.x(), feet.y(), feet.z(), 24, 20));
+        for (Pos log : logs) {
+            checkpoint.check();
+            Pos block = body.main().call(() -> foot(log));
+            if (skipped.contains(block)) {
+                continue;
+            }
+            skipped.add(block);
+            if (!mover.walk(Goal.reach(block), checkpoint)) {
+                continue;
+            }
+            if (miner.mine(block).confirmed()) {
+                vision.touched(block);
+                body.main().sleep(10);
+                pickup.collect(block, 5, checkpoint);
+                return true;
+            }
+        }
+        Pos up = feet.offset(0, 6, 0);
+        if (mover.walk(Goal.near(up, 2.5), checkpoint)) {
+            return true;
+        }
+        return tunneler.armed() && tunneler.up(feet.y() + 10, 16, checkpoint);
     }
 
     private Pos shallowApproach(Pos stone, Pos feet) {
