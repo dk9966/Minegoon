@@ -553,7 +553,9 @@ public final class Builder {
                         continue;
                     }
                     double bestDist = best.stand().distanceSquared(feet);
-                    if (dist < bestDist || dist == bestDist && spans > best.airSpans()) {
+                    if (dist < bestDist
+                        || dist == bestDist && spans < best.airSpans()
+                        || dist == bestDist && spans == best.airSpans() && face[0] != 0) {
                         best = edge;
                     }
                 }

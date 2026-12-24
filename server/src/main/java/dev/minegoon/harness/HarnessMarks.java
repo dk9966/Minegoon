@@ -34,7 +34,7 @@ public final class HarnessMarks {
             return;
         }
         String line = CHECK_PREFIX + id.toLowerCase(Locale.ROOT);
-        Bukkit.getLogger().info("<" + helper.name() + "> " + line);
+        Bukkit.getLogger().info("[minegoon.harness] " + line);
     }
 
     /** Emits once per trip for {@code id} (e.g. nether_fortress, stronghold, ender_dragon). */

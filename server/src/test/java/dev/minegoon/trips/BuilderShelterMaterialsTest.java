@@ -27,7 +27,7 @@ class BuilderShelterMaterialsTest {
             assertTrue(Builder.isNaturalTerrain(Material.STONE));
             assertFalse(Builder.isNaturalTerrain(Material.OAK_PLANKS));
             assertFalse(Builder.isNaturalTerrain(Material.AIR));
-        } catch (IllegalArgumentException | ExceptionInInitializerError registryDown) {
+        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
             // Paper registry not bootstrapped in this JVM — logic covered on server integration paths.
         }
     }

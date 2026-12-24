@@ -495,7 +495,52 @@ def new_chat(data: Path, offset: int, helper: str) -> list[str]:
     with path.open("rb") as handle:
         handle.seek(offset)
         text = handle.read().decode("utf-8", "replace")
-    return [clean(line) for line in text.splitlines() if helper in line]
+    chat: list[str] = []
+    for line in text.splitlines():
+        if helper not in line:
+            continue
+        if "[harness] check:" in line or "[minegoon.harness]" in line:
+            continue
+        chat.append(clean(line))
+    return chat
+
+
+def harness_checks_in_log(data: Path, offset: int) -> list[str]:
+    path = data / "logs" / "latest.log"
+    if not path.exists():
+        return []
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        text = handle.read().decode("utf-8", "replace")
+    found: list[str] = []
+    for line in text.splitlines():
+        if "[harness] check:" not in line:
+            continue
+        tail = line.split("[harness] check:", 1)[-1].strip()
+        check_id = tail.split()[0] if tail else ""
+        if check_id and check_id not in found:
+            found.append(check_id)
+    return found
+
+
+def attach_harness_verify(record: dict, task: Task, lane: Lane, offset: int) -> None:
+    record["harness_checks"] = harness_checks_in_log(lane.data, offset)
+    if not task.harness_verify:
+        return
+    response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
+    verify_text = clean(response.stdout or response.stderr)
+    if "Harness check failed" in verify_text:
+        record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
+    elif "Harness check OK" in verify_text:
+        record["events"] = [
+            *record["events"],
+            {"kind": "harness_check_pass", "id": task.harness_verify},
+        ]
+        if task.harness_verify not in record["harness_checks"]:
+            record["harness_checks"].append(task.harness_verify)
+    time.sleep(0.3)
+    record["chat"] = new_chat(lane.data, offset, lane.helper)
+    record["harness_checks"] = harness_checks_in_log(lane.data, offset)
 
 
 def read_db(data: Path, lane: str | None, read: Callable[[sqlite3.Connection], object]) -> object:
@@ -1162,13 +1207,7 @@ def run_one(
         "events": events,
         "samples": samples,
     }
-    if task.harness_verify:
-        response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
-        verify_text = clean(response.stdout or response.stderr)
-        if "Harness check failed" in verify_text:
-            record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
-        time.sleep(0.3)
-        record["chat"] = new_chat(lane.data, offset, lane.helper)
+    attach_harness_verify(record, task, lane, offset)
     from task_testing.goal_check import inventory_goal_problem
 
     if task.check:
@@ -1320,13 +1359,7 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "events": events,
         "samples": samples,
     }
-    if task.harness_verify:
-        response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
-        verify_text = clean(response.stdout or response.stderr)
-        if "Harness check failed" in verify_text:
-            record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
-        time.sleep(0.3)
-        record["chat"] = new_chat(lane.data, offset, lane.helper)
+    attach_harness_verify(record, task, lane, offset)
     if outcome != "finished" and task.check:
         check_problem = task.check(record)
         if check_problem == "":

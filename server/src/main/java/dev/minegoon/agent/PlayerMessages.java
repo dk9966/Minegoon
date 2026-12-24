@@ -68,7 +68,7 @@ public final class PlayerMessages {
     }
 
     public static String missionStopped(Mission mission, String internalReason) {
-        return "I couldn't finish " + mission.describe() + ": " + explainLimit(internalReason) + ".";
+        return polishFinish("I couldn't finish " + mission.describe() + ": " + explainLimit(internalReason) + ".");
     }
 
     public static String workStopped(String what, String internalReason) {
@@ -84,7 +84,7 @@ public final class PlayerMessages {
         if (explained.equals(internalReason) && looksLikeInternalError(internalReason)) {
             return "Stopped " + subject + " — something went wrong on my side.";
         }
-        return "Stopped " + subject + ": " + explained + ".";
+        return polishFinish("Stopped " + subject + ": " + explained + ".");
     }
 
     public static String unexpectedFailure() {
@@ -193,7 +193,7 @@ public final class PlayerMessages {
         if (reason.startsWith("something went wrong on my side")) {
             return "something broke on my side";
         }
-        return reason;
+        return polishFinish(reason);
     }
 
     private static final Pattern MISSION_VERB = Pattern.compile(

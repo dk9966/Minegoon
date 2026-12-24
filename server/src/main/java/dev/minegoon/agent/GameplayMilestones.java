@@ -10,7 +10,8 @@ import org.bukkit.block.data.type.Farmland;
 public final class GameplayMilestones {
 
     private static final int BRIDGE_SCAN = 6;
-    private static final int CROP_RADIUS = 3;
+    private static final int CROP_HORIZ = 8;
+    private static final int CROP_VERT = 4;
     private static final int MIN_FOLLOW_NEAR = 3;
     private static final long MIN_FOLLOW_PATH = 12;
 
@@ -44,8 +45,15 @@ public final class GameplayMilestones {
 
     public static boolean starterShelterAround(BlockReader world, int feetX, int feetY, int feetZ, Material ignored) {
         int baseY = shelterBaseY(world, feetX, feetY, feetZ);
-        int radius = 3;
-        int height = 3;
+        for (int radius : new int[] {2, 3}) {
+            if (starterShelterAt(world, feetX, baseY, feetZ, radius, 3)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean starterShelterAt(BlockReader world, int cx, int floorY, int cz, int radius, int height) {
         int walls = 0;
         int roof = 0;
         int interiorAir = 0;
@@ -57,10 +65,7 @@ public final class GameplayMilestones {
             for (int dz = -radius; dz <= radius; dz++) {
                 boolean edge = Math.abs(dx) == radius || Math.abs(dz) == radius;
                 for (int dy = 0; dy < height; dy++) {
-                    int x = feetX + dx;
-                    int y = baseY + dy;
-                    int z = feetZ + dz;
-                    Material type = world.type(x, y, z);
+                    Material type = world.type(cx + dx, floorY + dy, cz + dz);
                     if (edge && dy < height - 1 && isShellBlock(type)) {
                         walls++;
                     } else if (!edge && dy < height - 1
@@ -87,24 +92,26 @@ public final class GameplayMilestones {
     }
 
     public static boolean cropPlotAround(BlockReader world, int feetX, int feetY, int feetZ) {
-        int soilY = feetY - 1;
         int farmland = 0;
         int crops = 0;
         int moist = 0;
-        for (int dx = -CROP_RADIUS; dx <= CROP_RADIUS; dx++) {
-            for (int dz = -CROP_RADIUS; dz <= CROP_RADIUS; dz++) {
-                int x = feetX + dx;
-                int z = feetZ + dz;
-                if (world.type(x, soilY, z) != Material.FARMLAND) {
-                    continue;
-                }
-                farmland++;
-                if (world.data(x, soilY, z) instanceof Farmland farm && farm.getMoisture() > 0) {
-                    moist++;
-                }
-                Material above = world.type(x, feetY, z);
-                if (isCrop(above)) {
-                    crops++;
+        for (int dx = -CROP_HORIZ; dx <= CROP_HORIZ; dx++) {
+            for (int dz = -CROP_HORIZ; dz <= CROP_HORIZ; dz++) {
+                for (int dy = -CROP_VERT; dy <= CROP_VERT; dy++) {
+                    int x = feetX + dx;
+                    int y = feetY + dy;
+                    int z = feetZ + dz;
+                    if (world.type(x, y, z) != Material.FARMLAND) {
+                        continue;
+                    }
+                    farmland++;
+                    if (world.data(x, y, z) instanceof Farmland farm && farm.getMoisture() > 0) {
+                        moist++;
+                    }
+                    Material above = world.type(x, y + 1, z);
+                    if (isCrop(above)) {
+                        crops++;
+                    }
                 }
             }
         }

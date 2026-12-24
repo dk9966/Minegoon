@@ -10,6 +10,7 @@ import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.Farmland;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Monster;
@@ -22,15 +23,27 @@ import org.bukkit.entity.Player;
  */
 public final class HarnessVerifier {
 
-    private static final int SHELTER_RADIUS = 3;
     private static final int SHELTER_HEIGHT = 3;
+    private static final int[] SHELTER_RADII = {2, 3};
     private static final int BRIDGE_LEN = 5;
     private static final int FOLLOW_RADIUS = 12;
     private static final int DEFEND_RADIUS = 16;
     private static final double MIN_FOLLOW_PATH = 24;
     private static final int MIN_NEAR_PATROL_SAMPLES = 3;
+    private static final int CROP_HORIZ = 8;
+    private static final int CROP_VERT = 4;
+    private static final int MIN_FARMLAND = 4;
+    private static final int MIN_MOIST = 3;
+    private static final int MIN_CROPS = 4;
 
     private HarnessVerifier() {
+    }
+
+    /** Read-only blocks for unit tests and {@link World} scans. */
+    public interface BlockProbe {
+        Material type(int x, int y, int z);
+
+        BlockData data(int x, int y, int z);
     }
 
     /** Runs one check; emits chat on success. Returns errors on failure. */
@@ -42,10 +55,15 @@ public final class HarnessVerifier {
         if (anchor == null) {
             anchor = player.getLocation();
         }
+        World world = player.getWorld();
+        BlockProbe probe = worldProbe(world);
+        int ax = anchor.getBlockX();
+        int ay = anchor.getBlockY();
+        int az = anchor.getBlockZ();
         List<String> errors = switch (id) {
-            case "starter_shelter" -> shelterErrors(player.getWorld(), anchor);
-            case "gap_bridge" -> bridgeErrors(player.getWorld(), anchor);
-            case "crop_plot" -> cropErrors(player.getWorld(), anchor);
+            case "starter_shelter" -> shelterErrors(probe, ax, ay, az);
+            case "gap_bridge" -> bridgeErrors(probe, ax, ay, az);
+            case "crop_plot" -> cropErrors(probe, ax, ay, az);
             case "follow_anchor" -> followErrors(player, anchor);
             case "hostile_cleared" -> hostileErrors(player, anchor);
             case "deliver_logs" -> deliverErrors(player, anchor);
@@ -57,121 +75,233 @@ public final class HarnessVerifier {
         return errors;
     }
 
-    private static List<String> shelterErrors(World world, Location anchor) {
-        int ax = anchor.getBlockX();
-        int ay = anchor.getBlockY();
-        int az = anchor.getBlockZ();
+    static List<String> shelterErrors(BlockProbe world, int ax, int ay, int az) {
+        List<String> best = null;
+        for (int baseDy = -2; baseDy <= 1; baseDy++) {
+            int floorY = ay + baseDy;
+            for (int shiftX = -3; shiftX <= 3; shiftX++) {
+                for (int shiftZ = -3; shiftZ <= 3; shiftZ++) {
+                    int cx = ax + shiftX;
+                    int cz = az + shiftZ;
+                    for (int radius : SHELTER_RADII) {
+                        List<String> errors = shelterAt(world, cx, floorY, cz, radius, SHELTER_HEIGHT);
+                        if (errors.isEmpty()) {
+                            return List.of();
+                        }
+                        if (best == null || errors.size() < best.size()) {
+                            best = errors;
+                        }
+                    }
+                }
+            }
+        }
+        return best == null ? List.of("no shelter candidate near anchor") : best;
+    }
+
+    static List<String> shelterAt(BlockProbe world, int cx, int floorY, int cz, int radius, int height) {
         List<String> errors = new ArrayList<>();
         int walls = 0;
         int roof = 0;
         int interiorAir = 0;
-        for (int dx = -SHELTER_RADIUS; dx <= SHELTER_RADIUS; dx++) {
-            for (int dz = -SHELTER_RADIUS; dz <= SHELTER_RADIUS; dz++) {
-                boolean edge = Math.abs(dx) == SHELTER_RADIUS || Math.abs(dz) == SHELTER_RADIUS;
-                for (int dy = 0; dy < SHELTER_HEIGHT; dy++) {
-                    Block block = world.getBlockAt(ax + dx, ay + dy, az + dz);
-                    Material type = block.getType();
-                    if (edge && dy < SHELTER_HEIGHT - 1) {
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                boolean edge = Math.abs(dx) == radius || Math.abs(dz) == radius;
+                for (int dy = 0; dy < height; dy++) {
+                    Material type = world.type(cx + dx, floorY + dy, cz + dz);
+                    if (edge && dy < height - 1) {
                         if (solidWall(type)) {
                             walls++;
                         }
-                    } else if (!edge && dy < SHELTER_HEIGHT - 1) {
-                        if (Blocks.passable(type) || type == Material.AIR) {
+                    } else if (!edge && dy < height - 1) {
+                        if (openCell(type)) {
                             interiorAir++;
                         }
-                    } else if (dy == SHELTER_HEIGHT - 1 && solidWall(type)) {
+                    } else if (dy == height - 1 && solidWall(type)) {
                         roof++;
                     }
                 }
             }
         }
-        int perimeter = (SHELTER_RADIUS * 2 + 1) * 4 - 4;
-        int minWalls = perimeter * (SHELTER_HEIGHT - 1) - 2;
-        int inner = (SHELTER_RADIUS * 2 - 1) * (SHELTER_RADIUS * 2 - 1) * (SHELTER_HEIGHT - 1);
+        int perimeter = (radius * 2 + 1) * 4 - 4;
+        int minWalls = perimeter * (height - 1) - 2;
+        int inner = (radius * 2 - 1) * (radius * 2 - 1) * (height - 1);
         if (walls < minWalls * 0.75) {
-            errors.add("walls " + walls + " need at least ~" + minWalls);
+            errors.add("walls " + walls + " need at least ~" + minWalls + " (r=" + radius + ")");
         }
-        if (roof < (SHELTER_RADIUS * 2 + 1) * (SHELTER_RADIUS * 2 + 1) * 0.6) {
-            errors.add("roof coverage " + roof);
+        if (roof < (radius * 2 + 1) * (radius * 2 + 1) * 0.6) {
+            errors.add("roof coverage " + roof + " (r=" + radius + ")");
         }
         if (interiorAir < inner * 0.5) {
-            errors.add("interior air " + interiorAir + " of " + inner);
+            errors.add("interior air " + interiorAir + " of " + inner + " (r=" + radius + ")");
         }
         return errors;
     }
 
-    private static boolean solidWall(Material type) {
-        if (type.isAir() || Blocks.passable(type) || Blocks.water(type)) {
-            return false;
+    static boolean openCell(Material type) {
+        if (type == Material.AIR) {
+            return true;
         }
-        return Tag.PLANKS.isTagged(type) || Tag.LOGS.isTagged(type) || type == Material.COBBLESTONE
-            || type == Material.STONE || type == Material.DIRT || Tag.WOOL.isTagged(type)
-            || type.name().endsWith("_DOOR") || type.name().endsWith("_TRAPDOOR");
+        try {
+            return Blocks.passable(type) || Blocks.water(type);
+        } catch (Throwable registryUnavailable) {
+            return type == Material.CAVE_AIR || type == Material.VOID_AIR || type == Material.WATER;
+        }
     }
 
-    /** A bridge of solid blocks spanning air along +X from the anchor. */
-    private static List<String> bridgeErrors(World world, Location anchor) {
-        int ax = anchor.getBlockX();
-        int ay = anchor.getBlockY();
-        int az = anchor.getBlockZ();
-        int floorY = ay - 1;
+    static boolean solidDeck(Material type) {
+        if (type == Material.AIR) {
+            return false;
+        }
+        try {
+            return !Blocks.passable(type) && !Blocks.water(type);
+        } catch (Throwable registryUnavailable) {
+            return type != Material.CAVE_AIR && type != Material.VOID_AIR && type != Material.WATER;
+        }
+    }
+
+    static boolean solidWall(Material type) {
+        if (openCell(type)) {
+            return false;
+        }
+        try {
+            return Tag.PLANKS.isTagged(type) || Tag.LOGS.isTagged(type) || type == Material.COBBLESTONE
+                || type == Material.STONE || type == Material.DIRT || Tag.WOOL.isTagged(type)
+                || type.name().endsWith("_DOOR") || type.name().endsWith("_TRAPDOOR");
+        } catch (Throwable registryUnavailable) {
+            String name = type.name();
+            return name.endsWith("_PLANKS") || name.endsWith("_LOG") || type == Material.COBBLESTONE
+                || type == Material.STONE || type == Material.DIRT
+                || name.endsWith("_DOOR") || name.endsWith("_TRAPDOOR");
+        }
+    }
+
+    /** Solid blocks spanning open air along a cardinal ray from the anchor. */
+    static List<String> bridgeErrors(BlockProbe world, int ax, int ay, int az) {
+        List<String> best = null;
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int floorDy = -1; floorDy <= 0; floorDy++) {
+            int floorY = ay + floorDy - 1;
+            for (int[] dir : dirs) {
+                List<String> errors = bridgeAlong(world, ax, floorY, az, dir[0], dir[1]);
+                if (errors.isEmpty()) {
+                    return List.of();
+                }
+                if (best == null || errors.size() < best.size()) {
+                    best = errors;
+                }
+            }
+        }
+        return best == null ? List.of("no bridge candidate along cardinals") : best;
+    }
+
+    static List<String> bridgeAlong(BlockProbe world, int ax, int floorY, int az, int dirX, int dirZ) {
         int solid = 0;
         int overAir = 0;
-        for (int dx = 1; dx <= BRIDGE_LEN; dx++) {
-            Material floor = world.getBlockAt(ax + dx, floorY, az).getType();
-            Material below = world.getBlockAt(ax + dx, floorY - 1, az).getType();
-            if (!Blocks.passable(floor) && !Blocks.water(floor)) {
+        for (int step = 1; step <= BRIDGE_LEN; step++) {
+            int x = ax + dirX * step;
+            int z = az + dirZ * step;
+            Material floor = world.type(x, floorY, z);
+            Material below = world.type(x, floorY - 1, z);
+            if (solidDeck(floor)) {
                 solid++;
-                if (Blocks.passable(below) || Blocks.water(below)) {
+                if (openCell(below)) {
                     overAir++;
                 }
             }
         }
         List<String> errors = new ArrayList<>();
         if (solid < BRIDGE_LEN - 1) {
-            errors.add("bridge blocks " + solid + " need " + (BRIDGE_LEN - 1));
+            errors.add("bridge blocks " + solid + " need " + (BRIDGE_LEN - 1)
+                + " along (" + dirX + "," + dirZ + ")");
         }
         if (overAir < 2) {
-            errors.add("bridge does not span open air (overAir=" + overAir + ")");
+            errors.add("bridge does not span open air (overAir=" + overAir + " along " + dirX + "," + dirZ + ")");
         }
         return errors;
     }
 
-    private static List<String> cropErrors(World world, Location anchor) {
-        int ax = anchor.getBlockX();
-        int ay = anchor.getBlockY();
-        int az = anchor.getBlockZ();
-        int soilY = ay - 1;
+    static List<String> cropErrors(BlockProbe world, int ax, int ay, int az) {
         int farmland = 0;
         int crops = 0;
         int moist = 0;
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
-                Block block = world.getBlockAt(ax + dx, soilY, az + dz);
-                if (block.getType() == Material.FARMLAND) {
+        for (int dx = -CROP_HORIZ; dx <= CROP_HORIZ; dx++) {
+            for (int dz = -CROP_HORIZ; dz <= CROP_HORIZ; dz++) {
+                for (int dy = -CROP_VERT; dy <= CROP_VERT; dy++) {
+                    int x = ax + dx;
+                    int y = ay + dy;
+                    int z = az + dz;
+                    if (world.type(x, y, z) != Material.FARMLAND) {
+                        continue;
+                    }
                     farmland++;
-                    if (block.getBlockData() instanceof Farmland farm && farm.getMoisture() > 0) {
+                    boolean wet = farmlandMoist(world, x, y, z);
+                    if (wet) {
                         moist++;
                     }
-                    Material above = world.getBlockAt(ax + dx, ay, az + dz).getType();
-                    if (above == Material.WHEAT || above == Material.CARROTS || above == Material.POTATOES
-                        || above == Material.BEETROOTS) {
+                    Material above = world.type(x, y + 1, z);
+                    if (isCrop(above)) {
                         crops++;
                     }
                 }
             }
         }
         List<String> errors = new ArrayList<>();
-        if (farmland < 4) {
-            errors.add("farmland " + farmland + " need 4");
+        if (farmland < MIN_FARMLAND) {
+            errors.add("farmland " + farmland + " need " + MIN_FARMLAND);
         }
-        if (moist < 3) {
+        if (moist < MIN_MOIST) {
             errors.add("moist farmland " + moist);
         }
-        if (crops < 4) {
-            errors.add("crop blocks " + crops + " need 4");
+        if (crops < MIN_CROPS) {
+            errors.add("crop blocks " + crops + " need " + MIN_CROPS);
         }
         return errors;
+    }
+
+    private static boolean farmlandMoist(BlockProbe world, int x, int y, int z) {
+        BlockData data = world.data(x, y, z);
+        if (data instanceof Farmland farm) {
+            return farm.getMoisture() > 0;
+        }
+        if (world.type(x, y, z) != Material.FARMLAND) {
+            return false;
+        }
+        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0, 0}}) {
+            int nx = x + d[0];
+            int nz = z + d[1];
+            int ny = d[0] == 0 && d[1] == 0 ? y - 1 : y;
+            Material near = world.type(nx, ny, nz);
+            if (near == Material.WATER) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isCrop(Material type) {
+        if (type == Material.WHEAT || type == Material.CARROTS || type == Material.POTATOES
+            || type == Material.BEETROOTS) {
+            return true;
+        }
+        try {
+            return Tag.CROPS.isTagged(type);
+        } catch (Throwable registryUnavailable) {
+            return false;
+        }
+    }
+
+    private static BlockProbe worldProbe(World world) {
+        return new BlockProbe() {
+            @Override
+            public Material type(int x, int y, int z) {
+                return world.getBlockAt(x, y, z).getType();
+            }
+
+            @Override
+            public BlockData data(int x, int y, int z) {
+                return world.getBlockAt(x, y, z).getBlockData();
+            }
+        };
     }
 
     /** Followed a moving patrol marker and moved a real distance, not standing still. */

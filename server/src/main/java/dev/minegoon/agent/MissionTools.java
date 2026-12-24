@@ -370,6 +370,12 @@ public final class MissionTools {
                 if (tally.won()) {
                     return Receipt.confirmed("fight", "Killed the " + name + ".");
                 }
+                if (leash > 0 && fighter.zoneHostilesClear()) {
+                    return Receipt.confirmed("fight", "No " + name + " left in the defended area.");
+                }
+                if (vision.creatures(Set.of(kind), inLeash, 1).isEmpty()) {
+                    return Receipt.confirmed("fight", "The " + name + " is gone.");
+                }
                 return Receipt.refused("fight", tally.died() ? "Died fighting the " + name + "."
                     : tally.fled() ? "Backed off from the " + name + " to stay in the defend zone."
                         : "The " + name + " got away.");

@@ -117,32 +117,26 @@ public final class Homecoming {
             }
             Pos aim = Pos.of(target);
             double distSq = distanceSquared(feet, aim);
-            if (distSq <= hold * hold) {
+            double separation = Math.sqrt(distSq);
+            double goalRadius = Math.max(1.2, within - 2.5);
+            boolean withinLeash = separation <= within;
+            if (withinLeash && distSq <= hold * hold) {
                 if (skillProgress != null) {
                     skillProgress.recordFollowNearSample();
                 }
                 body.main().sleep(1);
                 continue;
             }
-            double goalRadius = Math.min(within - 1, Math.max(1.5, within - 2));
+            boolean farBehind = separation > within;
             boolean stuck = System.currentTimeMillis() - lastProgress >= STUCK_MS;
-            double separation = Math.sqrt(distSq);
-            if (separation > within + 1) {
-                chaseDirect(aim, goalRadius, checkpoint);
-                lastProgress = System.currentTimeMillis();
-                lastFeet = mover.feet();
-                continue;
-            }
-            if (stuck) {
-                chaseDirect(aim, goalRadius, checkpoint);
-                lastProgress = System.currentTimeMillis();
-                lastFeet = mover.feet();
-                continue;
-            }
-            Pos legAim = horizon(feet, aim, CHASE_HORIZON);
-            if (separation > SPRINT_IF_FARTHER) {
+            if (farBehind || stuck || separation > SPRINT_IF_FARTHER) {
                 body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, false, true)));
+                chaseDirect(aim, goalRadius, checkpoint);
+                lastProgress = System.currentTimeMillis();
+                lastFeet = mover.feet();
+                continue;
             }
+            Pos legAim = horizon(feet, aim, farBehind ? within + 1 : CHASE_HORIZON);
             if (!chaseLeg(legAim, aim, goalRadius, entityId, checkpoint)) {
                 chaseDirect(aim, goalRadius, checkpoint);
             }

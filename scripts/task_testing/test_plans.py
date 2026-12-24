@@ -174,6 +174,10 @@ def test_harness_check_goal():
 
     spec = {"kind": "harness_check", "id": "starter_shelter"}
     assert done_spec_problem(spec, {"outcome": "timeout", "chat": ["[harness] check:starter_shelter"]}) == ""
+    assert done_spec_problem(
+        spec,
+        {"outcome": "timeout", "chat": [], "harness_checks": ["starter_shelter"]},
+    ) == ""
 
 
 def test_failure_memory_learns():

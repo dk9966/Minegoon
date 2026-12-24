@@ -193,10 +193,21 @@ public final class Fighter {
                 return;
             }
             Tally tally = fight(foe);
-            if (tally.died() || tally.fled() || !tally.won() && tally.hits() == 0) {
+            if (tally.died() || tally.fled()) {
                 return;
             }
+            if (!tally.won()) {
+                Odds again = body.main().call(this::sizeUp);
+                if (again == null) {
+                    return;
+                }
+            }
         }
+    }
+
+    /** True when no hostile worth defending against remains inside the zone leash. */
+    public boolean zoneHostilesClear() {
+        return body.main().call(() -> sizeUp() == null);
     }
 
     /**

@@ -30,7 +30,8 @@ import org.bukkit.block.data.type.Farmland;
  */
 public final class CropPlot {
 
-    private static final int MAX_RADIUS = 3;
+    private static final int MAX_RADIUS = 12;
+    private static final int PATCH_RADIUS = 3;
     private static final int WATER_NEAR = 3;
     private static final int WATER_FAR = 48;
     private static final int SURFACE_FINE_RADIUS = 16;
@@ -60,6 +61,7 @@ public final class CropPlot {
             throw new ActionFailed("plot count must be 1..9");
         }
         int reach = Math.min(Math.max(radius, 1), MAX_RADIUS);
+        int patchRadius = Math.min(reach, PATCH_RADIUS);
         PlotProgress progress = new PlotProgress(plots);
         long deadline = System.currentTimeMillis() + PLOT_BUDGET_MS;
         Checkpoint budget = () -> {
@@ -71,7 +73,7 @@ public final class CropPlot {
         try {
             mover.clearRouteMemory();
             returnToAnchor(anchor, budget);
-            PlotPatch patch = findPatch(anchor, reach, plots);
+            PlotPatch patch = findPatch(anchor, reach, patchRadius, plots);
             Pos waterCell = prepareWater(patch, anchor, progress, budget);
             progress.waterAt = waterCell;
             int planted = plantAroundWater(waterCell, patch, plots, seed, progress, budget);
@@ -157,12 +159,12 @@ public final class CropPlot {
     record PlotPatch(Pos center, List<Pos> tillable) {
     }
 
-    private PlotPatch findPatch(Pos tripFeet, int radius, int need) {
+    private PlotPatch findPatch(Pos tripFeet, int searchRadius, int patchRadius, int need) {
         return body.main().call(() -> {
             PlotPatch best = null;
             double bestScore = Double.MAX_VALUE;
-            for (int dx = -radius; dx <= radius; dx++) {
-                for (int dz = -radius; dz <= radius; dz++) {
+            for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+                for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                     int x = tripFeet.x() + dx;
                     int z = tripFeet.z() + dz;
                     int soilY = soilSurfaceY(body.live(), x, z, tripFeet.y());
@@ -170,7 +172,7 @@ public final class CropPlot {
                         continue;
                     }
                     Pos center = new Pos(x, soilY, z);
-                    PlotPatch candidate = patchAt(center, soilY, radius, need, tripFeet.y());
+                    PlotPatch candidate = patchAt(center, soilY, patchRadius, need, tripFeet.y());
                     if (candidate == null) {
                         continue;
                     }
@@ -225,7 +227,7 @@ public final class CropPlot {
                 tillable.add(new Pos(x, y, z));
             }
         }
-        if (maxY - minY > 1 || tillable.size() < need) {
+        if (maxY - minY > 2 || tillable.size() < need) {
             return null;
         }
         tillable.sort(Comparator.comparingDouble(p -> p.distanceSquared(center)));

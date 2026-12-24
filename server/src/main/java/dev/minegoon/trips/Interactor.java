@@ -94,9 +94,9 @@ public final class Interactor {
             throw new ActionFailed("need a hoe in the inventory to till soil");
         }
         useItemOnBlock(soil, hoe, BlockFace.UP, checkpoint, skipWalk);
-        Material after = body.main().call(() -> body.live().type(soil.x(), soil.y(), soil.z()));
+        Material after = waitForFarmland(soil);
         if (after != Material.FARMLAND) {
-            throw new ActionFailed("tilling at " + soil + " did not make farmland");
+            throw new ActionFailed("tilling at " + soil + " did not make farmland (saw " + ItemSet.key(after) + ")");
         }
     }
 
@@ -244,6 +244,18 @@ public final class Interactor {
     private int bucketFilledCount() {
         return Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET))
             + Hands.count(body.player(), ItemSet.of(Material.LAVA_BUCKET));
+    }
+
+    private Material waitForFarmland(Pos soil) {
+        Material last = Material.AIR;
+        for (int attempt = 0; attempt < 4; attempt++) {
+            last = body.main().call(() -> body.live().type(soil.x(), soil.y(), soil.z()));
+            if (last == Material.FARMLAND) {
+                return last;
+            }
+            body.main().sleep(1);
+        }
+        return last;
     }
 
     private Pos resolveSoilCell(Pos cell) {
