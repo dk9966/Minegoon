@@ -21,6 +21,18 @@ class BuilderShelterPlacementTest {
     }
 
     @Test
+    void shellTerrainMustBeClearedBeforePlacingPlanks() {
+        assertFalse(Builder.shellCellBlocksPlacement(Material.AIR, Material.STONE));
+        assertFalse(Builder.shellCellBlocksPlacement(Material.STONE, Material.STONE));
+        assertTrue(Builder.shellCellBlocksPlacement(Material.GRASS_BLOCK, Material.STONE));
+        assertTrue(Builder.shellCellBlocksPlacement(Material.DIRT, Material.STONE));
+        assertTrue(Builder.shellCellBlocksPlacement(Material.JUNGLE_LOG, Material.STONE));
+        assertTrue(Builder.shellCellBlocksPlacement(Material.COBBLESTONE, Material.STONE));
+        assertTrue(Builder.isNaturalTerrain(Material.GRASS_BLOCK));
+        assertTrue(Builder.isNaturalTerrain(Material.PODZOL));
+    }
+
+    @Test
     void shelterPlacementDefersUntilLaterPass() {
         assertTrue(ShelterPlacement.deferCell(true, false));
         assertFalse(ShelterPlacement.deferCell(true, true));

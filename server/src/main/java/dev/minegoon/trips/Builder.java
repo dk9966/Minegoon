@@ -15,9 +15,11 @@ import dev.minegoon.world.Goal;
 import dev.minegoon.world.PlacementStand;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.Locale;
 import org.bukkit.Location;
@@ -35,9 +37,10 @@ public final class Builder {
     private static final int MAX_FILL_PASSES = 12;
     private static final long SHELTER_BUDGET_MS = 120_000;
     private static final long SHELTER_PLACE_WALK_CAP_MS = 3_000;
-    private static final long SHELTER_PREP_BUDGET_MS = 20_000;
-    private static final long SHELTER_CLEAR_BUDGET_MS = 15_000;
-    private static final int SHELTER_MAX_INTERIOR_MINES = 24;
+    private static final long SHELTER_PREP_BUDGET_MS = 12_000;
+    private static final long SHELTER_CLEAR_BUDGET_MS = 18_000;
+    private static final int SHELTER_MAX_INTERIOR_MINES = 48;
+    private static final int SHELTER_SHELL_PLACE_ATTEMPTS = 2;
     private static final int SHELTER_MAX_VOLUME_CLEARS = 48;
     private static final long SHELTER_CELL_CLEAR_MS = 2_500;
     private static final long BRIDGE_BUDGET_MS = 60_000;
@@ -67,14 +70,14 @@ public final class Builder {
     }
 
     private void placeShelterShellBlock(Pos cell, Material material, Checkpoint checkpoint) {
-        clearShellObstruction(cell, checkpoint);
+        clearShellObstruction(cell, material, checkpoint);
         stepOutOfPlacement(cell, checkpoint, true);
         if (body.main().call(() -> inPlaceReach(cell)) && !body.main().call(() -> occupiesPlayer(cell))) {
             placeBlockAt(cell, material);
             return;
         }
         walkToPlace(cell, checkpoint, true, SHELTER_PLACE_WALK_CAP_MS);
-        clearShellObstruction(cell, checkpoint);
+        clearShellObstruction(cell, material, checkpoint);
         placeBlockAt(cell, material);
     }
 
@@ -85,19 +88,55 @@ public final class Builder {
         verifyBlock(cell, material);
     }
 
-    private void clearShellObstruction(Pos cell, Checkpoint checkpoint) {
+    /** True when {@code there} must be removed before placing {@code shellMaterial} on the cell. */
+    static boolean shellCellBlocksPlacement(Material there, Material shellMaterial) {
+        if (there == null || there == Material.AIR) {
+            return false;
+        }
+        return there != shellMaterial;
+    }
+
+    static boolean shellObstructionMineable(Material there) {
+        if (there == null || there.isAir()) {
+            return false;
+        }
+        return isNaturalTerrain(there) || CropPlot.isFoliage(there) || there == Material.VINE
+            || Tag.LEAVES.isTagged(there) || Tag.LOGS.isTagged(there)
+            || there == Material.SHORT_GRASS || there == Material.TALL_GRASS || there == Material.FERN
+            || there == Material.LARGE_FERN || there == Material.PODZOL || there == Material.MOSS_BLOCK
+            || Tag.PLANKS.isTagged(there)
+            || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
+    }
+
+    private void clearShellObstruction(Pos cell, Material shellMaterial, Checkpoint checkpoint) {
         Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-        if (there.isAir()) {
+        if (!shellCellBlocksPlacement(there, shellMaterial)) {
             return;
         }
-        boolean obstructing = CropPlot.isFoliage(there) || there == Material.VINE || Tag.LEAVES.isTagged(there)
+        if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
+            throw new ActionFailed("not allowed to clear " + ItemSet.key(there) + " blocking " + cell);
+        }
+        boolean light = CropPlot.isFoliage(there) || there == Material.VINE || Tag.LEAVES.isTagged(there)
             || there == Material.SHORT_GRASS || there == Material.TALL_GRASS || there == Material.FERN
             || there == Material.LARGE_FERN
             || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
-        if (!obstructing) {
+        if (light) {
+            clearBlockingFoliage(cell, checkpoint);
             return;
         }
-        clearBlockingFoliage(cell, checkpoint);
+        if (!shellObstructionMineable(there)) {
+            throw new ActionFailed(ItemSet.key(there) + " at " + cell + " cannot be replaced with "
+                + ItemSet.key(shellMaterial));
+        }
+        if (!body.main().call(() -> inMineReach(cell))) {
+            if (!mover.walk(Goal.near(cell, 1.5), checkpoint)) {
+                throw new ActionFailed("could not reach " + cell + " to mine " + ItemSet.key(there));
+            }
+        }
+        checkpoint.check();
+        if (!miner.mine(cell).confirmed()) {
+            throw new ActionFailed("could not mine " + ItemSet.key(there) + " at " + cell);
+        }
     }
 
     /**
@@ -273,6 +312,7 @@ public final class Builder {
                 placed++;
             }
         }
+        Map<Long, Integer> placeFailures = new HashMap<>();
         for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
             budget.check();
             int passPlaced = 0;
@@ -284,6 +324,7 @@ public final class Builder {
                 if (there == material) {
                     cells.remove();
                     placed++;
+                    placeFailures.remove(cellKey(cell));
                     continue;
                 }
                 ensureBlocks(material, budget, shellCells - placed);
@@ -292,8 +333,15 @@ public final class Builder {
                     passPlaced++;
                     placed++;
                     cells.remove();
+                    placeFailures.remove(cellKey(cell));
                 } catch (ActionFailed skipped) {
-                    // Retry after neighbouring shell blocks exist.
+                    long key = cellKey(cell);
+                    int fails = placeFailures.merge(key, 1, Integer::sum);
+                    Material blocking = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+                    if (fails >= SHELTER_SHELL_PLACE_ATTEMPTS) {
+                        throw new ActionFailed("blocked by " + ItemSet.key(blocking) + " at " + cell + " after "
+                            + fails + " placement attempts");
+                    }
                 }
             }
             if (passPlaced == 0) {
@@ -301,10 +349,13 @@ public final class Builder {
             }
         }
         if (!pending.isEmpty()) {
-            throw new ActionFailed("shelter incomplete (" + pending.size() + " cells left after "
-                + MAX_FILL_PASSES + " passes)");
+            Pos stuck = pending.getFirst();
+            Material blocking = body.main().call(() -> body.live().type(stuck.x(), stuck.y(), stuck.z()));
+            throw new ActionFailed("shelter incomplete: " + pending.size() + " cells left, e.g. "
+                + ItemSet.key(blocking) + " at " + stuck);
         }
         clearShelterInterior(base, radius, height, deadline, budget);
+        verifyInteriorAir(base, radius, height);
         verifyShelter(base, radius, height, material);
         return placed;
     }
@@ -321,8 +372,9 @@ public final class Builder {
     static Pos flattestShelterFoot(dev.minegoon.world.BlockReader live, Pos feetCenter, int searchRadius,
                                    int boxRadius) {
         Pos best = null;
-        int bestSpread = Integer.MAX_VALUE;
+        int bestScore = Integer.MAX_VALUE;
         int feetY = feetCenter.y();
+        int shelterHeight = SHELTER_HEIGHT;
         for (int dx = -searchRadius; dx <= searchRadius; dx++) {
             for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 int x = feetCenter.x() + dx;
@@ -333,9 +385,12 @@ public final class Builder {
                 }
                 int spread = soilHeightSpread(live, x, ground, z, boxRadius, feetY);
                 int foliage = foliageLoad(live, x, ground, z, boxRadius, boxRadius + 2);
-                int score = spread * 10 + foliage;
-                if (score < bestSpread) {
-                    bestSpread = score;
+                int interiorSolid = interiorSolidLoad(live, x, ground, z, boxRadius, shelterHeight);
+                int dist = dx * dx + dz * dz;
+                int yDrift = Math.abs(ground - (feetY - 1));
+                int score = spread * 10 + foliage + interiorSolid * 6 + dist + yDrift * 4;
+                if (score < bestScore) {
+                    bestScore = score;
                     best = new Pos(x, ground, z);
                 }
             }
@@ -365,6 +420,18 @@ public final class Builder {
             }
         }
         return max - min;
+    }
+
+    static int interiorSolidLoad(dev.minegoon.world.BlockReader live, int cx, int cy, int cz, int radius,
+                                 int height) {
+        int solid = 0;
+        for (Pos cell : ShelterBuild.interiorCells(cx, cy, cz, radius, height)) {
+            Material type = live.type(cell.x(), cell.y(), cell.z());
+            if (!type.isAir() && !Blocks.passable(type)) {
+                solid++;
+            }
+        }
+        return solid;
     }
 
     static int foliageLoad(dev.minegoon.world.BlockReader live, int cx, int cy, int cz, int radius, int headroom) {
@@ -441,22 +508,19 @@ public final class Builder {
         if (clearUntil <= System.currentTimeMillis()) {
             return;
         }
+        List<Pos> interior = ShelterBuild.interiorCells(base.x(), base.y(), base.z(), radius, height);
         Set<Long> giveUp = new HashSet<>();
         int mines = 0;
-        int cx = base.x();
-        int cy = base.y();
-        int cz = base.z();
-        for (int dx = -radius + 1; dx < radius; dx++) {
-            for (int dz = -radius + 1; dz < radius; dz++) {
-                for (int dy = 0; dy < height - 1; dy++) {
-                    if (System.currentTimeMillis() >= clearUntil || mines >= SHELTER_MAX_INTERIOR_MINES) {
-                        return;
-                    }
-                    Pos cell = new Pos(cx + dx, cy + dy, cz + dz);
-                    shellBudget.check();
-                    if (clearInteriorCell(cell, giveUp, shellBudget)) {
-                        mines++;
-                    }
+        for (Pos cell : interior) {
+            if (System.currentTimeMillis() >= clearUntil || mines >= SHELTER_MAX_INTERIOR_MINES) {
+                return;
+            }
+            shellBudget.check();
+            while (System.currentTimeMillis() < clearUntil && mines < SHELTER_MAX_INTERIOR_MINES) {
+                if (clearInteriorCell(cell, giveUp, shellBudget)) {
+                    mines++;
+                } else {
+                    break;
                 }
             }
         }
@@ -468,25 +532,24 @@ public final class Builder {
             return false;
         }
         Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-        if (there.isAir()) {
-            return false;
-        }
-        if (Tag.PLANKS.isTagged(there) || Tag.LOGS.isTagged(there)) {
-            giveUp.add(key);
+        if (there.isAir() || Blocks.passable(there)) {
             return false;
         }
         if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
             giveUp.add(key);
             return false;
         }
-        boolean mineable = isNaturalTerrain(there) || CropPlot.isFoliage(there) || Tag.LEAVES.isTagged(there)
-            || there == Material.SHORT_GRASS || there == Material.TALL_GRASS || there == Material.VINE
-            || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
-        if (!mineable) {
+        if (!shellObstructionMineable(there) && !isNaturalTerrain(there)) {
             giveUp.add(key);
             return false;
         }
         checkpoint.check();
+        if (!body.main().call(() -> inMineReach(cell))) {
+            if (!mover.walk(Goal.near(cell, 1.5), checkpoint)) {
+                giveUp.add(key);
+                return false;
+            }
+        }
         if (!miner.mine(cell).confirmed()) {
             giveUp.add(key);
             return false;
@@ -494,19 +557,39 @@ public final class Builder {
         return true;
     }
 
+    private void verifyInteriorAir(Pos base, int radius, int height) {
+        List<Pos> interior = ShelterBuild.interiorCells(base.x(), base.y(), base.z(), radius, height);
+        int open = 0;
+        for (Pos cell : interior) {
+            Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+            if (there.isAir() || Blocks.passable(there)) {
+                open++;
+            }
+        }
+        if (open < interior.size()) {
+            throw new ActionFailed("shelter interior air " + open + " of " + interior.size() + " (need open room)");
+        }
+    }
+
     private static long cellKey(Pos cell) {
         return ((long) cell.x() & 0x3fffffL) << 42 | ((long) cell.y() & 0xfffl) << 22 | ((long) cell.z() & 0x3fffffL);
     }
 
     static boolean isNaturalTerrain(Material type) {
-        if (type.isAir()) {
+        if (type == null || type == Material.AIR) {
             return false;
         }
-        return type == Material.DIRT || type == Material.GRASS_BLOCK || type == Material.STONE
+        if (type == Material.DIRT || type == Material.GRASS_BLOCK || type == Material.STONE
             || type == Material.COBBLESTONE || type == Material.GRAVEL || type == Material.SAND
             || type == Material.DEEPSLATE || type == Material.TUFF || type == Material.MUD
-            || type == Material.ROOTED_DIRT || type == Material.COARSE_DIRT
-            || Tag.DIRT.isTagged(type);
+            || type == Material.ROOTED_DIRT || type == Material.COARSE_DIRT || type == Material.PODZOL) {
+            return true;
+        }
+        try {
+            return Tag.DIRT.isTagged(type);
+        } catch (Throwable registryUnavailable) {
+            return false;
+        }
     }
 
     private static int soilSurfaceY(dev.minegoon.world.BlockReader live, int x, int z, int aroundY) {

@@ -38,6 +38,8 @@ public final class CropPlot {
     private static final int WATER_FAR = 48;
     private static final int SURFACE_FINE_RADIUS = 16;
     private static final long PLOT_BUDGET_MS = 90_000;
+    /** ~30s at 20 tps for random-tick farmland moisture after planting. */
+    private static final int MOISTURE_WAIT_TICKS = 600;
     private static final double STAND_RANGE = 2.2;
 
     private static final Set<Material> TILLABLE = EnumSet.of(Material.DIRT, Material.GRASS_BLOCK);
@@ -725,7 +727,7 @@ public final class CropPlot {
     }
 
     private void awaitFarmlandMoisture(List<Pos> plantedSoils, PlotProgress progress) {
-        for (int tick = 0; tick < 40; tick++) {
+        for (int tick = 0; tick < MOISTURE_WAIT_TICKS; tick++) {
             if (body.main().call(() -> enoughMoistPlanted(body.live(), plantedSoils, progress.need))) {
                 return;
             }
