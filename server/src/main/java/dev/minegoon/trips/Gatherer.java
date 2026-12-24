@@ -133,9 +133,7 @@ public final class Gatherer {
         Set<UUID> chased = new HashSet<>();
         int minedSinceLook = 0;
         Set<Material> minable = body.main().call(() -> harvestTargets(step));
-        if (prospector.underground(step)) {
-            topUpCaveBuildingBlocksAtGatherStart(step);
-        }
+        boolean toppedUpCaveBlocks = false;
         if (Digging.wantsShallowCobbleGather(step.blocks())
             && shallowSurfaceStonePass(step, target, minable, skipped, checkpoint, watch, search)) {
             minedSinceLook++;
@@ -144,6 +142,9 @@ public final class Gatherer {
             try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
+            if (!toppedUpCaveBlocks && maybeTopUpCaveBuildingBlocksUnderground(step)) {
+                toppedUpCaveBlocks = true;
+            }
             minable = body.main().call(() -> harvestTargets(step));
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();
@@ -377,7 +378,40 @@ public final class Gatherer {
         return tryApproachWallOre(target, outer);
     }
 
-    private void topUpCaveBuildingBlocksAtGatherStart(Step.Gather step) {
+    private boolean maybeTopUpCaveBuildingBlocksUnderground(Step.Gather step) {
+        if (!CaveBuildingBlocksPolicy.deepOreGather(step)) {
+            return false;
+        }
+        boolean underground = body.main().call(() -> {
+            Pos feet = mover.feet();
+            int surface = openSurfaceY(feet.x(), feet.z());
+            return feet.y() < surface - CaveBuildingBlocksPolicy.UNDER_SURFACE_DEPTH;
+        });
+        if (!underground) {
+            return false;
+        }
+        int held = body.main().call(() -> BuildingBlocks.countInInventory(body.player()));
+        if (!CaveBuildingBlocksPolicy.needsTopUp(step, held)) {
+            return false;
+        }
+        runCaveBuildingBlockTopUp(step);
+        return true;
+    }
+
+    private int openSurfaceY(int x, int z) {
+        WorldView view = vision.around();
+        int ground = view.highest(x, z);
+        while (ground > view.minY()) {
+            Material type = view.type(x, ground, z);
+            if (type.isSolid() && !Tag.LEAVES.isTagged(type) && !Tag.LOGS.isTagged(type)) {
+                break;
+            }
+            ground--;
+        }
+        return ground + 1;
+    }
+
+    private void runCaveBuildingBlockTopUp(Step.Gather step) {
         int before = body.main().call(() -> BuildingBlocks.countInInventory(body.player()));
         if (!CaveBuildingBlocksPolicy.needsTopUp(step, before)) {
             return;
@@ -399,6 +433,17 @@ public final class Gatherer {
         int after = body.main().call(() -> BuildingBlocks.countInInventory(body.player()));
         LOG.info(body.main().call(() -> body.player().getName()) + " cave block top-up: now holding " + after
             + " blocks");
+    }
+
+    static boolean shouldTopUpCaveBlocks(int feetY, int surfaceY, int buildingBlocksHeld, boolean alreadyToppedUp,
+                                         boolean deepOreGather) {
+        if (alreadyToppedUp || !deepOreGather) {
+            return false;
+        }
+        if (feetY >= surfaceY - CaveBuildingBlocksPolicy.UNDER_SURFACE_DEPTH) {
+            return false;
+        }
+        return buildingBlocksHeld < CaveBuildingBlocksPolicy.MIN_BLOCKS;
     }
 
     private void topUpCaveBuildingBlocks(Step.Gather step, Checkpoint checkpoint, Set<Pos> skipped) {

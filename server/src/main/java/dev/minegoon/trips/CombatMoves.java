@@ -38,7 +38,8 @@ public final class CombatMoves {
     }
 
     public static boolean firmLanding(Terrain terrain, int feetX, int feetY, int feetZ) {
-        return CaveSafety.openDrop(terrain, feetX, feetY, feetZ) < CaveSafety.SHEER_DROP
+        return !CaveSafety.lethalShaftNear(terrain, feetX, feetY, feetZ)
+            && CaveSafety.openDrop(terrain, feetX, feetY, feetZ) < CaveSafety.SHEER_DROP
             && !CaveSafety.lavaNear(terrain, feetX, feetY, feetZ);
     }
 

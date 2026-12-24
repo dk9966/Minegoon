@@ -16,6 +16,10 @@ public final class CaveSafety {
     public static final int SHEER_DROP = 4;
     /** Horizontal neighbor with this much air below is a shaft rim; diagonals slip off it. */
     public static final int SHEER_RIM = 8;
+    /** Drop depth beside a step that must not be planned or drifted toward. */
+    public static final int LETHAL_DROP = 10;
+    /** Horizontal reach when checking for a lethal shaft beside a foot cell. */
+    public static final int SHAFT_NEAR_RADIUS = 2;
     /** Execution slows when a drop this deep is beside the step. */
     public static final int GUARD_DROP = 3;
     /** Extra path cost when a step grazes a steep drop or lava. */
@@ -63,6 +67,28 @@ public final class CaveSafety {
     }
 
     /** True when a cardinal neighbor has a deep shaft beside the cell (knockback hazard). */
+    /** Lethal air below the cell or within {@link #SHAFT_NEAR_RADIUS} blocks horizontally. */
+    public static boolean lethalShaftNear(Terrain terrain, int x, int y, int z) {
+        if (openDrop(terrain, x, y, z) >= LETHAL_DROP) {
+            return true;
+        }
+        for (int dx = -SHAFT_NEAR_RADIUS; dx <= SHAFT_NEAR_RADIUS; dx++) {
+            for (int dz = -SHAFT_NEAR_RADIUS; dz <= SHAFT_NEAR_RADIUS; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                if (openDrop(terrain, x + dx, y, z + dz) >= LETHAL_DROP) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static boolean standingInWater(Terrain terrain, int x, int y, int z) {
+        return has(terrain.traits(x, y, z), WATER);
+    }
+
     public static boolean lethalRimBeside(Terrain terrain, int x, int y, int z) {
         if (openDrop(terrain, x, y, z) >= SHEER_RIM) {
             return true;
@@ -96,7 +122,7 @@ public final class CaveSafety {
         if (sheerBeside(terrain, toX, toY, toZ)) {
             penalty += LEDGE_COST;
         }
-        if (lethalRimBeside(terrain, toX, toY, toZ)) {
+        if (lethalRimBeside(terrain, toX, toY, toZ) || lethalShaftNear(terrain, toX, toY, toZ)) {
             penalty += LEDGE_COST * 4;
         }
         if (lavaNear(terrain, toX, toY, toZ)) {

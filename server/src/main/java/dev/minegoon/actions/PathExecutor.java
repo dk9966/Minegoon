@@ -64,7 +64,9 @@ public final class PathExecutor {
     private static final int LOOK_AHEAD = 8;
     private static final int LOOK_BACK = 3;
     private static final int OFF_ROUTE_TICKS = 40;
+    private static final int OFF_ROUTE_TICKS_NEAR_SHAFT = 5;
     private static final double OFF_ROUTE_FAR = 3;
+    static final double LETHAL_DRIFT_ABORT = 1.5;
     private static final int STEP_SLACK = 100;
     private static final int MAX_DIGS = 12;
     private static final int FLAKY_FAILS = 3;
@@ -375,14 +377,24 @@ public final class PathExecutor {
             }
             Pos feet = feet(at, player);
             routeTicks++;
+            boolean shaftHazard = shaftHazard(body.live(), feet);
             if (sync(feet, Boating.ridden(player) != null)) {
                 offRoute = 0;
-            } else if (++offRoute > OFF_ROUTE_TICKS || away(at) > OFF_ROUTE_FAR) {
-                flaky(steps.get(index).to());
-                if (nearLethalRim(body.live(), feet)) {
+            } else {
+                double driftLimit = shaftHazard ? LETHAL_DRIFT_ABORT : OFF_ROUTE_FAR;
+                double lateral = lateralDrift(steps.get(index), at);
+                int tickLimit = shaftHazard ? OFF_ROUTE_TICKS_NEAR_SHAFT : OFF_ROUTE_TICKS;
+                if (shaftHazard && lateral > LETHAL_DRIFT_ABORT) {
                     body.helper().drive(new Controls(0, 0, false, false, true));
+                    return new Failed("drifted off ledge on " + steps.get(index) + ", " + state(player));
                 }
-                return new Failed("off the route on " + steps.get(index) + ", " + state(player));
+                if (++offRoute > tickLimit || away(at) > driftLimit) {
+                    flaky(steps.get(index).to());
+                    if (shaftHazard) {
+                        body.helper().drive(new Controls(0, 0, false, false, true));
+                    }
+                    return new Failed("off the route on " + steps.get(index) + ", " + state(player));
+                }
             }
             while (finished(steps.get(index), next(index), feet, at, player)) {
                 moveTo(index + 1);
@@ -497,6 +509,12 @@ public final class PathExecutor {
         private double away(Location at) {
             Pos to = steps.get(index).to();
             return Math.hypot(to.x() + 0.5 - at.getX(), to.z() + 0.5 - at.getZ());
+        }
+
+        private static double lateralDrift(Step step, Location at) {
+            double colX = step.from().x() + 0.5;
+            double colZ = step.from().z() + 0.5;
+            return Math.hypot(at.getX() - colX, at.getZ() - colZ);
         }
 
         /**
@@ -907,7 +925,7 @@ public final class PathExecutor {
     }
 
     static boolean sneakHold(Step step, boolean ledge, boolean grounded, Player player, boolean jump) {
-        if (ledge && step.move() != Move.DESCEND && step.move() != Move.FALL) {
+        if (ledge && step.move() != Move.FALL) {
             return true;
         }
         return !grounded && FakePlayer.climbing(player) && step.move().horizontal()
@@ -916,7 +934,7 @@ public final class PathExecutor {
 
     private boolean cautiousLedge(Step step, BlockReader live, Location at) {
         return switch (step.move()) {
-            case TRAVERSE, DIAGONAL, DESCEND, FALL -> ledgeNear(step, live, at);
+            case TRAVERSE, DIAGONAL, DESCEND, FALL, DOWNWARD -> ledgeNear(step, live, at);
             default -> false;
         };
     }
@@ -937,6 +955,16 @@ public final class PathExecutor {
             }
         }
         return lavaBeside(live, check.x(), y, check.z());
+    }
+
+    static boolean shaftHazard(BlockReader live, Pos feet) {
+        return nearLethalRim(live, feet) || openDrop(live, feet.x(), feet.y(), feet.z()) >= CaveSafety.LETHAL_DROP;
+    }
+
+    static double lateralDrift(Step step, double x, double z) {
+        double colX = step.from().x() + 0.5;
+        double colZ = step.from().z() + 0.5;
+        return Math.hypot(x - colX, z - colZ);
     }
 
     private static boolean nearLethalRim(BlockReader live, Pos feet) {

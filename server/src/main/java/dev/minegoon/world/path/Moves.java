@@ -158,10 +158,16 @@ final class Moves {
             }
             return;
         }
+        if (CaveSafety.lethalShaftNear(terrain, nx, y, nz) || CaveSafety.standingInWater(terrain, nx, y, nz)) {
+            return;
+        }
         for (int f = y - 1; y - f <= WATER_DROP; f--) {
             int cell = traits(nx, f, nz);
             int drop = y - f;
             if (has(cell, WATER)) {
+                if (CaveSafety.lethalShaftNear(terrain, nx, f, nz)) {
+                    return;
+                }
                 sink.offer(Move.FALL, nx, f, nz, Costs.WALK_OFF_EDGE + Costs.fall(drop) + clear, false);
                 return;
             }
@@ -238,7 +244,9 @@ final class Moves {
             || CaveSafety.sheerBeside(terrain, nx, y, nz)
             || CaveSafety.lethalRimBeside(terrain, nx, y, nz)
             || CaveSafety.lethalRimBeside(terrain, nx, y, z)
-            || CaveSafety.lethalRimBeside(terrain, x, y, nz)) {
+            || CaveSafety.lethalRimBeside(terrain, x, y, nz)
+            || CaveSafety.lethalShaftNear(terrain, nx, y, nz)
+            || CaveSafety.standingInWater(terrain, nx, y, nz)) {
             return;
         }
         sink.offer(Move.DIAGONAL, nx, y, nz, (a && b ? run : Costs.WALK) * Costs.DIAGONAL, false);
@@ -325,6 +333,10 @@ final class Moves {
             return;
         }
         if (!grounded || has(here, WATER) || !standable(x, y - 2, z)) {
+            return;
+        }
+        if (CaveSafety.standingInWater(terrain, x, y, z) || CaveSafety.lethalShaftNear(terrain, x, y, z)
+            || CaveSafety.lethalShaftNear(terrain, x, y - 1, z)) {
             return;
         }
         double floor = open(x, y - 1, z);

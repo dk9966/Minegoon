@@ -40,6 +40,13 @@ class CaveBuildingBlocksPolicyTest {
     }
 
     @Test
+    void topUpWaitsUntilUnderground() {
+        assertFalse(Gatherer.shouldTopUpCaveBlocks(70, 72, 0, false, true));
+        assertTrue(Gatherer.shouldTopUpCaveBlocks(50, 72, 0, false, true));
+        assertFalse(Gatherer.shouldTopUpCaveBlocks(50, 72, 0, true, true));
+    }
+
+    @Test
     void topUpBudgetStaysOutsideGatherTargetWatch() {
         assertTrue(CaveBuildingBlocksPolicy.TOP_UP_BUDGET_MS > 0);
         assertTrue(CaveBuildingBlocksPolicy.TOP_UP_BUDGET_MS <= 15_000L);

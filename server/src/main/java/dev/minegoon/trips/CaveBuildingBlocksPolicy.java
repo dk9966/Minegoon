@@ -13,6 +13,8 @@ public final class CaveBuildingBlocksPolicy {
     public static final int TARGET_BLOCKS = 12;
     /** Wall-clock budget for pre-target cave block top-up; must not run under a gather target watch. */
     public static final long TOP_UP_BUDGET_MS = 12_000L;
+    /** Feet must be at least this far below open surface before cave block top-up runs. */
+    public static final int UNDER_SURFACE_DEPTH = 8;
 
     public static final Set<Material> TOP_UP_BLOCKS = EnumSet.of(
         Material.STONE, Material.DEEPSLATE, Material.TUFF, Material.COBBLED_DEEPSLATE);
