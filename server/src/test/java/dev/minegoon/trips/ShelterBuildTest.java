@@ -45,4 +45,17 @@ class ShelterBuildTest {
         assertFalse(shellSet.contains(new Pos(0, floorY, radius)));
         assertFalse(shellSet.contains(new Pos(0, floorY + 1, radius)));
     }
+
+    @Test
+    void wallRingsAreConnectedPerimeterOrder() {
+        int radius = 2;
+        int floorY = 64;
+        for (int y = floorY; y < floorY + 2; y++) {
+            List<Pos> ring = ShelterBuild.wallRingAtY(0, floorY, 0, radius, y);
+            for (int i = 1; i < ring.size(); i++) {
+                assertTrue(ShelterBuild.perimeterRingStepConnected(ring.get(i - 1), ring.get(i)),
+                    "ring break at " + ring.get(i - 1) + " -> " + ring.get(i));
+            }
+        }
+    }
 }

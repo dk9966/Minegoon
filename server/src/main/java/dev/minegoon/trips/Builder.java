@@ -73,12 +73,31 @@ public final class Builder {
         clearShellObstruction(cell, material, checkpoint);
         stepOutOfPlacement(cell, checkpoint, true);
         if (body.main().call(() -> inPlaceReach(cell)) && !body.main().call(() -> occupiesPlayer(cell))) {
-            placeBlockAt(cell, material);
-            return;
+            try {
+                placeBlockAt(cell, material);
+                return;
+            } catch (ActionFailed fastMiss) {
+                if (!shelterPlacementRetryable(fastMiss)) {
+                    throw fastMiss;
+                }
+            }
         }
         walkToPlace(cell, checkpoint, true, SHELTER_PLACE_WALK_CAP_MS);
         clearShellObstruction(cell, material, checkpoint);
         placeBlockAt(cell, material);
+    }
+
+    /** When the in-reach shell fast path fails, walk to a better stand and try again. */
+    static boolean shelterPlacementRetryable(ActionFailed failed) {
+        if (failed == null) {
+            return true;
+        }
+        String msg = failed.getMessage();
+        if (msg == null || msg.isBlank()) {
+            return true;
+        }
+        return msg.contains("could not place") || msg.contains("no line of sight")
+            || msg.contains("world shows");
     }
 
     private void placeBlockAt(Pos cell, Material material) {
@@ -89,6 +108,16 @@ public final class Builder {
     }
 
     /** True when {@code there} must be removed before placing {@code shellMaterial} on the cell. */
+    static boolean shouldAbortShelterOnCell(Material blocking, int fails) {
+        if (fails < SHELTER_SHELL_PLACE_ATTEMPTS) {
+            return false;
+        }
+        if (blocking == null || blocking == Material.AIR) {
+            return false;
+        }
+        return true;
+    }
+
     static boolean shellCellBlocksPlacement(Material there, Material shellMaterial) {
         if (there == null || there == Material.AIR) {
             return false;
@@ -338,7 +367,7 @@ public final class Builder {
                     long key = cellKey(cell);
                     int fails = placeFailures.merge(key, 1, Integer::sum);
                     Material blocking = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-                    if (fails >= SHELTER_SHELL_PLACE_ATTEMPTS) {
+                    if (shouldAbortShelterOnCell(blocking, fails)) {
                         throw new ActionFailed("blocked by " + ItemSet.key(blocking) + " at " + cell + " after "
                             + fails + " placement attempts");
                     }
