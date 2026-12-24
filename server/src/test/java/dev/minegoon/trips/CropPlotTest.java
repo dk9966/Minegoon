@@ -3,6 +3,7 @@ package dev.minegoon.trips;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.minegoon.world.FarmlandHydration;
@@ -140,6 +141,36 @@ class CropPlotTest {
     }
 
     @Test
+    void hydrationSatisfiedCountsInfluenceBeyondMoistCounter() {
+        MoistGrid world = new MoistGrid();
+        int y = 64;
+        List<Pos> dryPlot = List.of(new Pos(5, y, 0), new Pos(6, y, 0));
+        for (Pos soil : dryPlot) {
+            world.put(soil.x(), soil.y(), soil.z(), Material.FARMLAND);
+        }
+        assertEquals(0, CropPlot.countMoistPlanted(world, dryPlot));
+        assertFalse(CropPlot.hydrationSatisfied(world, dryPlot, 2));
+        world.put(0, y, 0, Material.WATER);
+        List<Pos> nearWater = List.of(new Pos(1, y, 0), new Pos(-1, y, 0), new Pos(0, y, 1), new Pos(0, y, -1));
+        for (Pos soil : nearWater) {
+            world.put(soil.x(), soil.y(), soil.z(), Material.FARMLAND);
+        }
+        assertTrue(CropPlot.hydrationSatisfied(world, nearWater, 4));
+        assertEquals(4, CropPlot.countHydratedPlanted(world, nearWater));
+    }
+
+    @Test
+    void waterSourceNearFindsStillWaterWithinRadius() {
+        MoistGrid world = new MoistGrid();
+        world.put(5, 64, 0, Material.WATER);
+        Pos center = new Pos(0, 64, 0);
+        Pos found = CropPlot.waterSourceNear(world, center, 6);
+        assertNotNull(found);
+        assertEquals(new Pos(5, 64, 0), found);
+        assertNull(CropPlot.waterSourceNear(world, center, 4));
+    }
+
+    @Test
     void enoughMoistPlantedFailsWhenFarmlandDry() {
         MoistGrid world = new MoistGrid();
         int y = 64;
@@ -157,9 +188,15 @@ class CropPlotTest {
 
     static final class MoistGrid implements dev.minegoon.world.BlockReader {
         private final Map<String, Material> cells = new HashMap<>();
+        private final Map<String, org.bukkit.block.data.BlockData> data = new HashMap<>();
 
         void put(int x, int y, int z, Material type) {
             cells.put(x + "," + y + "," + z, type);
+        }
+
+        void putData(int x, int y, int z, org.bukkit.block.data.BlockData blockData) {
+            put(x, y, z, blockData.getMaterial());
+            data.put(x + "," + y + "," + z, blockData);
         }
 
         @Override
@@ -174,7 +211,7 @@ class CropPlotTest {
 
         @Override
         public org.bukkit.block.data.BlockData data(int x, int y, int z) {
-            return null;
+            return data.get(x + "," + y + "," + z);
         }
     }
 }

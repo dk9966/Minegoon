@@ -18,6 +18,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.MagmaCube;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.PigZombie;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Slime;
 import org.bukkit.entity.Spider;
@@ -272,7 +273,8 @@ public final class Bestiary {
     public static List<LivingEntity> order(Player self, List<LivingEntity> foes) {
         Location at = self.getLocation();
         List<LivingEntity> sorted = new ArrayList<>(foes);
-        sorted.sort(Comparator.comparingDouble(foe -> urgency(foe, at.distance(foe.getLocation()))));
+        sorted.sort(Comparator.comparingDouble(foe -> urgency(foe,
+            dev.minegoon.world.WorldLocations.distanceOrInfinite(at, foe.getLocation()))));
         return sorted;
     }
 
@@ -293,12 +295,19 @@ public final class Bestiary {
     public static String nearby(Player self, double radius) {
         Location at = self.getLocation();
         Map<String, double[]> seen = new TreeMap<>();
+        World world = at.getWorld();
         for (Entity entity : self.getNearbyEntities(radius, radius, radius)) {
             if (!(entity instanceof Mob) || !KINDS.containsKey(entity.getType())) {
                 continue;
             }
+            if (entity.getWorld() != world) {
+                continue;
+            }
             String name = entity.getType().getKey().value() + (hostileTo(self, entity) ? " (after me)" : "");
-            double distance = at.distance(entity.getLocation());
+            Double distance = dev.minegoon.world.WorldLocations.distanceOrNull(at, entity.getLocation());
+            if (distance == null) {
+                continue;
+            }
             seen.merge(name, new double[] {1, distance}, (a, b) -> new double[] {a[0] + 1, Math.min(a[1], b[1])});
         }
         if (seen.isEmpty()) {

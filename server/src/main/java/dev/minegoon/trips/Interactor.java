@@ -48,7 +48,10 @@ public final class Interactor {
                 throw new ActionFailed("could not reach " + cell);
             }
         } else if (!inReach) {
-            throw new ActionFailed("not in reach of " + cell + " from " + feet);
+            if (!mover.walk(Goal.reach(cell), checkpoint)) {
+                throw new ActionFailed(ItemSet.key(body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z())))
+                    + " at " + cell + " is out of reach from " + feet);
+            }
         }
         boolean used = body.main().call(() -> {
             Player player = body.player();

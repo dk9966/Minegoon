@@ -277,7 +277,9 @@ public final class Vision {
         return main.call(() -> {
             Player self = player.get();
             Location at = self.getLocation();
-            return self.getWorld().getNearbyEntities(at, radius, CREATURE_VERT, radius).stream()
+            World world = self.getWorld();
+            return world.getNearbyEntities(at, radius, CREATURE_VERT, radius).stream()
+                .filter(entity -> entity.getWorld().equals(world))
                 .filter(entity -> kinds.contains(entity.getType()) && entity instanceof LivingEntity && !entity.isDead())
                 .filter(entity -> !(entity instanceof Ageable ageable) || ageable.isAdult())
                 .filter(entity -> entity.getLocation().distanceSquared(at) <= HEARD * HEARD
@@ -301,7 +303,9 @@ public final class Vision {
             Location at = self.getLocation();
             double reach = range * range;
             double vert = kind == EntityType.ENDER_DRAGON ? range : CREATURE_VERT;
-            return self.getWorld().getNearbyEntities(at, range, vert, range).stream()
+            World world = self.getWorld();
+            return world.getNearbyEntities(at, range, vert, range).stream()
+                .filter(entity -> entity.getWorld().equals(world))
                 .filter(entity -> entity.getType() == kind && entity instanceof LivingEntity living && !living.isDead())
                 .filter(entity -> !(entity instanceof Ageable ageable) || ageable.isAdult())
                 .filter(entity -> entity.getLocation().distanceSquared(at) <= reach)

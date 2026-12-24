@@ -102,6 +102,9 @@ public final class EntitySight {
                 if (!matches) {
                     continue;
                 }
+                if (!dev.minegoon.world.WorldLocations.sameWorld(player.getLocation(), entity.getLocation())) {
+                    continue;
+                }
                 double distance = entity.getLocation().distanceSquared(player.getLocation());
                 if (distance < bestDistance) {
                     best = entity;

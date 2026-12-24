@@ -552,8 +552,16 @@ public final class Gatherer {
         if (body.main().call(() -> Vitals.of(body.player()).stocked())) {
             return null;
         }
-        return vision.creatures(MEALS, animal -> !chased.contains(animal.getUniqueId())
-                && body.policy().mayHunt(animal) && animal.getLocation().distanceSquared(body.player().getLocation()) <= SIDE_REACH * SIDE_REACH, 1)
+        return vision.creatures(MEALS, animal -> {
+            Location self = body.player().getLocation();
+            if (!dev.minegoon.world.WorldLocations.sameWorld(self, animal.getLocation())) {
+                return false;
+            }
+            return !chased.contains(animal.getUniqueId())
+                && body.policy().mayHunt(animal)
+                && dev.minegoon.world.WorldLocations.sameWorld(self, animal.getLocation())
+                && self.distanceSquared(animal.getLocation()) <= SIDE_REACH * SIDE_REACH;
+        }, 1)
             .stream().findFirst().orElse(null);
     }
 
@@ -591,7 +599,11 @@ public final class Gatherer {
                 return seen == null ? last : Pos.of(seen.at());
             }
             last = Pos.of(seen.at());
-            boolean close = body.main().call(() -> body.player().getLocation().distance(seen.at()) <= HIT_RANGE);
+            boolean close = body.main().call(() -> {
+                Location self = body.player().getLocation();
+                Double dist = dev.minegoon.world.WorldLocations.distanceOrNull(self, seen.at());
+                return dist != null && dist <= HIT_RANGE;
+            });
             if (!close) {
                 mover.walk(Goal.near(last, HIT_RANGE - 0.5), checkpoint);
                 continue;
@@ -606,8 +618,15 @@ public final class Gatherer {
     }
 
     /** Where the animal is. Null when it is already gone. Main thread. */
-    private static Glance glance(UUID id) {
-        return Bukkit.getEntity(id) instanceof LivingEntity prey ? new Glance(prey.getLocation(), !prey.isDead()) : null;
+    private Glance glance(UUID id) {
+        Player self = body.player();
+        if (!(Bukkit.getEntity(id) instanceof LivingEntity prey)) {
+            return null;
+        }
+        if (!dev.minegoon.world.WorldLocations.sameWorld(self.getLocation(), prey.getLocation())) {
+            return null;
+        }
+        return new Glance(prey.getLocation(), !prey.isDead());
     }
 
     /**
@@ -621,6 +640,9 @@ public final class Gatherer {
             return null;
         }
         if (!(Bukkit.getEntity(id) instanceof LivingEntity prey)) {
+            return null;
+        }
+        if (!dev.minegoon.world.WorldLocations.sameWorld(player.getLocation(), prey.getLocation())) {
             return null;
         }
         Look.at(player, prey.getEyeLocation());

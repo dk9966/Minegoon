@@ -147,12 +147,16 @@ public final class Reflexes {
      */
     private boolean blast(Player player) {
         Location feet = player.getLocation();
+        org.bukkit.World world = feet.getWorld();
         Creeper creeper = player.getNearbyEntities(BLAST_RANGE, BLAST_RANGE, BLAST_RANGE).stream()
+            .filter(entity -> entity.getWorld().equals(world))
             .filter(entity -> entity instanceof Creeper lit && !lit.isDead() && (lit.getFuseTicks() > 0
-                || stalking(player, lit) && lit.getLocation().distance(feet) < SWELLS_AT))
+                || stalking(player, lit)
+                && dev.minegoon.world.WorldLocations.distanceOrInfinite(lit.getLocation(), feet) < SWELLS_AT))
             .map(Creeper.class::cast)
             .filter(player::hasLineOfSight)
-            .min(Comparator.comparingDouble(lit -> lit.getLocation().distanceSquared(player.getLocation())))
+            .min(Comparator.comparingDouble(lit -> dev.minegoon.world.WorldLocations
+                .distanceOrInfinite(lit.getLocation(), player.getLocation())))
             .orElse(null);
         if (creeper == null) {
             if (dodging) {
@@ -162,7 +166,11 @@ public final class Reflexes {
             return false;
         }
         dodging = true;
-        double distance = creeper.getLocation().distance(player.getLocation());
+        Double distance = dev.minegoon.world.WorldLocations.distanceOrNull(creeper.getLocation(),
+            player.getLocation());
+        if (distance == null) {
+            return false;
+        }
         if (distance < BLAST_CLOSE) {
             Look.at(player, creeper.getLocation().add(0, 0.9, 0));
             if (Fighter.raiseShield(player)) {
@@ -333,11 +341,14 @@ public final class Reflexes {
         if (player.getAttackCooldown() < READY) {
             return;
         }
+        org.bukkit.World fightWorld = player.getWorld();
         player.getNearbyEntities(FIGHT_RANGE, FIGHT_RANGE, FIGHT_RANGE).stream()
+            .filter(entity -> entity.getWorld().equals(fightWorld))
             .filter(entity -> entity instanceof LivingEntity && Bestiary.hostileTo(player, entity))
             .map(LivingEntity.class::cast)
             .filter(player::hasLineOfSight)
-            .min(Comparator.comparingDouble(enemy -> enemy.getLocation().distanceSquared(player.getLocation())))
+            .min(Comparator.comparingDouble(enemy -> dev.minegoon.world.WorldLocations
+                .distanceOrInfinite(enemy.getLocation(), player.getLocation())))
             .ifPresent(enemy -> {
                 Look.at(player, enemy.getBoundingBox().getCenter().toLocation(player.getWorld()));
                 // Mid-bite the off hand holds the food, so arming waits for the bite to end.

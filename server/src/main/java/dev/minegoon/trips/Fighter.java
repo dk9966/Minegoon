@@ -228,12 +228,17 @@ public final class Fighter {
         }
         Location at = self.getLocation();
         Location guard = defendAnchor();
+        org.bukkit.World world = at.getWorld();
         List<LivingEntity> foes = self.getNearbyEntities(GROUP, 12, GROUP).stream()
             .filter(entity -> entity instanceof LivingEntity living && !living.isDead())
             .map(LivingEntity.class::cast)
+            .filter(foe -> foe.getWorld().equals(world))
             .filter(foe -> Bestiary.hostileTo(self, foe)
-                && (huntingMe(self, foe) || foe.getLocation().distance(at) <= CLOSE))
-            .filter(foe -> !guardZoneActive() || guard == null || foe.getLocation().distance(guard) <= zoneLeashRadius)
+                && (huntingMe(self, foe)
+                || dev.minegoon.world.WorldLocations.distanceOrInfinite(at, foe.getLocation()) <= CLOSE))
+            .filter(foe -> !guardZoneActive() || guard == null || guard.getWorld() == null
+                || !foe.getWorld().equals(guard.getWorld())
+                || dev.minegoon.world.WorldLocations.distanceOrInfinite(foe.getLocation(), guard) <= zoneLeashRadius)
             .filter(self::hasLineOfSight)
             .toList();
         if (foes.isEmpty()) {

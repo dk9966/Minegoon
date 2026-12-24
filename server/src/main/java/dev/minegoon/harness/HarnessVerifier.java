@@ -323,8 +323,9 @@ public final class HarnessVerifier {
                 + MIN_NEAR_PATROL_SAMPLES);
         }
         Location patrol = HarnessLab.patrolLocation(player.getWorld());
-        if (patrol != null && player.getLocation().distance(patrol) > FOLLOW_RADIUS) {
-            errors.add("ended " + Math.round(player.getLocation().distance(patrol)) + " blocks from moving marker");
+        Double patrolDistance = dev.minegoon.world.WorldLocations.distanceOrNull(player.getLocation(), patrol);
+        if (patrol != null && patrolDistance != null && patrolDistance > FOLLOW_RADIUS) {
+            errors.add("ended " + Math.round(patrolDistance) + " blocks from moving marker");
         }
         return errors;
     }

@@ -81,6 +81,9 @@ public final class CropPlot {
             Pos waterCell = prepareWater(patch, anchor, progress, budget);
             progress.waterAt = waterCell;
             int planted = plantAroundWater(waterCell, patch, plots, seed, progress, budget);
+            if (planted >= plots && cropWorkComplete(progress)) {
+                return planted;
+            }
             if (planted < plots) {
                 for (Pos soil : patch.tillable()) {
                     if (planted >= plots) {
@@ -103,8 +106,10 @@ public final class CropPlot {
             if (planted < plots) {
                 throw progress.fail("only tilled and planted " + planted + " of " + plots + " near " + patch.center());
             }
-            awaitFarmlandMoisture(progress.plantedSoils, progress);
-            verifyField(progress.waterAt != null ? progress.waterAt : patch.center(), reach, plots, seed);
+            if (!cropWorkComplete(progress)) {
+                awaitFarmlandMoisture(progress.plantedSoils, progress);
+                verifyField(progress.waterAt != null ? progress.waterAt : patch.center(), reach, plots, seed);
+            }
             return planted;
         } catch (ActionFailed failed) {
             throw progress.wrap(failed);
@@ -317,21 +322,31 @@ public final class CropPlot {
 
     private Pos prepareWater(PlotPatch patch, Pos tripAnchor, PlotProgress progress, Checkpoint checkpoint) {
         Pos center = patch.center();
-        if (body.main().call(() -> hasMoistureNear(center, 4))) {
-            return center;
+        Pos existing = body.main().call(() -> waterSourceNear(body.live(), center, WATER_NEAR));
+        if (existing == null) {
+            existing = nearestWaterCell(center, WATER_NEAR);
         }
-        Pos existing = nearestWaterCell(center, 4);
         if (existing != null) {
+            progress.waterAt = existing;
             return existing;
+        }
+        if (body.main().call(() -> hasMoistureNear(center, WATER_NEAR))) {
+            progress.waterAt = center;
+            return center;
         }
         returnToAnchor(tripAnchor, checkpoint);
         Pos hole = digWaterHole(patch, checkpoint);
+        if (body.main().call(() -> waterSourceAt(hole))) {
+            progress.waterAt = hole;
+            return hole;
+        }
         fillBucketIfNeeded(tripAnchor, checkpoint);
         if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
             throw new ActionFailed("need a filled water bucket at the plot near " + center);
         }
         returnToAnchor(tripAnchor, checkpoint);
         clearColumnAbove(hole, checkpoint);
+        walkNearCell(hole, checkpoint);
         interactor.pourWaterSource(hole, checkpoint);
         final Pos dug = hole;
         if (!body.main().call(() -> Interactor.waterSourceAtBasin(body.live(), dug))) {
@@ -512,7 +527,7 @@ public final class CropPlot {
         if (crops < plots) {
             throw new ActionFailed("only " + crops + " crops planted near " + center + ", need " + plots);
         }
-        int moist = body.main().call(() -> {
+        int hydrated = body.main().call(() -> {
             List<Pos> soils = new ArrayList<>();
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
@@ -523,10 +538,10 @@ public final class CropPlot {
                     }
                 }
             }
-            return countMoistPlanted(body.live(), soils);
+            return countHydratedPlanted(body.live(), soils);
         });
-        if (moist < plots) {
-            throw new ActionFailed("only " + moist + "/" + plots + " farmland blocks are moist near " + center
+        if (hydrated < plots) {
+            throw new ActionFailed("only " + hydrated + "/" + plots + " farmland blocks are hydrated near " + center
                 + " — task NOT done yet");
         }
     }
@@ -657,6 +672,10 @@ public final class CropPlot {
         if (!isTillableGround(there)) {
             throw new ActionFailed("cannot dig a water hole through " + ItemSet.key(there) + " at " + center);
         }
+        if (!mover.walk(Goal.reach(center), checkpoint)
+            && !mover.walk(Goal.nearWithoutPillar(center, 2.2), checkpoint)) {
+            throw new ActionFailed("could not reach " + center + " to dig for water");
+        }
         Material below = body.main().call(() -> body.live().type(center.x(), center.y() - 1, center.z()));
         if (Blocks.passable(below) && !Blocks.water(below)) {
             throw new ActionFailed("water hole at " + center + " has no solid block below");
@@ -728,14 +747,89 @@ public final class CropPlot {
 
     private void awaitFarmlandMoisture(List<Pos> plantedSoils, PlotProgress progress) {
         for (int tick = 0; tick < MOISTURE_WAIT_TICKS; tick++) {
-            if (body.main().call(() -> enoughMoistPlanted(body.live(), plantedSoils, progress.need))) {
+            if (body.main().call(() -> hydrationSatisfied(body.live(), plantedSoils, progress.need))) {
                 return;
             }
             body.main().sleep(1);
         }
-        int moist = body.main().call(() -> countMoistPlanted(body.live(), plantedSoils));
-        throw new ActionFailed("only " + moist + "/" + progress.need + " farmland blocks are moist — task NOT done yet — "
+        int hydrated = body.main().call(() -> countHydratedPlanted(body.live(), plantedSoils));
+        throw new ActionFailed("only " + hydrated + "/" + progress.need + " farmland blocks are hydrated — task NOT done yet — "
             + progress.summary());
+    }
+
+    private boolean cropWorkComplete(PlotProgress progress) {
+        if (progress.crops < progress.need || progress.plantedSoils.size() < progress.need) {
+            return false;
+        }
+        return body.main().call(() -> hydrationSatisfied(body.live(), progress.plantedSoils, progress.need));
+    }
+
+    private boolean waterSourceAt(Pos cell) {
+        return body.main().call(() -> {
+            Material type = body.live().type(cell.x(), cell.y(), cell.z());
+            return type == Material.WATER || Interactor.waterSourceAtBasin(body.live(), cell);
+        });
+    }
+
+    private void walkNearCell(Pos cell, Checkpoint checkpoint) {
+        if (!mover.walk(Goal.nearWithoutPillar(cell, 2.0), checkpoint)) {
+            mover.walk(Goal.reach(cell.offset(0, -1, 0)), checkpoint);
+        }
+    }
+
+    /** Source water within Chebyshev {@code radius} on the horizontal plane around {@code center}. */
+    static Pos waterSourceNear(dev.minegoon.world.BlockReader live, Pos center, int radius) {
+        int cx = center.x();
+        int cy = center.y();
+        int cz = center.z();
+        Pos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                if (chebyshev(dx, dz) > radius) {
+                    continue;
+                }
+                for (int dy = -2; dy <= 2; dy++) {
+                    int x = cx + dx;
+                    int y = cy + dy;
+                    int z = cz + dz;
+                    Material type = live.type(x, y, z);
+                    if (type != Material.WATER) {
+                        continue;
+                    }
+                    double dist = center.distanceSquared(new Pos(x, y, z));
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        best = new Pos(x, y, z);
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    static boolean hydrationSatisfied(dev.minegoon.world.BlockReader live, List<Pos> plantedSoils, int need) {
+        if (enoughMoistPlanted(live, plantedSoils, need)) {
+            return true;
+        }
+        return countHydratedPlanted(live, plantedSoils) >= need;
+    }
+
+    static int countHydratedPlanted(dev.minegoon.world.BlockReader live, List<Pos> plantedSoils) {
+        int hydrated = 0;
+        Set<Long> seen = new HashSet<>();
+        for (Pos soil : plantedSoils) {
+            long key = ((long) soil.x() & 0x3fffffL) << 42 | ((long) soil.y() & 0xfffl) << 22
+                | ((long) soil.z() & 0x3fffffL);
+            if (!seen.add(key)) {
+                continue;
+            }
+            if (FarmlandHydration.moist(live, soil.x(), soil.y(), soil.z())
+                || FarmlandHydration.waterInfluences(live, soil.x(), soil.y(), soil.z())) {
+                hydrated++;
+            }
+        }
+        return hydrated;
     }
 
   /** Moist planted farmland cells; ignores untilled cells mixed into larger patch lists. */
