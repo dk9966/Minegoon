@@ -925,7 +925,7 @@ public final class PathExecutor {
     }
 
     static boolean sneakHold(Step step, boolean ledge, boolean grounded, Player player, boolean jump) {
-        if (ledge && step.move() != Move.FALL) {
+        if (ledge && step.move() != Move.DESCEND && step.move() != Move.FALL) {
             return true;
         }
         return !grounded && FakePlayer.climbing(player) && step.move().horizontal()
