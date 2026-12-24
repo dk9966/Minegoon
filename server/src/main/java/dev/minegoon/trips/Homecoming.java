@@ -13,8 +13,10 @@ import dev.minegoon.jobs.Step;
 import dev.minegoon.agent.SkillProgress;
 import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.spawn.FakePlayer;
+import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
+import org.bukkit.Tag;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import org.bukkit.Bukkit;
@@ -36,7 +38,10 @@ public final class Homecoming {
     private static final double STALL_MIN_MOVE = 2.0;
     private static final long TARGET_REFRESH_MS = 1_000;
     private static final long CHASE_SAFETY_MS = 18_000;
+    private static final long CHASE_LEG_MS = 2_000;
+    private static final double RETARGET_DRIFT = 2.0;
     private static final double MAX_LEDGE_DROP = 2.5;
+    private static final double RECOVERY_MAX_DROP = 3.5;
     private static final double CLOSING_EPS = 0.35;
     private static final int MAX_LEGS = 6;
     private static final int MAX_CLIMB_LEGS = 48;
@@ -204,45 +209,58 @@ public final class Homecoming {
     }
 
     private boolean chaseContinuous(UUID entityId, Pos aim, double goalRadius, double within, Checkpoint checkpoint) {
-        long[] safetyUntil = new long[] {System.currentTimeMillis() + CHASE_SAFETY_MS};
-        Pos[] lastChaseFeet = new Pos[] {mover.feet()};
-        long[] chaseProgressAt = new long[] {System.currentTimeMillis()};
-        Pos[] target = new Pos[] {aim};
-        Checkpoint retargeting = () -> {
+        long overallUntil = System.currentTimeMillis() + CHASE_SAFETY_MS;
+        Pos lastFeet = mover.feet();
+        long progressAt = System.currentTimeMillis();
+        Pos live = aim;
+        while (System.currentTimeMillis() < overallUntil) {
             checkpoint.check();
-            if (System.currentTimeMillis() > safetyUntil[0]) {
-                throw new ActionFailed("follow chase safety timeout");
-            }
-            if (entityId != null) {
-                Location live = body.main().call(() -> {
-                    Entity entity = Bukkit.getEntity(entityId);
-                    return entity != null && entity.isValid() ? entity.getLocation() : null;
-                });
-                if (live != null) {
-                    target[0] = Pos.of(live);
-                }
-            }
-            Pos moved = mover.feet();
-            if (!moved.equals(lastChaseFeet[0])) {
-                lastChaseFeet[0] = moved;
-                chaseProgressAt[0] = System.currentTimeMillis();
-                safetyUntil[0] = System.currentTimeMillis() + CHASE_SAFETY_MS;
-            } else if (System.currentTimeMillis() - chaseProgressAt[0] > STUCK_MS) {
-                throw new ActionFailed("follow chase stalled");
-            }
-        };
-        try {
+            live = liveFollowPos(entityId, live);
             Pos feet = mover.feet();
-            if (distanceSquared(feet, target[0]) <= (goalRadius + 0.5) * (goalRadius + 0.5)) {
+            if (within(feet, live, within + 1) || distanceSquared(feet, live) <= (goalRadius + 0.5) * (goalRadius + 0.5)) {
                 return true;
             }
-            if (mover.walk(Goal.nearWithoutPillar(target[0], goalRadius), retargeting)) {
-                return within(mover.feet(), target[0], within + 1);
+            Pos legAim = live;
+            long legUntil = System.currentTimeMillis() + CHASE_LEG_MS;
+            Checkpoint leg = () -> {
+                checkpoint.check();
+                if (System.currentTimeMillis() > legUntil) {
+                    throw new ActionFailed("chase leg");
+                }
+            };
+            try {
+                if (!mover.walk(Goal.nearWithoutPillar(legAim, goalRadius), leg)
+                    && !mover.walk(Goal.horizontalNear(legAim, goalRadius + 1.5), leg)) {
+                    body.main().sleep(1);
+                }
+            } catch (ActionFailed timedLeg) {
+                // end leg early and re-read live marker position
             }
-            return mover.walk(Goal.horizontalNear(target[0], goalRadius + 1.5), retargeting);
-        } catch (ActionFailed failed) {
-            return false;
+            live = liveFollowPos(entityId, live);
+            feet = mover.feet();
+            if (!feet.equals(lastFeet)) {
+                lastFeet = feet;
+                progressAt = System.currentTimeMillis();
+                overallUntil = System.currentTimeMillis() + CHASE_SAFETY_MS;
+            } else if (System.currentTimeMillis() - progressAt > STUCK_MS) {
+                return false;
+            }
+            if (distanceSquared(live, legAim) > RETARGET_DRIFT * RETARGET_DRIFT) {
+                continue;
+            }
         }
+        return within(mover.feet(), liveFollowPos(entityId, live), within + 1);
+    }
+
+    private Pos liveFollowPos(UUID entityId, Pos fallback) {
+        if (entityId == null) {
+            return fallback;
+        }
+        Location target = body.main().call(() -> {
+            Entity entity = Bukkit.getEntity(entityId);
+            return entity != null && entity.isValid() ? entity.getLocation() : null;
+        });
+        return target == null ? fallback : Pos.of(target);
     }
 
     static boolean followStallDetected(double movedBlocks, long elapsedMs, double separation, double within) {
@@ -251,51 +269,81 @@ public final class Homecoming {
 
     private void recoverFromFollowStall(UUID entityId, Pos aim, double within, Checkpoint checkpoint) {
         mover.clearRouteMemory();
-        clearFollowObstructions();
-        body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, true, true)));
-        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+        clearFollowObstructionsWide();
         Pos feet = mover.feet();
-        for (int[] d : dirs) {
-            Pos flat = feet.offset(d[0], 0, d[1]);
-            if (safeStep(flat) && mover.stepTo(flat)) {
-                break;
-            }
-            Pos up = feet.offset(d[0], 1, d[1]);
-            if (safeStep(up) && mover.stepTo(up)) {
-                break;
-            }
+        if (!trySidestep(feet, false)) {
+            trySidestep(feet, true);
         }
+        jumpToward(liveFollowPos(entityId, aim));
         chaseContinuous(entityId, aim, Math.max(1.2, within - 2.5), within, checkpoint);
     }
 
-    private boolean safeStep(Pos tryCell) {
+    private boolean trySidestep(Pos feet, boolean relaxedDrop) {
+        double maxDrop = relaxedDrop ? RECOVERY_MAX_DROP : MAX_LEDGE_DROP;
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+        for (int[] d : dirs) {
+            Pos flat = feet.offset(d[0], 0, d[1]);
+            if (safeStep(flat, maxDrop) && mover.stepTo(flat)) {
+                return true;
+            }
+            Pos up = feet.offset(d[0], 1, d[1]);
+            if (safeStep(up, maxDrop) && mover.stepTo(up)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void jumpToward(Pos aim) {
+        Pos feet = mover.feet();
+        int dx = Integer.signum(aim.x() - feet.x());
+        int dz = Integer.signum(aim.z() - feet.z());
+        body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, true, true)));
+        body.main().sleep(2);
+        Pos forward = feet.offset(dx, 0, dz);
+        if (safeStep(forward, RECOVERY_MAX_DROP)) {
+            mover.stepTo(forward);
+        }
+    }
+
+    private boolean safeStep(Pos tryCell, double maxDrop) {
         Pos feet = mover.feet();
         double drop = feet.y() - tryCell.y();
-        if (drop > MAX_LEDGE_DROP) {
+        if (drop > maxDrop) {
             return false;
         }
         if (drop >= 1.5) {
-            return body.main().call(() -> Builder.openDropBelow(body.live(), tryCell.x(), tryCell.y() - 1,
-                tryCell.z()) < 2);
+            return body.main().call(() -> {
+                Material below = body.live().type(tryCell.x(), tryCell.y() - 1, tryCell.z());
+                if (below == Material.LAVA || Blocks.water(below)) {
+                    return false;
+                }
+                return Builder.openDropBelow(body.live(), tryCell.x(), tryCell.y() - 1, tryCell.z()) < 3;
+            });
         }
         return true;
     }
 
-    private void clearFollowObstructions() {
+    private void clearFollowObstructionsWide() {
         body.main().run(() -> {
             var player = body.player();
             if (player == null) {
                 return;
             }
-            var eye = player.getEyeLocation();
             var feet = player.getLocation();
-            for (var offset : new int[][] {{0, 0, 1}, {0, 1, 0}, {0, -1, 0}}) {
-                var block = feet.getBlock().getRelative(offset[0], offset[1], offset[2]);
-                if (block.getType().isAir()) {
-                    block = eye.getBlock();
-                }
-                if (CropPlot.isFoliage(block.getType()) || block.getType() == Material.VINE) {
-                    block.breakNaturally();
+            int fx = feet.getBlockX();
+            int fy = feet.getBlockY();
+            int fz = feet.getBlockZ();
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dy = -1; dy <= 2; dy++) {
+                        var block = feet.getWorld().getBlockAt(fx + dx, fy + dy, fz + dz);
+                        Material type = block.getType();
+                        if (CropPlot.isFoliage(type) || type == Material.VINE || Tag.LEAVES.isTagged(type)
+                            || type == Material.SHORT_GRASS || type == Material.TALL_GRASS) {
+                            block.breakNaturally();
+                        }
+                    }
                 }
             }
         });

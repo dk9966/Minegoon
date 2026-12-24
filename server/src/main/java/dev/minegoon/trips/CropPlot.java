@@ -243,8 +243,9 @@ public final class CropPlot {
         return new PlotPatch(water, tillable);
     }
 
+  /** Water at {@code waterY} hydrates farmland at the same Y or one block below (vanilla spread). */
     static boolean soilHydratesFromWater(int soilY, int waterY) {
-        return soilY == waterY || soilY == waterY + 1;
+        return soilY == waterY || soilY == waterY - 1;
     }
 
     /** True when the four horizontal neighbours at source Y are solid so a 1×1 pour stays contained. */
@@ -425,6 +426,14 @@ public final class CropPlot {
     }
 
     private boolean approachDryAdjacent(Pos soil, Pos water, Checkpoint checkpoint) {
+        return approachAdjacentStand(soil, water, checkpoint, true)
+            || approachAdjacentStand(soil, water, checkpoint, false);
+    }
+
+    /**
+     * @param avoidFarmland when true, skip footing on existing farmland (prefer dry dirt/grass neighbours).
+     */
+    private boolean approachAdjacentStand(Pos soil, Pos water, Checkpoint checkpoint, boolean avoidFarmland) {
         int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (int[] d : dirs) {
             Pos ground = soil.offset(d[0], 0, d[1]);
@@ -435,10 +444,11 @@ public final class CropPlot {
             if (Blocks.water(under) || Blocks.passable(under)) {
                 continue;
             }
-            Pos stand = new Pos(ground.x(), soil.y() + 1, ground.z());
-            if (body.main().call(() -> body.live().type(ground.x(), ground.y(), ground.z()) == Material.FARMLAND)) {
+            boolean onFarmland = under == Material.FARMLAND;
+            if (avoidFarmland && onFarmland) {
                 continue;
             }
+            Pos stand = new Pos(ground.x(), soil.y() + 1, ground.z());
             if (mover.walk(Goal.nearWithoutPillar(stand, STAND_RANGE), checkpoint) && canReachSoil(soil)) {
                 return true;
             }

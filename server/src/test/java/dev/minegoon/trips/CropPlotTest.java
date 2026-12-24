@@ -56,6 +56,37 @@ class CropPlotTest {
     }
 
     @Test
+    void soilHydratesOnlySameYOrOneBelowWater() {
+        int waterY = 66;
+        assertTrue(CropPlot.soilHydratesFromWater(waterY, waterY));
+        assertTrue(CropPlot.soilHydratesFromWater(waterY - 1, waterY));
+        assertFalse(CropPlot.soilHydratesFromWater(waterY + 1, waterY));
+    }
+
+    @Test
+    void clusterNeverSelectsSoilAboveWater() {
+        MoistGrid world = new MoistGrid();
+        int waterY = 67;
+        world.put(0, waterY, 0, Material.WATER);
+        world.put(1, waterY, 0, Material.DIRT);
+        world.put(-1, waterY, 0, Material.DIRT);
+        world.put(0, waterY, 1, Material.DIRT);
+        world.put(0, waterY, -1, Material.DIRT);
+        world.put(0, waterY - 1, 0, Material.DIRT);
+        world.put(1, waterY - 1, 0, Material.DIRT);
+        world.put(-1, waterY - 1, 0, Material.DIRT);
+        world.put(0, waterY - 1, 1, Material.DIRT);
+        world.put(-1, waterY, 1, Material.DIRT);
+        world.put(1, waterY, -1, Material.DIRT);
+        CropPlot.PlotPatch patch = CropPlot.clusterAroundWater(world, 0, waterY, 0, 4, 70);
+        assertNotNull(patch);
+        assertFalse(patch.tillable().stream().anyMatch(p -> p.y() > waterY));
+        assertTrue(patch.tillable().stream().allMatch(p -> CropPlot.soilHydratesFromWater(p.y(), waterY)));
+        assertTrue(patch.tillable().stream()
+            .allMatch(p -> FarmlandHydration.waterInfluences(world, p.x(), p.y(), p.z())));
+    }
+
+    @Test
     void clusterOnSlopedHillsideFindsHydratedCells() {
         MoistGrid world = new MoistGrid();
         int waterY = 67;
@@ -65,10 +96,9 @@ class CropPlotTest {
         world.put(0, waterY, 1, Material.DIRT);
         world.put(0, waterY, -1, Material.DIRT);
         world.put(0, waterY - 1, 0, Material.DIRT);
-        world.put(1, waterY + 1, 0, Material.DIRT);
-        world.put(0, waterY + 1, 1, Material.DIRT);
-        world.put(1, waterY + 1, 1, Material.DIRT);
-        world.put(2, waterY + 2, 2, Material.DIRT);
+        world.put(1, waterY - 1, 0, Material.DIRT);
+        world.put(0, waterY - 1, 1, Material.DIRT);
+        world.put(2, waterY - 1, 2, Material.DIRT);
         CropPlot.PlotPatch patch = CropPlot.clusterAroundWater(world, 0, waterY, 0, 4, 70);
         assertNotNull(patch);
         assertTrue(patch.tillable().size() >= 4);
