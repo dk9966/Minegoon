@@ -58,6 +58,7 @@ public final class Mover {
 
     private final Body body;
     private final Miner miner;
+    private final Placer placer;
     private final Boating boating;
     private final PathExecutor executor;
     private Tunneler tunneler;
@@ -68,11 +69,13 @@ public final class Mover {
     private boolean avoidPillar;
     /** {@link dev.minegoon.trips.Gatherer} stone runs: routes must not dig through rock. */
     private boolean fragileStoneGatherWalk;
+    private Set<Material> reservedPlaceMaterials = Set.of();
     private final RouteMemory routeMemory = new RouteMemory();
 
     public Mover(Body body, Miner miner, Placer placer) {
         this.body = body;
         this.miner = miner;
+        this.placer = placer;
         this.boating = new Boating(body);
         this.executor = new PathExecutor(body, miner, placer, boating);
         executor.bindRouteMemory(routeMemory);
@@ -91,6 +94,12 @@ public final class Mover {
   /** While true, {@link #walk} uses gentle break rules so a wooden pick is not spent clearing paths. */
     public void setFragileStoneGatherWalk(boolean fragileStoneGatherWalk) {
         this.fragileStoneGatherWalk = fragileStoneGatherWalk;
+    }
+
+    /** Blocks gathered on this trip are not spent on bridges or pillars. */
+    public void setReservedPlaceMaterials(Set<Material> reserved) {
+        reservedPlaceMaterials = reserved == null || reserved.isEmpty() ? Set.of() : Set.copyOf(reserved);
+        placer.setReservedFromRoutes(reservedPlaceMaterials);
     }
 
     /** From now on a route may take a boat made on the way. */
@@ -361,7 +370,7 @@ public final class Mover {
             Player player = body.player();
             boolean gentle = body.policy().isGentle();
             double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
-            int blocks = gentle ? 0 : BuildingBlocks.countInInventory(player);
+            int blocks = gentle ? 0 : BuildingBlocks.countInInventory(player, reservedPlaceMaterials);
             boolean avoiding = avoidPillar || routeMemory.avoidPillar() || executor.pillarsBlockedForWalk();
             boolean pillars = PillarPolicy.allowPillars(blocks, goal.allowPillar(), avoiding);
             Kit kit = new Kit(blocks,

@@ -51,6 +51,13 @@ class BuildingBlocksTest {
     }
 
     @Test
+    void gatheredCobbleDoesNotCountForRoutes() {
+        assertFalse(BuildingBlocks.countsForRoutesName("COBBLESTONE", java.util.Set.of("COBBLESTONE")));
+        assertTrue(BuildingBlocks.countsForRoutesName("COBBLESTONE", java.util.Set.of()));
+        assertFalse(BuildingBlocks.countsForRoutesName("CRAFTING_TABLE", java.util.Set.of()));
+    }
+
+    @Test
     void countsPlaceableBlocksOnly() {
         int total = 0;
         for (String name : new String[] {"BREAD", "STONE_SWORD", "COBBLESTONE", "OAK_PLANKS"}) {

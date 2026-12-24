@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -47,7 +48,11 @@ public final class BuildingBlocks {
 
     /** Name-based filter for tests and for cheap rejection before touch the world. */
     static boolean isPathPlaceableName(String materialName) {
-        return !isExcludedName(materialName);
+        return !isExcludedRouteMaterialName(materialName);
+    }
+
+    public static boolean isExcludedRouteMaterialName(String name) {
+        return isExcludedName(name);
     }
 
     private static boolean isExcludedName(String name) {
@@ -66,9 +71,13 @@ public final class BuildingBlocks {
     }
 
     public static int countInInventory(Player player) {
+        return countInInventory(player, Set.of());
+    }
+
+    public static int countInInventory(Player player, Set<Material> reservedFromRoutes) {
         int total = 0;
         for (ItemStack stack : player.getInventory().getContents()) {
-            if (stack == null || !isPathPlaceable(stack.getType())) {
+            if (stack == null || !countsForRoutes(stack.getType(), reservedFromRoutes)) {
                 continue;
             }
             total += stack.getAmount();
@@ -77,9 +86,13 @@ public final class BuildingBlocks {
     }
 
     public static List<Material> held(Player player) {
+        return held(player, Set.of());
+    }
+
+    public static List<Material> held(Player player, Set<Material> reservedFromRoutes) {
         List<Material> materials = new ArrayList<>();
         for (ItemStack stack : player.getInventory().getContents()) {
-            if (stack == null || !isPathPlaceable(stack.getType())) {
+            if (stack == null || !countsForRoutes(stack.getType(), reservedFromRoutes)) {
                 continue;
             }
             if (!materials.contains(stack.getType())) {
@@ -88,6 +101,15 @@ public final class BuildingBlocks {
         }
         materials.sort(CHEAP_FIRST);
         return materials;
+    }
+
+    static boolean countsForRoutes(Material material, Set<Material> reservedFromRoutes) {
+        return isPathPlaceable(material) && (reservedFromRoutes == null || !reservedFromRoutes.contains(material));
+    }
+
+    static boolean countsForRoutesName(String materialName, Set<String> reservedNames) {
+        return isPathPlaceableName(materialName)
+            && (reservedNames == null || !reservedNames.contains(materialName));
     }
 
     public static int count(Player player, Material material) {

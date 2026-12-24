@@ -268,6 +268,8 @@ public final class Prospector {
         private int movesOnRung;
         private int dryPasses;
         private int places;
+        private Pos pocketCenter;
+        private int movesInPocket;
 
         private Search(String what, Find find) {
             this.what = what;
@@ -284,6 +286,8 @@ public final class Prospector {
         public void found() {
             dryPasses = 0;
             missesHere = 0;
+            pocketCenter = null;
+            movesInPocket = 0;
         }
 
         /**
@@ -314,6 +318,10 @@ public final class Prospector {
                 dryPasses = 0;
                 throw new Dry("I found no " + what + " after looking from " + places + " places");
             }
+            if (CavePocketPolicy.exhausted(movesInPocket)) {
+                exhaustPocket(checkpoint);
+                return;
+            }
             remember();
             while (rung < find.ways().size()) {
                 Way way = find.ways().get(rung);
@@ -321,6 +329,7 @@ public final class Prospector {
                     movesOnRung++;
                     places++;
                     log.info(who.get() + " looking for " + what + ": " + way.key() + " to " + mover.feet());
+                    trackPocketMove();
                     return;
                 }
                 rung++;
@@ -331,12 +340,64 @@ public final class Prospector {
                 log.info(who.get() + " looking for " + what + ": stairs to " + mover.feet());
                 rung = 0;
                 movesOnRung = 0;
+                trackPocketMove();
                 return;
             }
             frontier(checkpoint, deep(), waterside());
             log.info(who.get() + " looking for " + what + ": new ground at " + mover.feet());
             places++;
             dryPasses++;
+            rung = 0;
+            movesOnRung = 0;
+            trackPocketMove();
+        }
+
+        private void trackPocketMove() {
+            Pos feet = mover.feet();
+            if (pocketCenter == null || !CavePocketPolicy.inSamePocket(pocketCenter, feet)) {
+                pocketCenter = feet;
+                movesInPocket = 1;
+            } else {
+                movesInPocket++;
+            }
+        }
+
+        private void exhaustPocket(Checkpoint checkpoint) {
+            Pos center = pocketCenter;
+            log.info(who.get() + " cave pocket exhausted at " + center + " after " + movesInPocket
+                + " search moves without ore");
+            markPocketVisited(center);
+            pocketCenter = null;
+            movesInPocket = 0;
+            dryPasses = 0;
+            escapePocket(checkpoint, center);
+        }
+
+        private void markPocketVisited(Pos center) {
+            for (int dx = -CavePocketPolicy.RADIUS; dx <= CavePocketPolicy.RADIUS; dx++) {
+                for (int dz = -CavePocketPolicy.RADIUS; dz <= CavePocketPolicy.RADIUS; dz++) {
+                    if (dx * dx + dz * dz > CavePocketPolicy.RADIUS_SQ) {
+                        continue;
+                    }
+                    for (int dy = -4; dy <= 4; dy++) {
+                        been.add(center.offset(dx, dy, dz));
+                    }
+                }
+            }
+        }
+
+        private void escapePocket(Checkpoint checkpoint, Pos center) {
+            Pos feet = mover.feet();
+            int sx = feet.x() == center.x() ? 1 : Integer.signum(feet.x() - center.x());
+            int sz = feet.z() == center.z() ? 0 : Integer.signum(feet.z() - center.z());
+            if (sz == 0) {
+                sz = 1;
+            }
+            if (surface(feet) - feet.y() > BURIED && tunneler.armed() && tunneler.toward(sx, sz, 14, checkpoint)) {
+                log.info(who.get() + " leaving exhausted cave pocket toward " + sx + " " + sz);
+                return;
+            }
+            mover.walk(Goal.away(feet, sx, sz, 32), checkpoint);
             rung = 0;
             movesOnRung = 0;
         }

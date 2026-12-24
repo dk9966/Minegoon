@@ -11,6 +11,7 @@ import dev.minegoon.world.VoidEdge;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -30,9 +31,14 @@ public final class Placer {
     private static final int[][] FACES = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
 
     private final Body body;
+    private volatile Set<Material> reservedFromRoutes = Set.of();
 
     public Placer(Body body) {
         this.body = body;
+    }
+
+    public void setReservedFromRoutes(Set<Material> reserved) {
+        reservedFromRoutes = reserved == null || reserved.isEmpty() ? Set.of() : Set.copyOf(reserved);
     }
 
     public Pos placeBeside(Material material) {
@@ -102,7 +108,8 @@ public final class Placer {
         if (VoidEdge.exposed(body.live(), player.getWorld(), feet)) {
             return false;
         }
-        Material block = BuildingBlocks.held(player).stream().filter(material -> Hands.hold(player, material))
+        Material block = BuildingBlocks.held(player, reservedFromRoutes).stream()
+            .filter(material -> Hands.hold(player, material))
             .findFirst().orElse(null);
         if (block == null) {
             return false;

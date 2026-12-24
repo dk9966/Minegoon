@@ -102,29 +102,31 @@ public final class Gatherer {
         if (minable.isEmpty()) {
             throw new ActionFailed("I don't have a tool that can harvest " + ItemSet.of(step.blocks()).name());
         }
+        Set<Material> reserve = GatherRouteReserve.forGather(step.blocks(), step.item());
+        mover.setReservedPlaceMaterials(reserve);
         mover.setFragileStoneGatherWalk(body.main().call(() -> fragileStoneGatherWalk(step)));
         try {
-            gatherLoop(step, target, minable);
+            gatherLoop(step, target);
         } finally {
             mover.setFragileStoneGatherWalk(false);
+            mover.setReservedPlaceMaterials(Set.of());
         }
     }
 
-    private void gatherLoop(Step.Gather step, int target, Set<Material> minable) {
+    private void gatherLoop(Step.Gather step, int target) {
         Deque<Pos> candidates = new ArrayDeque<>();
-        Checkpoint checkpoint = digging(minable, () -> !candidates.isEmpty());
+        Checkpoint checkpoint = gatherCheckpoint(step, candidates);
         Prospector.Search search = prospector.search(step);
         Set<Pos> skipped = new HashSet<>();
         Set<UUID> chased = new HashSet<>();
         int minedSinceLook = 0;
+        Set<Material> minable = body.main().call(() -> harvestTargets(step.blocks()));
         if (Digging.wantsShallowCobbleGather(step.blocks()) && tryShallowSurfaceStone(step, target, minable, skipped, checkpoint)) {
             minedSinceLook++;
         }
         while (count(step.item()) < target) {
             checkpoint.check();
-            if (body.main().call(() -> harvestTargets(step.blocks()).isEmpty())) {
-                throw new ActionFailed("I lost the tool to harvest " + ItemSet.of(step.blocks()).name());
-            }
+            minable = body.main().call(() -> harvestTargets(step.blocks()));
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();
                 boolean shallowCobble = Digging.wantsShallowCobbleGather(step.blocks());
@@ -176,7 +178,8 @@ public final class Gatherer {
             Pos foot = body.main().call(() -> foot(seen));
             Pos block = skipped.contains(foot) ? seen : foot;
             skipped.add(block);
-            boolean still = body.main().call(() -> minable.contains(body.live().type(block.x(), block.y(), block.z())));
+            Set<Material> canMine = minable;
+            boolean still = body.main().call(() -> canMine.contains(body.live().type(block.x(), block.y(), block.z())));
             boolean walked = still && walkTo(Goal.reach(block), step, checkpoint);
             if (still && !walked) {
                 if (mover.avoidingPillars()) {
@@ -201,8 +204,24 @@ public final class Gatherer {
                 skipped.add(seen);
                 search.missed(block, checkpoint);
                 candidates.clear();
+            } else {
+                ensureHarvestTool(step);
+                skipped.add(block);
             }
         }
+    }
+
+    private Checkpoint gatherCheckpoint(Step.Gather step, Deque<Pos> candidates) {
+        return () -> {
+            ensureHarvestTool(step);
+            Set<Material> tools = body.main().call(() -> harvestTargets(step.blocks()));
+            retreat.guarding(neededFor(tools), () -> !candidates.isEmpty()).check();
+        };
+    }
+
+    private void ensureHarvestTool(Step.Gather step) {
+        Set<Material> tools = body.main().call(() -> harvestTargets(step.blocks()));
+        GatherHarvestGuard.requireHarvestTool(tools, step.item().name());
     }
 
     /**
@@ -512,13 +531,15 @@ public final class Gatherer {
             blacklistColumn(stone, skipped);
             return false;
         }
-        if (!body.main().call(() -> minable.contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
+        ensureHarvestTool(step);
+        if (!body.main().call(() -> harvestTargets(step.blocks()).contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
             skipped.add(stone);
             return false;
         }
         int before = count(step.item());
         Receipt dug = miner.mine(stone);
         if (!dug.confirmed()) {
+            ensureHarvestTool(step);
             if (Digging.liquidBehindFailure(dug.observed())) {
                 blacklistColumn(stone, skipped);
             } else {
@@ -535,19 +556,20 @@ public final class Gatherer {
             pickup.collect(stone, 6, checkpoint);
         }
         boolean gained = count(step.item()) > before;
-        if (gained) {
+        if (gained && count(step.item()) < target) {
+            Set<Material> stillMinable = body.main().call(() -> harvestTargets(step.blocks()));
             List<Pos> vein = body.main().call(() -> Digging.adjacentExposedShallowStones(body.live(), stone,
-                Digging.SHALLOW_STONE_MAX_BELOW_FEET, minable));
+                Digging.SHALLOW_STONE_MAX_BELOW_FEET, stillMinable));
             for (Pos next : vein) {
                 if (!skipped.contains(next)) {
-                    mineOneShallowStone(step, target, minable, skipped, checkpoint, next, mover.feet(), true);
+                    mineOneShallowStone(step, target, stillMinable, skipped, checkpoint, next, mover.feet(), true);
                     if (count(step.item()) >= target) {
                         break;
                     }
                 }
             }
         }
-        return gained;
+        return gained || count(step.item()) >= target;
     }
 
     private boolean wantsSurfaceLogs(Step.Gather step) {
