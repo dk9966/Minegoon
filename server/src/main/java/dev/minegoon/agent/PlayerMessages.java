@@ -128,16 +128,17 @@ public final class PlayerMessages {
         if (summary == null || summary.isBlank()) {
             return summary;
         }
-        String cleaned = humanizeToolNames(summary.trim())
+        String cleaned = humanizeToolNames(summary.trim());
+        cleaned = stripCoordinateClauses(cleaned);
+        cleaned = cleaned
             .replaceAll("(?i)handed them over with bringing them back", "handed them over")
             .replaceAll("(?i)with bringing them back", "")
-            .replaceAll("\\(-?\\d+,\\s*-?\\d+,\\s*-?\\d+\\)", "")
-            .replaceAll("\\(-?\\d+\\s+-?\\d+\\s+-?\\d+\\)", "")
-            .replaceAll("\\bat\\s+-?\\d+\\s+-?\\d+\\s+-?\\d+\\b", "")
             .replaceAll("\\s+,", ",")
             .replaceAll(",\\s*\\.", ".")
-            .replaceAll("\\b(at|of)\\s+,", "")
-            .replaceAll("\\bnear\\s+,", "near ")
+            .replaceAll("\\b(at|of|near|within)\\s+(?:the\\s+)?(?:start(?:\\s+point)?\\s+)?,\\s*", "$1 ")
+            .replaceAll("\\(\\s*\\)", "")
+            .replaceAll("\\s+\\)", "")
+            .replaceAll("\\(\\s+", "(")
             .replaceAll("\\s+\\.", ".")
             .replaceAll("\\s{2,}", " ")
             .trim();
@@ -150,6 +151,25 @@ public final class PlayerMessages {
             }
         }
         return cleaned.isEmpty() ? summary.trim() : cleaned;
+    }
+
+    /** Removes parenthesized and bare x y z triples while keeping sentences grammatical. */
+    static String stripCoordinateClauses(String text) {
+        if (text == null || text.isBlank()) {
+            return text;
+        }
+        String out = text.replaceAll("\\(-?\\d+,\\s*-?\\d+,\\s*-?\\d+\\)", "");
+        out = out.replaceAll("\\(-?\\d+\\s+-?\\d+\\s+-?\\d+\\)", "");
+        out = out.replaceAll("(?i)\\bat\\s+-?\\d+\\s+-?\\d+\\s+-?\\d+\\b", "");
+        out = out.replaceAll("(?i)\\s+of\\s+-?\\d+\\s+-?\\d+\\s+-?\\d+\\b", "");
+        out = out.replaceAll("\\s-?\\d+\\s+-?\\d+\\s+-?\\d+\\.", ".");
+        out = out.replaceAll("(?i)\\bblocks of\\s+\\.", "blocks.");
+        out = out.replaceAll("\\bof\\s+\\.", ".");
+        out = out.replaceAll("(?i)\\b(near|at)\\s+\\.", "$1.");
+        out = out.replaceAll("\\s+,\\s*([;.])", "$1");
+        out = out.replaceAll("\\s+\\)", "");
+        out = out.replaceAll("\\s+([;.])", "$1");
+        return out.trim();
     }
 
     private static String timeoutChat(String subject) {

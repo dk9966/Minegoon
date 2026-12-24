@@ -36,6 +36,21 @@ class PlayerMessagesTest {
     }
 
     @Test
+    void polishFinishStripsHarnessLeakStrings() {
+        assertEquals(
+            "Killed the zombies near the start point and stayed within 16 blocks.",
+            PlayerMessages.polishFinish(
+                "Killed the zombies near the start point and stayed within 16 blocks of -32 70 -48."));
+        assertEquals(
+            "Got across to the far terrain without jumping off the side.",
+            PlayerMessages.polishFinish("Got across to the far terrain ) without jumping off the side."));
+        assertEquals(
+            "Bridged to the far terrain without jumping off the side.",
+            PlayerMessages.polishFinish(
+                "Bridged to the far terrain (at -29 68 -38) without jumping off the side."));
+    }
+
+    @Test
     void polishFinishStripsCoordinatesWithoutChangingMeaning() {
         assertEquals("Handled the zombies near.",
             PlayerMessages.polishFinish("Handled the zombies near (-32, 70, -48)."));

@@ -35,9 +35,10 @@ public final class Builder {
     private static final int MAX_FILL_PASSES = 12;
     private static final long SHELTER_BUDGET_MS = 90_000;
     private static final long SHELTER_PREP_BUDGET_MS = 20_000;
-    private static final long SHELTER_CLEAR_BUDGET_MS = 12_000;
-    private static final int SHELTER_MAX_INTERIOR_MINES = 10;
-    private static final int SHELTER_MAX_FOLIAGE_CLEARS = 12;
+    private static final long SHELTER_CLEAR_BUDGET_MS = 15_000;
+    private static final int SHELTER_MAX_INTERIOR_MINES = 24;
+    private static final int SHELTER_MAX_VOLUME_CLEARS = 48;
+    private static final long SHELTER_CELL_CLEAR_MS = 2_500;
     private static final long BRIDGE_BUDGET_MS = 60_000;
     private static final int SHELTER_RADIUS = 3;
     private static final int SHELTER_HEIGHT = 3;
@@ -224,51 +225,27 @@ public final class Builder {
             }
         };
         Pos base = body.main().call(() -> shelterBase(center));
-        List<List<Pos>> layers = ShelterBuild.layers(base.x(), base.y(), base.z(), radius, height);
-        int shellCells = layers.stream().mapToInt(List::size).sum();
+        List<Pos> shellOrder = ShelterBuild.cells(base.x(), base.y(), base.z(), radius, height);
+        int shellCells = shellOrder.size();
         ensureBlocks(material, budget, shellCells);
         long prepUntil = System.currentTimeMillis() + SHELTER_PREP_BUDGET_MS;
-        clearFootprint(base, radius, prepUntil, budget);
+        clearBuildVolume(base, radius, height, prepUntil, budget);
+        Pos interiorStand = base.offset(0, 1, 0);
+        if (!walkWithTimeCap(Goal.nearWithoutPillar(interiorStand, 1.3), budget, 8_000)) {
+            walkWithTimeCap(Goal.near(interiorStand, 2), budget, 6_000);
+        }
         int placed = 0;
-        String lastFail = null;
-        for (List<Pos> layer : layers) {
-            List<Pos> pending = new ArrayList<>(layer);
-            for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
-                budget.check();
-                Iterator<Pos> cells = pending.iterator();
-                while (cells.hasNext()) {
-                    Pos cell = cells.next();
-                    budget.check();
-                    Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-                    if (there == material) {
-                        cells.remove();
-                        continue;
-                    }
-                    ensureBlocks(material, budget, pending.size());
-                    try {
-                        stepOutOfPlacement(cell, budget, true);
-                        placeShelterBlock(cell, material, budget);
-                        placed++;
-                        cells.remove();
-                        lastFail = null;
-                    } catch (ActionFailed failed) {
-                        lastFail = failed.getMessage();
-                        if (lastFail != null && lastFail.contains("pillar needs solid ground")) {
-                            cells.remove();
-                        }
-                    }
-                }
+        for (Pos cell : shellOrder) {
+            budget.check();
+            Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+            if (there == material) {
+                continue;
             }
-            if (!pending.isEmpty()) {
-                String detail = lastFail == null || lastFail.isBlank() ? "could not reach or place the layer"
-                    : lastFail;
-                throw new ActionFailed("shelter incomplete at " + pending.getFirst() + " (" + pending.size()
-                    + " cells left, " + placed + " placed): " + detail);
-            }
+            ensureBlocks(material, budget, shellCells - placed);
+            placeShelterFromInterior(cell, interiorStand, material, budget);
+            placed++;
         }
-        if (System.currentTimeMillis() < deadline - 5_000) {
-            clearShelterInterior(base, radius, height, deadline, budget);
-        }
+        clearShelterInterior(base, radius, height, deadline, budget);
         verifyShelter(base, radius, height, material);
         return placed;
     }
@@ -291,8 +268,10 @@ public final class Builder {
                     continue;
                 }
                 int spread = soilHeightSpread(live, x, ground, z, boxRadius, feetY);
-                if (spread < bestSpread) {
-                    bestSpread = spread;
+                int foliage = foliageLoad(live, x, ground, z, boxRadius, boxRadius + 2);
+                int score = spread * 10 + foliage;
+                if (score < bestSpread) {
+                    bestSpread = score;
                     best = new Pos(x, ground, z);
                 }
             }
@@ -324,6 +303,99 @@ public final class Builder {
         return max - min;
     }
 
+    static int foliageLoad(dev.minegoon.world.BlockReader live, int cx, int cy, int cz, int radius, int headroom) {
+        int count = 0;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = 0; dy <= headroom; dy++) {
+                    Material type = live.type(cx + dx, cy + dy, cz + dz);
+                    if (CropPlot.isFoliage(type) || Tag.LEAVES.isTagged(type) || type == Material.VINE
+                        || Tag.LOGS.isTagged(type)) {
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    private void clearBuildVolume(Pos base, int radius, int height, long prepUntil, Checkpoint checkpoint) {
+        int cx = base.x();
+        int cy = base.y();
+        int cz = base.z();
+        Set<Long> giveUp = new HashSet<>();
+        int cleared = 0;
+        for (int dy = 0; dy <= height && System.currentTimeMillis() < prepUntil
+            && cleared < SHELTER_MAX_VOLUME_CLEARS; dy++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (System.currentTimeMillis() >= prepUntil || cleared >= SHELTER_MAX_VOLUME_CLEARS) {
+                        return;
+                    }
+                    Pos cell = new Pos(cx + dx, cy + dy, cz + dz);
+                    long cellDeadline = Math.min(prepUntil, System.currentTimeMillis() + SHELTER_CELL_CLEAR_MS);
+                    if (clearVolumeCell(cell, giveUp, cellDeadline, checkpoint)) {
+                        cleared++;
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean clearVolumeCell(Pos cell, Set<Long> giveUp, long deadline, Checkpoint checkpoint) {
+        if (giveUp.contains(cellKey(cell))) {
+            return false;
+        }
+        Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        if (there.isAir()) {
+            return false;
+        }
+        boolean mineable = CropPlot.isFoliage(there) || Tag.LEAVES.isTagged(there) || there == Material.VINE
+            || Tag.LOGS.isTagged(there) || there == Material.SHORT_GRASS || there == Material.TALL_GRASS
+            || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
+        if (!mineable) {
+            giveUp.add(cellKey(cell));
+            return false;
+        }
+        if (System.currentTimeMillis() > deadline) {
+            giveUp.add(cellKey(cell));
+            return false;
+        }
+        try {
+            clearBlockingFoliage(cell, checkpoint);
+            return !body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z())).isAir();
+        } catch (ActionFailed failed) {
+            giveUp.add(cellKey(cell));
+            return false;
+        }
+    }
+
+    private void placeShelterFromInterior(Pos cell, Pos interiorStand, Material material, Checkpoint checkpoint) {
+        stepOutOfPlacement(cell, checkpoint, true);
+        if (!body.main().call(() -> inPlaceReach(cell))) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    Pos pivot = interiorStand.offset(dx, 0, dz);
+                    if (walkWithTimeCap(Goal.nearWithoutPillar(pivot, 1.1), checkpoint, 3_000)
+                        && body.main().call(() -> inPlaceReach(cell))) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (body.main().call(() -> inPlaceReach(cell))) {
+            if (!body.main().call(() -> place.place(cell, material))) {
+                throw new ActionFailed("could not place " + ItemSet.key(material) + " at " + cell);
+            }
+            verifyBlock(cell, material);
+            return;
+        }
+        placeShelterBlock(cell, material, checkpoint);
+    }
+
     private void clearShelterInterior(Pos base, int radius, int height, long shellDeadline, Checkpoint shellBudget) {
         long clearUntil = Math.min(System.currentTimeMillis() + SHELTER_CLEAR_BUDGET_MS, shellDeadline - 8_000);
         if (clearUntil <= System.currentTimeMillis()) {
@@ -336,7 +408,7 @@ public final class Builder {
         int cz = base.z();
         for (int dx = -radius + 1; dx < radius; dx++) {
             for (int dz = -radius + 1; dz < radius; dz++) {
-                for (int dy = 1; dy < height - 1; dy++) {
+                for (int dy = 0; dy < height - 1; dy++) {
                     if (System.currentTimeMillis() >= clearUntil || mines >= SHELTER_MAX_INTERIOR_MINES) {
                         return;
                     }
@@ -405,31 +477,6 @@ public final class Builder {
             }
         }
         return Integer.MIN_VALUE;
-    }
-
-    private void clearFootprint(Pos base, int radius, long prepUntil, Checkpoint checkpoint) {
-        int cleared = 0;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                if (System.currentTimeMillis() >= prepUntil || cleared >= SHELTER_MAX_FOLIAGE_CLEARS) {
-                    return;
-                }
-                Pos above = base.offset(dx, 1, dz);
-                checkpoint.check();
-                if (tryClearBlockingFoliage(above, checkpoint)) {
-                    cleared++;
-                }
-            }
-        }
-    }
-
-    private boolean tryClearBlockingFoliage(Pos cell, Checkpoint checkpoint) {
-        try {
-            clearBlockingFoliage(cell, checkpoint);
-            return true;
-        } catch (ActionFailed failed) {
-            return false;
-        }
     }
 
     private void ensureBlocks(Material material, Checkpoint checkpoint, int blocksStillNeeded) {
@@ -798,7 +845,11 @@ public final class Builder {
         };
         try {
             return mover.walk(goal, capped);
-        } catch (ActionFailed timedOut) {
+        } catch (ActionFailed failed) {
+            String msg = failed.getMessage();
+            if (msg != null && (msg.contains("budget exhausted") || msg.contains("shelter build budget"))) {
+                throw failed;
+            }
             return false;
         }
     }

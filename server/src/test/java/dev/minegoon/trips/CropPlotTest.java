@@ -41,12 +41,31 @@ class CropPlotTest {
     }
 
     @Test
+    void waterBasinNeedsSolidWalls() {
+        MoistGrid world = new MoistGrid();
+        int y = 64;
+        world.put(0, y, 0, Material.DIRT);
+        world.put(1, y, 0, Material.DIRT);
+        world.put(-1, y, 0, Material.DIRT);
+        world.put(0, y, 1, Material.DIRT);
+        world.put(0, y, -1, Material.DIRT);
+        world.put(0, y - 1, 0, Material.DIRT);
+        assertTrue(CropPlot.waterBasinWalled(world, 0, y, 0));
+        world.put(1, y, 0, Material.AIR);
+        assertFalse(CropPlot.waterBasinWalled(world, 0, y, 0));
+    }
+
+    @Test
     void clusterOnSlopedHillsideFindsHydratedCells() {
         MoistGrid world = new MoistGrid();
         int waterY = 67;
         world.put(0, waterY, 0, Material.DIRT);
         world.put(1, waterY, 0, Material.DIRT);
-        world.put(-1, waterY + 1, 0, Material.DIRT);
+        world.put(-1, waterY, 0, Material.DIRT);
+        world.put(0, waterY, 1, Material.DIRT);
+        world.put(0, waterY, -1, Material.DIRT);
+        world.put(0, waterY - 1, 0, Material.DIRT);
+        world.put(1, waterY + 1, 0, Material.DIRT);
         world.put(0, waterY + 1, 1, Material.DIRT);
         world.put(1, waterY + 1, 1, Material.DIRT);
         world.put(2, waterY + 2, 2, Material.DIRT);

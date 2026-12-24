@@ -33,7 +33,8 @@ public final class CropPlot {
 
     private static final int MAX_RADIUS = 12;
     private static final int PATCH_RADIUS = 3;
-    private static final int WATER_NEAR = 3;
+    private static final int WATER_NEAR = 4;
+    private static final int CROP_VERIFY_DY = 4;
     private static final int WATER_FAR = 48;
     private static final int SURFACE_FINE_RADIUS = 16;
     private static final long PLOT_BUDGET_MS = 90_000;
@@ -100,8 +101,8 @@ public final class CropPlot {
             if (planted < plots) {
                 throw progress.fail("only tilled and planted " + planted + " of " + plots + " near " + patch.center());
             }
-            verifyField(patch.center(), reach, plots, seed);
             awaitFarmlandMoisture(progress.plantedSoils, progress);
+            verifyField(progress.waterAt != null ? progress.waterAt : patch.center(), reach, plots, seed);
             return planted;
         } catch (ActionFailed failed) {
             throw progress.wrap(failed);
@@ -204,6 +205,9 @@ public final class CropPlot {
         if (flowingWaterNear(live, waterX, waterY, waterZ, 2)) {
             return null;
         }
+        if (!waterBasinWalled(live, waterX, waterY, waterZ)) {
+            return null;
+        }
         Pos water = new Pos(waterX, waterY, waterZ);
         List<Pos> tillable = new ArrayList<>();
         for (int dx = -WATER_NEAR; dx <= WATER_NEAR; dx++) {
@@ -213,11 +217,11 @@ public final class CropPlot {
                 }
                 int x = waterX + dx;
                 int z = waterZ + dz;
-                int y = soilSurfaceY(live, x, z, feetY);
-                if (y == Integer.MIN_VALUE || !soilHydratesFromWater(y, waterY)) {
+                if (x == waterX && z == waterZ) {
                     continue;
                 }
-                if (dx == 0 && dz == 0 && Blocks.water(atHole)) {
+                int y = soilSurfaceY(live, x, z, feetY);
+                if (y == Integer.MIN_VALUE || !soilHydratesFromWater(y, waterY)) {
                     continue;
                 }
                 Material type = live.type(x, y, z);
@@ -241,6 +245,30 @@ public final class CropPlot {
 
     static boolean soilHydratesFromWater(int soilY, int waterY) {
         return soilY == waterY || soilY == waterY + 1;
+    }
+
+    /** True when the four horizontal neighbours at source Y are solid so a 1×1 pour stays contained. */
+    static boolean waterBasinWalled(dev.minegoon.world.BlockReader live, int waterX, int waterY, int waterZ) {
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : dirs) {
+            if (!solidBasinWall(live.type(waterX + d[0], waterY, waterZ + d[1]))) {
+                return false;
+            }
+        }
+        return solidBasinWall(live.type(waterX, waterY - 1, waterZ));
+    }
+
+    private static boolean solidBasinWall(Material material) {
+        if (material == null || material == Material.AIR || Blocks.water(material)
+            || material == Material.LAVA) {
+            return false;
+        }
+        try {
+            return material.isSolid() && !Blocks.passable(material);
+        } catch (Throwable registryUnavailable) {
+            return material == Material.DIRT || material == Material.GRASS_BLOCK
+                || material == Material.STONE || material == Material.COBBLESTONE;
+        }
     }
 
     static int chebyshev(int dx, int dz) {
@@ -330,6 +358,9 @@ public final class CropPlot {
                 break;
             }
             checkpoint.check();
+            if (isWaterColumn(soil, water)) {
+                continue;
+            }
             clearCover(soil, checkpoint);
             if (!tryTillAndPlant(soil, water, seed, progress, checkpoint)) {
                 continue;
@@ -405,6 +436,9 @@ public final class CropPlot {
                 continue;
             }
             Pos stand = new Pos(ground.x(), soil.y() + 1, ground.z());
+            if (body.main().call(() -> body.live().type(ground.x(), ground.y(), ground.z()) == Material.FARMLAND)) {
+                continue;
+            }
             if (mover.walk(Goal.nearWithoutPillar(stand, STAND_RANGE), checkpoint) && canReachSoil(soil)) {
                 return true;
             }
@@ -444,13 +478,19 @@ public final class CropPlot {
     private void verifyField(Pos center, int radius, int plots, Material seed) {
         int farmland = 0;
         int crops = 0;
-        int soilY = center.y();
+        int midY = center.y();
+        int yMin = midY - 1;
+        int yMax = midY + CROP_VERIFY_DY;
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
                 int x = center.x() + dx;
                 int z = center.z() + dz;
-                Material ground = body.main().call(() -> body.live().type(x, soilY, z));
-                if (ground == Material.FARMLAND) {
+                for (int y = yMin; y <= yMax; y++) {
+                    final int soilY = y;
+                    Material ground = body.main().call(() -> body.live().type(x, soilY, z));
+                    if (ground != Material.FARMLAND) {
+                        continue;
+                    }
                     farmland++;
                     Material above = body.main().call(() -> body.live().type(x, soilY + 1, z));
                     if (above != Material.AIR) {
