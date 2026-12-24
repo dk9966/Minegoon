@@ -58,7 +58,9 @@ final class GatherProgressWatch {
         long now = System.currentTimeMillis();
         if (activeTarget != null && itemCount <= targetItemsAtStart
             && now - targetAttemptMs >= GatherTargetPolicy.MAX_TARGET_ATTEMPT_MS) {
-            throw new GatherTargetTimedOut(activeTarget);
+            Pos timedOut = activeTarget;
+            clearActiveTarget();
+            throw new GatherTargetTimedOut(timedOut);
         }
         if (!GatherTargetPolicy.stalledSince(lastProgressMs, now)) {
             return;
@@ -68,6 +70,11 @@ final class GatherProgressWatch {
                 + "inventory progress at " + activeTarget);
             lastStallLogMs = now;
         }
+    }
+
+    void clearActiveTarget() {
+        activeTarget = null;
+        targetAttemptMs = System.currentTimeMillis();
     }
 
     /** After moving to a new search spot, look for nearby blocks before roaming again. */

@@ -1,5 +1,6 @@
 package dev.minegoon.trips;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -16,6 +17,15 @@ class GatherProgressWatchTest {
     GatherProgressWatch.GatherTargetTimedOut thrown = assertThrows(
         GatherProgressWatch.GatherTargetTimedOut.class, () -> watch.checkpoint(3));
     assertEquals(new Pos(1, 64, 1), thrown.target());
+  }
+
+  @Test
+  void nextCheckpointAfterTimeoutDoesNotThrowAgain() {
+    GatherProgressWatch watch = new GatherProgressWatch("test", 3);
+    watch.beginTarget(new Pos(1, 64, 1), 3);
+    advanceTargetAttemptMs(watch, GatherTargetPolicy.MAX_TARGET_ATTEMPT_MS + 1);
+    assertThrows(GatherProgressWatch.GatherTargetTimedOut.class, () -> watch.checkpoint(3));
+    assertDoesNotThrow(() -> watch.checkpoint(3));
   }
 
   @Test

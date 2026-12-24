@@ -56,7 +56,7 @@ public final class Pickup {
             settling = 0;
             Drop drop = found.drop();
             Checkpoint walk = WalkBudget.pickup(checkpoint, drop.stand(), mover::feet);
-            if (!mover.walk(Goal.near(drop.stand(), PICKUP_RANGE), walk)) {
+            if (!walkToDrop(mover::walk, Goal.near(drop.stand(), PICKUP_RANGE), walk)) {
                 skipped.add(drop.id());
                 continue;
             }
@@ -71,6 +71,20 @@ public final class Pickup {
             }
         }
         return visited;
+    }
+
+    /** Returns false when the walk stalls or cannot reach the drop; never throws {@link WalkBudget.WalkStall}. */
+    static boolean walkToDrop(WalkLeg walk, Goal goal, Checkpoint checkpoint) {
+        try {
+            return walk.go(goal, checkpoint);
+        } catch (WalkBudget.WalkStall stall) {
+            return false;
+        }
+    }
+
+    @FunctionalInterface
+    interface WalkLeg {
+        boolean go(Goal goal, Checkpoint checkpoint);
     }
 
     /** The closest drop that is ready, or a note that something nearby is still landing. Main thread. */

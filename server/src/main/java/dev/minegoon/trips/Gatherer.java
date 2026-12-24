@@ -132,7 +132,7 @@ public final class Gatherer {
         int minedSinceLook = 0;
         Set<Material> minable = body.main().call(() -> harvestTargets(step));
         if (Digging.wantsShallowCobbleGather(step.blocks())
-            && tryShallowSurfaceStone(step, target, minable, skipped, checkpoint, watch, search)) {
+            && shallowSurfaceStonePass(step, target, minable, skipped, checkpoint, watch, search)) {
             minedSinceLook++;
         }
         while (count(step.item()) < target) {
@@ -175,7 +175,7 @@ public final class Gatherer {
             }
             if (candidates.isEmpty()) {
                 if (Digging.wantsShallowCobbleGather(step.blocks())
-                    && tryShallowSurfaceStone(step, target, minable, skipped, checkpoint, watch, search)) {
+                    && shallowSurfaceStonePass(step, target, minable, skipped, checkpoint, watch, search)) {
                     minedSinceLook++;
                     continue;
                 }
@@ -607,6 +607,15 @@ public final class Gatherer {
         return best;
     }
 
+    private boolean shallowSurfaceStonePass(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
+                                            Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search) {
+        try {
+            return tryShallowSurfaceStone(step, target, minable, skipped, checkpoint, watch, search);
+        } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
+            return false;
+        }
+    }
+
     /**
      * Clears a few blocks of soil above shallow stone and mines it — typical jungle floor cobble.
      */
@@ -619,22 +628,31 @@ public final class Gatherer {
         List<Pos> exposed = body.main().call(() -> Digging.exposedShallowStones(body.live(), feet.x(), feet.y(), feet.z(),
             Digging.SHALLOW_COBBLE_COLUMN_RADIUS, Digging.SHALLOW_STONE_MAX_BELOW_FEET));
         for (Pos stone : exposed) {
-            checkpoint.check();
-            if (count(step.item()) >= target) {
-                return true;
-            }
-            if (Digging.isUnderFeetColumn(feet.x(), feet.z(), stone.x(), stone.z()) || skipped.contains(stone)) {
-                continue;
-            }
-            if (mineOneShallowStone(step, target, minable, skipped, checkpoint, watch, search, stone, feet, true)) {
-                return true;
+            try {
+                checkpoint.check();
+                if (count(step.item()) >= target) {
+                    return true;
+                }
+                if (Digging.isUnderFeetColumn(feet.x(), feet.z(), stone.x(), stone.z()) || skipped.contains(stone)) {
+                    continue;
+                }
+                if (mineOneShallowStone(step, target, minable, skipped, checkpoint, watch, search, stone, feet, true)) {
+                    return true;
+                }
+            } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
+                // failTarget already logged from gatherCheckpoint; try the next stone.
             }
         }
         Pos soilStone = body.main().call(() -> Digging.shallowestSoilCoveredStone(body.live(), feet.x(), feet.y(), feet.z(),
             Digging.SHALLOW_COBBLE_COLUMN_RADIUS, Digging.SHALLOW_STONE_MAX_BELOW_FEET).orElse(null));
         if (soilStone != null && !skipped.contains(soilStone)) {
-            checkpoint.check();
-            return mineOneShallowStone(step, target, minable, skipped, checkpoint, watch, search, soilStone, feet, false);
+            try {
+                checkpoint.check();
+                return mineOneShallowStone(step, target, minable, skipped, checkpoint, watch, search, soilStone, feet,
+                    false);
+            } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
+                return false;
+            }
         }
         return false;
     }
@@ -642,6 +660,17 @@ public final class Gatherer {
     private boolean mineOneShallowStone(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
                                         Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
                                         Pos stone, Pos feet, boolean alreadyExposed) {
+        try {
+            return mineOneShallowStoneWork(step, target, minable, skipped, checkpoint, watch, search, stone, feet,
+                alreadyExposed);
+        } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
+            return false;
+        }
+    }
+
+    private boolean mineOneShallowStoneWork(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
+                                          Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
+                                          Pos stone, Pos feet, boolean alreadyExposed) {
         Pos approach = shallowApproach(stone, feet);
         if (!walkToGatherTarget(Goal.near(approach, 2.2), step, checkpoint, stone, watch, search, skipped)) {
             return false;
@@ -681,7 +710,7 @@ public final class Gatherer {
                 Digging.SHALLOW_STONE_MAX_BELOW_FEET, stillMinable));
             for (Pos next : vein) {
                 if (!skipped.contains(next)) {
-                    mineOneShallowStone(step, target, stillMinable, skipped, checkpoint, watch, search, next,
+                    mineOneShallowStoneWork(step, target, stillMinable, skipped, checkpoint, watch, search, next,
                         mover.feet(), true);
                     if (count(step.item()) >= target) {
                         break;
