@@ -11,6 +11,8 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
+import java.util.Arrays;
+import java.util.Comparator;
 
 /** Places one block the way a survival player does: reach, face, equip, right-click support. */
 public final class SurvivalPlace {
@@ -41,9 +43,16 @@ public final class SurvivalPlace {
         if (player.getEyeLocation().distance(target) > Goal.REACH) {
             return false;
         }
-        for (BlockFace face : FACES) {
+        Location eye = player.getEyeLocation();
+        BlockFace[] faces = facesTowardPlacement(eye.getX(), eye.getY(), eye.getZ(), target.getX(), target.getY(),
+            target.getZ());
+        for (BlockFace face : faces) {
             Block support = world.getBlockAt(cell.x() - face.getModX(), cell.y() - face.getModY(), cell.z() - face.getModZ());
-            if (!support.getType().isSolid()) {
+            Material supportType = support.getType();
+            if (supportType.isAir() || Blocks.passable(supportType)) {
+                continue;
+            }
+            if (!supportType.isSolid() && !Blocks.ground(supportType)) {
                 continue;
             }
             BlockFace toward = support.getFace(cell.block(world));
@@ -59,5 +68,20 @@ public final class SurvivalPlace {
             }
         }
         return false;
+    }
+
+    /**
+     * Support faces most aligned with the click line from the player's eyes toward {@code cell}
+     * center, so side and ceiling placements from inside a box work before unrelated faces.
+     */
+    static BlockFace[] facesTowardPlacement(double eyeX, double eyeY, double eyeZ, double targetX, double targetY,
+                                           double targetZ) {
+        double dx = targetX - eyeX;
+        double dy = targetY - eyeY;
+        double dz = targetZ - eyeZ;
+        BlockFace[] out = FACES.clone();
+        Arrays.sort(out, Comparator.comparingDouble(
+            face -> -(dx * face.getModX() + dy * face.getModY() + dz * face.getModZ())));
+        return out;
     }
 }

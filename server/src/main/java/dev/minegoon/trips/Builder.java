@@ -15,6 +15,7 @@ import dev.minegoon.world.Goal;
 import dev.minegoon.world.PlacementStand;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -36,7 +37,8 @@ public final class Builder {
     private static final int MAX_FILL = 512;
     private static final int MAX_FILL_PASSES = 12;
     private static final long SHELTER_BUDGET_MS = 120_000;
-    private static final long SHELTER_PLACE_WALK_CAP_MS = 3_000;
+    private static final long SHELTER_INTERIOR_WALK_CAP_MS = 1_500;
+    private static final long SHELTER_EXTERIOR_WALK_CAP_MS = 2_000;
     private static final long SHELTER_PREP_BUDGET_MS = 12_000;
     private static final long SHELTER_CLEAR_BUDGET_MS = 18_000;
     private static final int SHELTER_MAX_INTERIOR_MINES = 48;
@@ -69,22 +71,146 @@ public final class Builder {
         placeBlockAt(cell, material);
     }
 
-    private void placeShelterShellBlock(Pos cell, Material material, Checkpoint checkpoint) {
+    private void placeShelterShellBlock(Pos cell, Material material, Pos base, int radius, Checkpoint checkpoint) {
         clearShellObstruction(cell, material, checkpoint);
+        ensureShellPlacementSupport(cell, material, base, radius, checkpoint);
         stepOutOfPlacement(cell, checkpoint, true);
-        if (body.main().call(() -> inPlaceReach(cell)) && !body.main().call(() -> occupiesPlayer(cell))) {
-            try {
-                placeBlockAt(cell, material);
-                return;
-            } catch (ActionFailed fastMiss) {
-                if (!shelterPlacementRetryable(fastMiss)) {
-                    throw fastMiss;
-                }
-            }
+        if (tryShelterPlaceAtCell(cell, material, checkpoint)) {
+            return;
         }
-        walkToPlace(cell, checkpoint, true, SHELTER_PLACE_WALK_CAP_MS);
+        if (tryShelterPlaceFromInteriorStands(cell, material, base, radius, checkpoint)) {
+            return;
+        }
+        walkToPlace(cell, checkpoint, true, SHELTER_EXTERIOR_WALK_CAP_MS);
         clearShellObstruction(cell, material, checkpoint);
         placeBlockAt(cell, material);
+    }
+
+    private boolean tryShelterPlaceAtCell(Pos cell, Material material, Checkpoint checkpoint) {
+        if (!body.main().call(() -> inPlaceReach(cell)) || body.main().call(() -> occupiesPlayer(cell))) {
+            return false;
+        }
+        try {
+            placeBlockAt(cell, material);
+            return true;
+        } catch (ActionFailed fastMiss) {
+            if (!shelterPlacementRetryable(fastMiss)) {
+                throw fastMiss;
+            }
+            return false;
+        }
+    }
+
+    private boolean tryShelterPlaceFromInteriorStands(Pos cell, Material material, Pos base, int radius,
+                                                      Checkpoint checkpoint) {
+        List<Pos> stands = interiorFeetStands(base.x(), base.y(), base.z(), radius);
+        stands.sort(Comparator.comparingDouble(s -> s.distanceSquared(cell)));
+        for (Pos stand : stands) {
+            checkpoint.check();
+            if (!body.main().call(() -> interiorStandUsable(body.live(), stand, cell, base, radius))) {
+                continue;
+            }
+            Pos feet = mover.feet();
+            if (!feet.equals(stand)) {
+                if (!walkWithTimeCap(Goal.nearWithoutPillar(stand, 1.05), checkpoint, SHELTER_INTERIOR_WALK_CAP_MS)
+                    && !mover.stepTo(stand)) {
+                    continue;
+                }
+            }
+            if (tryShelterPlaceAtCell(cell, material, checkpoint)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void ensureShellPlacementSupport(Pos cell, Material material, Pos base, int radius, Checkpoint checkpoint) {
+        if (body.main().call(() -> shellHasSolidNeighbor(body.live(), cell))) {
+            return;
+        }
+        Pos below = cell.offset(0, -1, 0);
+        Material under = body.main().call(() -> body.live().type(below.x(), below.y(), below.z()));
+        if (!Blocks.passable(under) && under != Material.AIR) {
+            return;
+        }
+        clearShellObstruction(below, material, checkpoint);
+        try {
+            if (tryShelterPlaceAtCell(below, material, checkpoint)) {
+                return;
+            }
+            if (tryShelterPlaceFromInteriorStands(below, material, base, radius, checkpoint)) {
+                return;
+            }
+        } catch (ActionFailed ignored) {
+            // ring order or a later pass may provide side support
+        }
+    }
+
+    /** Interior feet positions (floor Y + 1) where the builder can stand inside the shell. */
+    static List<Pos> interiorFeetStands(int centerX, int floorY, int centerZ, int radius) {
+        int inner = radius - 1;
+        List<Pos> stands = new ArrayList<>();
+        for (int dx = -inner; dx <= inner; dx++) {
+            for (int dz = -inner; dz <= inner; dz++) {
+                stands.add(new Pos(centerX + dx, floorY + 1, centerZ + dz));
+            }
+        }
+        return stands;
+    }
+
+    static boolean interiorStandUsable(dev.minegoon.world.BlockReader live, Pos feet, Pos cell, Pos base, int radius) {
+        int inner = radius - 1;
+        int dx = feet.x() - base.x();
+        int dz = feet.z() - base.z();
+        if (Math.abs(dx) > inner || Math.abs(dz) > inner) {
+            return false;
+        }
+        if (feet.y() != base.y() + 1) {
+            return false;
+        }
+        if (feet.x() == cell.x() && feet.z() == cell.z() && (feet.y() == cell.y() || feet.y() == cell.y() + 1)) {
+            return false;
+        }
+        Material atFeet = live.type(feet.x(), feet.y(), feet.z());
+        if (!Blocks.passable(atFeet)) {
+            return false;
+        }
+        Material ground = live.type(feet.x(), feet.y() - 1, feet.z());
+        return !Blocks.passable(ground) && ground != Material.AIR;
+    }
+
+    static boolean shellHasSolidNeighbor(dev.minegoon.world.BlockReader live, Pos cell) {
+        int[][] offsets = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        for (int[] o : offsets) {
+            Material type = live.type(cell.x() + o[0], cell.y() + o[1], cell.z() + o[2]);
+            if (type != Material.AIR && !Blocks.passable(type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static double eyeToCellDistance(Pos feet, Pos cell) {
+        double ex = feet.x() + 0.5;
+        double ey = feet.y() + Goal.EYE_HEIGHT;
+        double ez = feet.z() + 0.5;
+        double tx = cell.x() + 0.5;
+        double ty = cell.y() + 0.5;
+        double tz = cell.z() + 0.5;
+        double ddx = tx - ex;
+        double ddy = ty - ey;
+        double ddz = tz - ez;
+        return Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz);
+    }
+
+    static boolean shellReachableFromInterior(Pos shellCell, int centerX, int floorY, int centerZ, int radius,
+                                            double reach) {
+        for (Pos feet : interiorFeetStands(centerX, floorY, centerZ, radius)) {
+            if (eyeToCellDistance(feet, shellCell) <= reach) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** When the in-reach shell fast path fails, walk to a better stand and try again. */
@@ -317,20 +443,27 @@ public final class Builder {
             throw new ActionFailed("shelter radius 2..6, height 2..6");
         }
         long deadline = System.currentTimeMillis() + SHELTER_BUDGET_MS;
+        final int[] placedCount = {0};
+        final int[] shellTotal = {0};
+        final List<Pos> pendingCells = new ArrayList<>();
+        final Pos[] baseRef = new Pos[1];
+        final String[] lastFail = new String[1];
         Checkpoint budget = () -> {
             checkpoint.check();
             if (System.currentTimeMillis() > deadline) {
-                throw new ActionFailed("shelter build budget exhausted after "
-                    + (SHELTER_BUDGET_MS / 1000) + "s");
+                throw shelterBudgetExhaustedNow(placedCount[0], shellTotal[0], pendingCells, baseRef[0], lastFail[0]);
             }
         };
         Pos base = body.main().call(() -> shelterBase(center));
+        baseRef[0] = base;
         List<Pos> shellOrder = ShelterBuild.cells(base.x(), base.y(), base.z(), radius, height);
         int shellCells = shellOrder.size();
+        shellTotal[0] = shellCells;
         ensureBlocks(material, budget, shellCells);
         long prepUntil = System.currentTimeMillis() + SHELTER_PREP_BUDGET_MS;
         clearBuildVolume(base, radius, height, prepUntil, budget);
         clearShelterInterior(base, radius, height, deadline, budget);
+        standInShelterInterior(base, radius, budget);
         int placed = 0;
         List<Pos> pending = new ArrayList<>();
         for (Pos cell : shellOrder) {
@@ -341,6 +474,9 @@ public final class Builder {
                 placed++;
             }
         }
+        placedCount[0] = placed;
+        pendingCells.clear();
+        pendingCells.addAll(pending);
         Map<Long, Integer> placeFailures = new HashMap<>();
         for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
             budget.check();
@@ -358,12 +494,16 @@ public final class Builder {
                 }
                 ensureBlocks(material, budget, shellCells - placed);
                 try {
-                    placeShelterShellBlock(cell, material, budget);
+                    placeShelterShellBlock(cell, material, base, radius, budget);
                     passPlaced++;
                     placed++;
+                    placedCount[0] = placed;
                     cells.remove();
                     placeFailures.remove(cellKey(cell));
+                    pendingCells.clear();
+                    pendingCells.addAll(pending);
                 } catch (ActionFailed skipped) {
+                    lastFail[0] = skipped.getMessage();
                     long key = cellKey(cell);
                     int fails = placeFailures.merge(key, 1, Integer::sum);
                     Material blocking = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
@@ -395,7 +535,40 @@ public final class Builder {
     }
 
     private Pos shelterBase(Pos feetCenter) {
-        return body.main().call(() -> flattestShelterFoot(body.live(), feetCenter, 4, 2));
+        return body.main().call(() -> flattestShelterFoot(body.live(), feetCenter, 3, 2));
+    }
+
+    private void standInShelterInterior(Pos base, int radius, Checkpoint checkpoint) {
+        Pos stand = new Pos(base.x(), base.y() + 1, base.z());
+        if (!walkWithTimeCap(Goal.nearWithoutPillar(stand, 1.2), checkpoint, 6_000)) {
+            mover.walk(Goal.near(stand, 2), checkpoint);
+        }
+    }
+
+    private ActionFailed shelterBudgetExhaustedNow(int placed, int shellCells, List<Pos> pending, Pos base,
+                                                   String lastFail) {
+        StringBuilder detail = new StringBuilder("shelter build budget exhausted after ")
+            .append(SHELTER_BUDGET_MS / 1000).append("s: placed ").append(placed).append("/").append(shellCells);
+        detail.append(", pending ").append(pending == null ? 0 : pending.size());
+        detail.append(", base ").append(base == null ? "?" : base);
+        if (pending != null) {
+            int samples = Math.min(2, pending.size());
+            for (int i = 0; i < samples; i++) {
+                Pos cell = pending.get(i);
+                Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+                detail.append(", pending[").append(i).append("]=").append(cell).append("(")
+                    .append(ItemSet.key(there)).append(")");
+            }
+        }
+        if (lastFail != null && !lastFail.isBlank()) {
+            detail.append(", last=").append(lastFail);
+        }
+        return new ActionFailed(detail.toString());
+    }
+
+    static boolean footWithinSearchRadius(Pos feetCenter, int candidateX, int candidateZ, int searchRadius) {
+        return Math.abs(candidateX - feetCenter.x()) <= searchRadius
+            && Math.abs(candidateZ - feetCenter.z()) <= searchRadius;
     }
 
     static Pos flattestShelterFoot(dev.minegoon.world.BlockReader live, Pos feetCenter, int searchRadius,
@@ -456,7 +629,7 @@ public final class Builder {
         int solid = 0;
         for (Pos cell : ShelterBuild.interiorCells(cx, cy, cz, radius, height)) {
             Material type = live.type(cell.x(), cell.y(), cell.z());
-            if (!type.isAir() && !Blocks.passable(type)) {
+            if (solidSoilColumn(type)) {
                 solid++;
             }
         }
@@ -469,9 +642,19 @@ public final class Builder {
             for (int dz = -radius; dz <= radius; dz++) {
                 for (int dy = 0; dy <= headroom; dy++) {
                     Material type = live.type(cx + dx, cy + dy, cz + dz);
-                    if (CropPlot.isFoliage(type) || Tag.LEAVES.isTagged(type) || type == Material.VINE
-                        || Tag.LOGS.isTagged(type)) {
+                    if (type == null || type == Material.AIR) {
+                        continue;
+                    }
+                    if (CropPlot.isFoliage(type) || type == Material.VINE) {
                         count++;
+                    } else {
+                        try {
+                            if (Tag.LEAVES.isTagged(type) || Tag.LOGS.isTagged(type)) {
+                                count++;
+                            }
+                        } catch (Throwable registryUnavailable) {
+                            // unit tests without a live server
+                        }
                     }
                 }
             }
@@ -623,12 +806,22 @@ public final class Builder {
 
     private static int soilSurfaceY(dev.minegoon.world.BlockReader live, int x, int z, int aroundY) {
         for (int y = aroundY + 1; y >= aroundY - 6; y--) {
-            Material type = live.type(x, y, z);
-            if (!Blocks.passable(type) && !Blocks.water(type)) {
+            if (solidSoilColumn(live.type(x, y, z))) {
                 return y;
             }
         }
         return Integer.MIN_VALUE;
+    }
+
+    private static boolean solidSoilColumn(Material type) {
+        if (type == null || type == Material.AIR) {
+            return false;
+        }
+        try {
+            return !Blocks.passable(type) && !Blocks.water(type);
+        } catch (Throwable registryUnavailable) {
+            return isNaturalTerrain(type) || type == Material.STONE;
+        }
     }
 
     private void ensureBlocks(Material material, Checkpoint checkpoint, int blocksStillNeeded) {
