@@ -152,14 +152,32 @@ public final class Hands {
     }
 
     private static void holdNonToolHand(Player player) {
-        PlayerInventory inventory = player.getInventory();
-        for (int slot = 0; slot < inventory.getStorageContents().length; slot++) {
-            ItemStack stack = inventory.getItem(slot);
-            if (nonDamageable(stack)) {
-                hold(player, slot);
-                return;
+        int slot = firstNonToolSlot(player.getInventory().getStorageContents());
+        if (slot >= 0) {
+            hold(player, slot);
+        }
+    }
+
+    /**
+     * Prefer main-storage slots when the hotbar is full of tools so clearing vines
+     * does not leave a pickaxe in the main hand.
+     */
+    static int firstNonToolSlot(ItemStack[] storage) {
+        return firstNonToolSlot(storage.length, slot -> nonDamageable(storage[slot]));
+    }
+
+    static int firstNonToolSlot(int length, java.util.function.IntPredicate nonDamageableSlot) {
+        for (int slot = HOTBAR; slot < length; slot++) {
+            if (nonDamageableSlot.test(slot)) {
+                return slot;
             }
         }
+        for (int slot = 0; slot < HOTBAR && slot < length; slot++) {
+            if (nonDamageableSlot.test(slot)) {
+                return slot;
+            }
+        }
+        return -1;
     }
 
     /** Puts {@code material} in the main hand. Returns false when the helper has none. */

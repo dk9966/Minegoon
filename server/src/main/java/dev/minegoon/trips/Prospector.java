@@ -115,6 +115,13 @@ public final class Prospector {
         been.add(target);
     }
 
+    /** After this many failed cave-floor walks underground, dig toward fresh rock instead. */
+    static final int CAVE_WALK_TUNNEL_AFTER = 2;
+
+    static boolean shouldTunnelAfterCaveWalkFailures(int failures, boolean tunnelerArmed, int depthBelowSurface) {
+        return failures >= CAVE_WALK_TUNNEL_AFTER && tunnelerArmed && depthBelowSurface > BURIED;
+    }
+
     private final Knowledge knowledge;
     private final Lessons lessons;
     private final Mover mover;
@@ -284,6 +291,7 @@ public final class Prospector {
         private int places;
         private Pos pocketCenter;
         private int movesInPocket;
+        private int caveWalkFailures;
 
         private Search(String what, Find find, boolean shallowCobble) {
             this.what = what;
@@ -303,6 +311,7 @@ public final class Prospector {
             missesHere = 0;
             pocketCenter = null;
             movesInPocket = 0;
+            caveWalkFailures = 0;
         }
 
         /**
@@ -521,7 +530,7 @@ public final class Prospector {
             Comparator<Pos> down = worthTheWalk(feet, pos -> feet.y() - pos.y());
             openings.sort(down);
             List<Pos> deeper = openings.stream().filter(pos -> pos.y() <= feet.y() - 4).toList();
-            if (walkToFirst(deeper, checkpoint)) {
+            if (caveProspectWalk(deeper, checkpoint) || tunnelAfterFailedCaveWalks(checkpoint)) {
                 return true;
             }
             List<Pos> remembered = knownOpenings.stream()
@@ -529,17 +538,20 @@ public final class Prospector {
                 .filter(pos -> Math.hypot(pos.x() - feet.x(), pos.z() - feet.z()) <= OPENING_WITHIN)
                 .sorted(down)
                 .toList();
-            if (walkToFirst(remembered, checkpoint)) {
+            if (caveProspectWalk(remembered, checkpoint) || tunnelAfterFailedCaveWalks(checkpoint)) {
                 return true;
             }
-            if (walkToFirst(likelyMouths(feet), checkpoint)) {
+            if (caveProspectWalk(likelyMouths(feet), checkpoint) || tunnelAfterFailedCaveWalks(checkpoint)) {
                 return true;
             }
             if (!shallowCobble && find.best() != null && feet.y() > find.best() + 8 && digging()
                 && tunneler.down(Math.max(find.best(), feet.y() - STAIRS), STAIRS, checkpoint)) {
                 return true;
             }
-            return walkToFirst(openings, checkpoint);
+            if (tunnelAfterFailedCaveWalks(checkpoint)) {
+                return true;
+            }
+            return caveProspectWalk(openings, checkpoint);
         }
 
         /**
@@ -589,7 +601,10 @@ public final class Prospector {
             }
             List<Pos> lookouts = lookouts();
             int high = Math.max(feet.y(), find.best() + CAVERN_ABOVE);
-            return walkToFirst(vision.floors(find.low(), high, at -> nearest(lookouts, at), TARGETS), checkpoint);
+            if (caveProspectWalk(vision.floors(find.low(), high, at -> nearest(lookouts, at), TARGETS), checkpoint)) {
+                return true;
+            }
+            return tunnelAfterFailedCaveWalks(checkpoint);
         }
 
         /** Stairs down to the best height, then tunnels there. Not by hand. */
@@ -636,6 +651,45 @@ public final class Prospector {
             List<Pos> places = new ArrayList<>(been);
             places.add(mover.feet());
             return places;
+        }
+
+        private boolean caveProspectWalk(List<Pos> targets, Checkpoint checkpoint) {
+            if (targets.isEmpty()) {
+                return false;
+            }
+            if (walkToFirst(targets, checkpoint)) {
+                caveWalkFailures = 0;
+                return true;
+            }
+            caveWalkFailures++;
+            return false;
+        }
+
+        /**
+         * When cave mouths and floors are unreachable by walking, branch a tunnel at
+         * the ore band instead of pacing on ledges.
+         */
+        private boolean tunnelAfterFailedCaveWalks(Checkpoint checkpoint) {
+            Pos feet = mover.feet();
+            int depth = surface(feet) - feet.y();
+            if (!Prospector.shouldTunnelAfterCaveWalkFailures(caveWalkFailures, tunneler.armed(), depth)) {
+                return false;
+            }
+            log.info(who.get() + " cave walks failed " + caveWalkFailures + " times at " + feet + ", tunneling for "
+                + what);
+            caveWalkFailures = 0;
+            int bestY = find.best() != null ? find.best() : feet.y();
+            int low = find.low();
+            if (feet.y() > bestY + 4 && tunneler.down(Math.max(low, bestY), STAIRS, checkpoint)) {
+                return true;
+            }
+            if (feet.y() < low && tunneler.up(low, STAIRS, checkpoint)) {
+                return true;
+            }
+            if (movesOnRung > 0) {
+                tunneler.turn();
+            }
+            return tunneler.ahead(TUNNEL, checkpoint);
         }
 
         private boolean walkToFirst(List<Pos> targets, Checkpoint checkpoint) {

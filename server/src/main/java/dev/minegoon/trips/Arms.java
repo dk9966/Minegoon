@@ -95,6 +95,9 @@ final class Arms {
         double bestDamage = -1;
         double bestSpeed = -1;
         for (Material material : carried) {
+            if (!huntWeapon(material)) {
+                continue;
+            }
             Stats stats = TOOLS.get(material);
             if (stats == null) {
                 continue;
@@ -127,7 +130,7 @@ final class Arms {
      * was held, which resets the attack cooldown, so the caller waits a swing.
      */
     static boolean holdForHunt(Player player) {
-        return hold(player, material -> TOOLS.containsKey(material), true);
+        return hold(player, Arms::huntWeapon, true);
     }
 
     /** Puts the best sword or axe in the main hand. True when the hand changed. */
@@ -232,6 +235,15 @@ final class Arms {
             return damage > bestDamage;
         }
         return speed > bestSpeed;
+    }
+
+    /** Swords and axes may be equipped for combat or hunting; never pickaxes, shovels, or hoes. */
+    static boolean combatWeapon(Material material) {
+        return melee(material);
+    }
+
+    private static boolean huntWeapon(Material material) {
+        return melee(material);
     }
 
     private static boolean melee(Material material) {

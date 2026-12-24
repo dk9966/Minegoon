@@ -150,7 +150,7 @@ public final class Gatherer {
                 List<Pos> found = vision.blocks(minable, MAX_CANDIDATES,
                     takeable(skipped, step.ripe(), shallowCobble).and(candidate -> search.reachable(candidate.pos()))
                         .and(this::ironOreHeightOk).and(candidate -> shallowStoneFor(step, candidate)));
-                found.sort(Comparator.comparingDouble(this::gatherCandidateScore));
+                found.sort(Comparator.comparingDouble(p -> gatherCandidateScore(p, shallowCobble)));
                 candidates.addAll(found);
                 minedSinceLook = 0;
                 Pos side = sideOre(step.blocks(), skipped);
@@ -548,15 +548,49 @@ public final class Gatherer {
                 && (!ripe || mature(view, pos))
                 && body.policy().mayBreak(view, pos.x(), pos.y(), pos.z())
                 && !Digging.floodsIfOpened(view, pos.x(), pos.y(), pos.z())
-                && (!rejectOffshoreStone || !Digging.offshoreStone(view, pos.x(), pos.y(), pos.z()));
+                && (!rejectOffshoreStone || !Digging.offshoreStone(view, pos.x(), pos.y(), pos.z()))
+                && (!rejectOffshoreStone || sunlitStone(view, pos));
         };
     }
 
-    private double gatherCandidateScore(Pos block) {
+    private static final int[][] SKY_FACE = {
+        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
+    };
+
+    private static boolean sunlitStone(WorldView view, Pos pos) {
+        if (view.skyLight(pos.x(), pos.y(), pos.z()) >= 12) {
+            return true;
+        }
+        for (int[] face : SKY_FACE) {
+            if (view.skyLight(pos.x() + face[0], pos.y() + face[1], pos.z() + face[2]) >= 12) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private double gatherCandidateScore(Pos block, boolean preferSunlit) {
         return body.main().call(() -> {
             BlockReader live = body.live();
-            return block.distanceSquared(mover.feet()) + Digging.gatherSortPenalty(live, block.x(), block.y(), block.z());
+            double score = block.distanceSquared(mover.feet()) + Digging.gatherSortPenalty(live, block.x(), block.y(), block.z());
+            if (preferSunlit && !sunlitAt(block)) {
+                score += 80_000;
+            }
+            return score;
         });
+    }
+
+    private boolean sunlitAt(Pos block) {
+        var world = body.player().getWorld();
+        if (world.getBlockAt(block.x(), block.y(), block.z()).getLightFromSky() >= 12) {
+            return true;
+        }
+        for (int[] face : SKY_FACE) {
+            if (world.getBlockAt(block.x() + face[0], block.y() + face[1], block.z() + face[2]).getLightFromSky() >= 12) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

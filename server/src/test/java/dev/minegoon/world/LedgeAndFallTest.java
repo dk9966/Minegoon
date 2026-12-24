@@ -14,10 +14,11 @@ class LedgeAndFallTest {
     assertTrue(Goal.near(at, 2.5).reached(new EmptyReader(), at));
   }
 
-  /** Mover/LedgeGuard and path execution share the same drop depth threshold. */
+  /** Path pacing slows at three blocks; ledges block where fall damage begins. */
   @Test
-  void steepDropThresholdMatchesCaveSafetyGuard() {
+  void ledgeGuardBlocksWhereFallDamageStarts() {
     assertEquals(3, CaveSafety.GUARD_DROP);
+    assertEquals(4, LedgeGuard.STEEP_DROP_BLOCKS);
   }
 
   private static final class EmptyReader implements BlockReader {

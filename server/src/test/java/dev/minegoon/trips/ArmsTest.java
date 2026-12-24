@@ -1,6 +1,7 @@
 package dev.minegoon.trips;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,9 +22,17 @@ class ArmsTest {
     void huntingTakesTheToolThatFinishesACowSoonest() {
         assertEquals(Material.STONE_SWORD, Arms.bestHunt(List.of(Material.STONE_AXE, Material.STONE_SWORD)));
         assertEquals(Material.COPPER_SWORD, Arms.bestHunt(List.of(Material.COPPER_SWORD, Material.STONE_PICKAXE)));
-        assertEquals(Material.IRON_PICKAXE, Arms.bestHunt(List.of(Material.WOODEN_PICKAXE, Material.IRON_PICKAXE)));
-        assertEquals(Material.DIAMOND_PICKAXE,
-            Arms.bestHunt(List.of(Material.STONE_AXE, Material.DIAMOND_PICKAXE)));
+        assertNull(Arms.bestHunt(List.of(Material.WOODEN_PICKAXE, Material.IRON_PICKAXE)));
+        assertEquals(Material.STONE_AXE, Arms.bestHunt(List.of(Material.STONE_AXE, Material.DIAMOND_PICKAXE)));
+    }
+
+    @Test
+    void pickaxesShovelsAndHoesAreNeverCombatWeapons() {
+        assertFalse(Arms.combatWeapon(Material.WOODEN_PICKAXE));
+        assertFalse(Arms.combatWeapon(Material.IRON_SHOVEL));
+        assertFalse(Arms.combatWeapon(Material.DIAMOND_HOE));
+        assertTrue(Arms.combatWeapon(Material.IRON_SWORD));
+        assertTrue(Arms.combatWeapon(Material.STONE_AXE));
     }
 
     @Test

@@ -248,7 +248,8 @@ public final class Fighter {
         boolean shield = self.getInventory().contains(Material.SHIELD)
             || self.getInventory().getItemInOffHand().getType() == Material.SHIELD;
         boolean easy = self.getWorld().getDifficulty() == Difficulty.EASY;
-        boolean wins = Bestiary.wins(Bestiary.strength(self),
+        boolean armed = Arms.carryingMelee(self);
+        boolean wins = armed && Bestiary.wins(Bestiary.strength(self),
             ordered.stream().map(Bestiary.Foe::of).toList(), shield, easy);
         boolean pillar = Placer.throwaways(self) >= 2 && !self.isInWater() && ordered.stream().noneMatch(foe -> {
             Bestiary.Kind kind = Bestiary.of(foe);
@@ -925,14 +926,13 @@ public final class Fighter {
     }
 
     /**
-     * The best sword or axe for a fight, into the main hand. With neither, the
-     * best tool for a hunt, so a swing is never a bare hand while a pickaxe is
-     * sitting in the inventory. False when it carries nothing that hits. Main thread.
+     * The best sword or axe for a fight, into the main hand. With neither, bare
+     * hands — never a pickaxe, shovel, or hoe, which only wear out for tiny damage.
+     * Main thread.
      */
     public static boolean wield(Player self) {
         if (Arms.carryingMelee(self)) {
-            Arms.holdBestMelee(self);
-            return true;
+            return Arms.holdBestMelee(self);
         }
         return Arms.holdForHunt(self);
     }
