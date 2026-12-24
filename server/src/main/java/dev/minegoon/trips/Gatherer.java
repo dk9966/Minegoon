@@ -134,6 +134,7 @@ public final class Gatherer {
         int minedSinceLook = 0;
         Set<Material> minable = body.main().call(() -> harvestTargets(step));
         boolean toppedUpCaveBlocks = false;
+        Set<UUID> failedGatherDrops = new HashSet<>();
         if (Digging.wantsShallowCobbleGather(step.blocks())
             && shallowSurfaceStonePass(step, target, minable, skipped, checkpoint, watch, search)) {
             minedSinceLook++;
@@ -144,6 +145,9 @@ public final class Gatherer {
             watch.noteItemCount(count(step.item()));
             if (!toppedUpCaveBlocks && maybeTopUpCaveBuildingBlocksUnderground(step)) {
                 toppedUpCaveBlocks = true;
+            }
+            if (count(step.item()) < target) {
+                collectLooseGatherDrops(step, failedGatherDrops, checkpoint);
             }
             minable = body.main().call(() -> harvestTargets(step));
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
@@ -220,7 +224,7 @@ public final class Gatherer {
                 search.found();
                 vision.touched(block);
                 body.main().sleep(10);
-                pickup.collect(block, 4, checkpoint);
+                pickup.collect(block, 4, checkpoint, step.item());
                 watch.noteItemCount(count(step.item()));
                 if (count(step.item()) <= beforeMine) {
                     noteNonProductiveMine(block, mined.type(), mined.held(), mined.mineMs(), search, skipped,
@@ -243,6 +247,15 @@ public final class Gatherer {
 
     private static String mineFailureReason(Receipt dug) {
         return "mine failed: " + dug.reason();
+    }
+
+    private void collectLooseGatherDrops(Step.Gather step, Set<UUID> failedDrops, Checkpoint checkpoint) {
+        pickup.collectLoose(step.item(), mover.feet(), failedDrops, checkpoint);
+    }
+
+    /** Failed loose-drop UUIDs must not be retried every gather-loop tick. */
+    static boolean shouldSkipFailedGatherDrop(UUID dropId, Set<UUID> failedDrops) {
+        return failedDrops.contains(dropId);
     }
 
     private record MinedBlock(Material type, Material held, long mineMs, Receipt dug) {
@@ -937,7 +950,7 @@ public final class Gatherer {
         skipped.add(stone);
         vision.touched(stone);
         body.main().sleep(10);
-        pickup.collect(stone, 6, checkpoint);
+        pickup.collect(stone, 6, checkpoint, step.item());
         if (count(step.item()) <= before) {
             noteNonProductiveMine(stone, mined.type(), mined.held(), mined.mineMs(), search, skipped, checkpoint,
                 watch);
