@@ -12,6 +12,7 @@ import dev.minegoon.world.Pos;
 import dev.minegoon.world.path.Air;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -345,7 +346,6 @@ public final class Reflexes {
     }
 
     private void fight(Player player) {
-        Fighter.wield(player);
         double reach = recentlyHurt(player) ? RANGED_FIGHT_RANGE : FIGHT_RANGE;
         AbstractSkeleton archer = nearestArcher(player, reach + 2);
         if (archer != null && reach(archer, player) > FIGHT_RANGE
@@ -356,32 +356,47 @@ public final class Reflexes {
                 return;
             }
         }
+        Optional<LivingEntity> enemy = nearestMeleeFoe(player, reach);
+        if (enemy.isEmpty()) {
+            return;
+        }
         if (player.getAttackCooldown() < READY) {
             return;
         }
+        LivingEntity foe = enemy.get();
+        Look.at(player, foe.getBoundingBox().getCenter().toLocation(player.getWorld()));
+        // Mid-bite the off hand holds the food, so arming waits for the bite to end.
+        if (!player.hasActiveItem()) {
+            Material held = player.getInventory().getItemInMainHand().getType();
+            Fighter.arm(player);
+            // A swap restarts the attack charge, so the weapon swings on a later tick.
+            if (player.getInventory().getItemInMainHand().getType() != held) {
+                return;
+            }
+        }
+        player.attack(foe);
+        player.swingMainHand();
+    }
+
+    /**
+     * Hostile in melee range worth reflex swings. Package-visible for unit tests — when
+     * empty, {@link #fight(Player)} must not call {@link Fighter#wield} or swap tools.
+     */
+    static Optional<LivingEntity> nearestMeleeFoe(Player player, double reach) {
         org.bukkit.World fightWorld = player.getWorld();
-        player.getNearbyEntities(reach, reach, reach).stream()
+        return player.getNearbyEntities(reach, reach, reach).stream()
             .filter(entity -> entity.getWorld().equals(fightWorld))
             .filter(entity -> entity instanceof LivingEntity && Bestiary.hostileTo(player, entity))
             .map(LivingEntity.class::cast)
             .filter(foe -> huntingMe(player, foe) || reach(foe, player) <= FIGHT_RANGE)
             .filter(player::hasLineOfSight)
-            .min(Comparator.comparingDouble(enemy -> dev.minegoon.world.WorldLocations
-                .distanceOrInfinite(enemy.getLocation(), player.getLocation())))
-            .ifPresent(enemy -> {
-                Look.at(player, enemy.getBoundingBox().getCenter().toLocation(player.getWorld()));
-                // Mid-bite the off hand holds the food, so arming waits for the bite to end.
-                if (!player.hasActiveItem()) {
-                    Material held = player.getInventory().getItemInMainHand().getType();
-                    Fighter.arm(player);
-                    // A swap restarts the attack charge, so the weapon swings on a later tick.
-                    if (player.getInventory().getItemInMainHand().getType() != held) {
-                        return;
-                    }
-                }
-                player.attack(enemy);
-                player.swingMainHand();
-            });
+            .min(Comparator.comparingDouble(foe -> dev.minegoon.world.WorldLocations
+                .distanceOrInfinite(foe.getLocation(), player.getLocation())));
+    }
+
+    /** True when reflex fight logic may equip a melee weapon this tick. */
+    static boolean shouldEquipMeleeForFight(Optional<LivingEntity> meleeFoe, boolean shieldingArcher) {
+        return shieldingArcher || meleeFoe.isPresent();
     }
 
     private static boolean huntingMe(Player self, LivingEntity entity) {

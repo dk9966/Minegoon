@@ -391,8 +391,10 @@ public final class Gatherer {
         };
         try {
             topUpCaveBuildingBlocks(step, capped, Set.of());
-        } catch (ActionFailed ignored) {
-            // Partial top-up still helps bridging; wall-ore targets keep their own watch budget.
+        } catch (ActionFailed cap) {
+            if (!"cave block top-up time cap".equals(cap.getMessage())) {
+                throw cap;
+            }
         }
         int after = body.main().call(() -> BuildingBlocks.countInInventory(body.player()));
         LOG.info(body.main().call(() -> body.player().getName()) + " cave block top-up: now holding " + after
