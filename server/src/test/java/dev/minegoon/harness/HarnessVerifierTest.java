@@ -75,6 +75,24 @@ class HarnessVerifierTest {
     }
 
     @Test
+    void bridgeRejectsStoneYardAndCanopyWithoutPlacedDeck() {
+        GridProbe world = new GridProbe();
+        int ay = 68;
+        int floorY = ay - 1;
+        for (int x = -5; x <= 5; x++) {
+            for (int z = -5; z <= 5; z++) {
+                if ((x + z) % 2 == 0) {
+                    world.put(x, floorY, z, Material.STONE);
+                    world.put(x, floorY - 1, z, Material.AIR);
+                }
+                world.put(x, floorY + 2, z, Material.OAK_LEAVES);
+                world.put(x, floorY + 1, z, Material.AIR);
+            }
+        }
+        assertFalse(HarnessVerifier.bridgeErrors(world, 0, ay, 0).isEmpty());
+    }
+
+    @Test
     void bridgeAcceptsSouthSpanWhenEastIsFlat() {
         GridProbe world = new GridProbe();
         int ax = 0;
