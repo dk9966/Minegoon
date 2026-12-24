@@ -34,8 +34,10 @@ public final class Builder {
     private static final int MAX_FILL = 512;
     private static final int MAX_FILL_PASSES = 12;
     private static final long SHELTER_BUDGET_MS = 90_000;
-    private static final long SHELTER_CLEAR_BUDGET_MS = 25_000;
-    private static final int SHELTER_MAX_INTERIOR_MINES = 14;
+    private static final long SHELTER_PREP_BUDGET_MS = 20_000;
+    private static final long SHELTER_CLEAR_BUDGET_MS = 12_000;
+    private static final int SHELTER_MAX_INTERIOR_MINES = 10;
+    private static final int SHELTER_MAX_FOLIAGE_CLEARS = 12;
     private static final long BRIDGE_BUDGET_MS = 60_000;
     private static final int SHELTER_RADIUS = 3;
     private static final int SHELTER_HEIGHT = 3;
@@ -225,8 +227,8 @@ public final class Builder {
         List<List<Pos>> layers = ShelterBuild.layers(base.x(), base.y(), base.z(), radius, height);
         int shellCells = layers.stream().mapToInt(List::size).sum();
         ensureBlocks(material, budget, shellCells);
-        clearFootprint(base, radius, budget);
-        clearShelterInterior(base, radius, height, deadline, budget);
+        long prepUntil = System.currentTimeMillis() + SHELTER_PREP_BUDGET_MS;
+        clearFootprint(base, radius, prepUntil, budget);
         int placed = 0;
         String lastFail = null;
         for (List<Pos> layer : layers) {
@@ -263,6 +265,9 @@ public final class Builder {
                 throw new ActionFailed("shelter incomplete at " + pending.getFirst() + " (" + pending.size()
                     + " cells left, " + placed + " placed): " + detail);
             }
+        }
+        if (System.currentTimeMillis() < deadline - 5_000) {
+            clearShelterInterior(base, radius, height, deadline, budget);
         }
         verifyShelter(base, radius, height, material);
         return placed;
@@ -320,7 +325,7 @@ public final class Builder {
     }
 
     private void clearShelterInterior(Pos base, int radius, int height, long shellDeadline, Checkpoint shellBudget) {
-        long clearUntil = Math.min(System.currentTimeMillis() + SHELTER_CLEAR_BUDGET_MS, shellDeadline - 60_000);
+        long clearUntil = Math.min(System.currentTimeMillis() + SHELTER_CLEAR_BUDGET_MS, shellDeadline - 8_000);
         if (clearUntil <= System.currentTimeMillis()) {
             return;
         }
@@ -402,12 +407,28 @@ public final class Builder {
         return Integer.MIN_VALUE;
     }
 
-    private void clearFootprint(Pos base, int radius, Checkpoint checkpoint) {
+    private void clearFootprint(Pos base, int radius, long prepUntil, Checkpoint checkpoint) {
+        int cleared = 0;
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
+                if (System.currentTimeMillis() >= prepUntil || cleared >= SHELTER_MAX_FOLIAGE_CLEARS) {
+                    return;
+                }
                 Pos above = base.offset(dx, 1, dz);
-                clearBlockingFoliage(above, checkpoint);
+                checkpoint.check();
+                if (tryClearBlockingFoliage(above, checkpoint)) {
+                    cleared++;
+                }
             }
+        }
+    }
+
+    private boolean tryClearBlockingFoliage(Pos cell, Checkpoint checkpoint) {
+        try {
+            clearBlockingFoliage(cell, checkpoint);
+            return true;
+        } catch (ActionFailed failed) {
+            return false;
         }
     }
 
@@ -751,8 +772,10 @@ public final class Builder {
             ? cell.offset(0, 0, 1)
             : feet;
         Goal asideGoal = noPillar ? Goal.nearWithoutPillar(aside, 2) : Goal.near(aside, 2);
-        if (!mover.walk(asideGoal, checkpoint)) {
-            throw new ActionFailed("could not step out of the way to place at " + cell);
+        if (!walkWithTimeCap(asideGoal, checkpoint, 4_000)) {
+            if (!mover.stepTo(aside)) {
+                throw new ActionFailed("could not step out of the way to place at " + cell);
+            }
         }
     }
 
@@ -763,6 +786,21 @@ public final class Builder {
         }
         Pos feet = Pos.of(player.getLocation());
         return feet.x() == cell.x() && feet.y() == cell.y() && feet.z() == cell.z();
+    }
+
+    private boolean walkWithTimeCap(Goal goal, Checkpoint checkpoint, long maxMs) {
+        long deadline = System.currentTimeMillis() + maxMs;
+        Checkpoint capped = () -> {
+            checkpoint.check();
+            if (System.currentTimeMillis() > deadline) {
+                throw new ActionFailed("walk timed out toward " + goal.focus());
+            }
+        };
+        try {
+            return mover.walk(goal, capped);
+        } catch (ActionFailed timedOut) {
+            return false;
+        }
     }
 
     private void clearBlockingFoliage(Pos cell, Checkpoint checkpoint) {
@@ -806,7 +844,7 @@ public final class Builder {
             return;
         }
         Goal reach = noPillar ? Goal.nearWithoutPillar(stand, 1.4) : Goal.near(stand, 1.4);
-        if (!mover.walk(reach, checkpoint)) {
+        if (!walkWithTimeCap(reach, checkpoint, 8_000)) {
             throw new ActionFailed("could not reach " + cell + " to place a block");
         }
         if (!body.main().call(() -> inPlaceReach(cell))) {

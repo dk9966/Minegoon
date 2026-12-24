@@ -37,6 +37,8 @@ public final class Homecoming {
     private static final long STUCK_MS = 2000;
     private static final long STALL_SAMPLE_MS = 3_000;
     private static final double STALL_MIN_MOVE = 2.0;
+    private static final long FOLLOW_LEG_MS = 3_500;
+    private static final long TARGET_REFRESH_MS = 1_500;
     private static final int MAX_LEGS = 6;
     private static final int MAX_CLIMB_LEGS = 48;
     private static final int CLIMB = 32;
@@ -99,18 +101,25 @@ public final class Homecoming {
         Pos lastFeet = body.main().call(() -> Pos.of(body.player().getLocation()));
         Pos stallSampleFeet = lastFeet;
         long stallSampleAt = System.currentTimeMillis();
+        long lastTargetQuery = 0;
+        Pos liveAim = lastFeet;
         while (continueWhile.getAsBoolean() && System.currentTimeMillis() < deadline) {
             checkpoint.check();
             if (Thread.currentThread().isInterrupted()) {
                 Thread.currentThread().interrupt();
                 throw new MainThread.Cancelled();
             }
-            Location target = body.main().call(() -> {
-                Entity entity = Bukkit.getEntity(entityId);
-                return entity != null && entity.isValid() ? entity.getLocation() : null;
-            });
-            if (target == null) {
-                throw new ActionFailed("lost sight of the entity to follow");
+            long now = System.currentTimeMillis();
+            if (now - lastTargetQuery >= TARGET_REFRESH_MS) {
+                Location target = body.main().call(() -> {
+                    Entity entity = Bukkit.getEntity(entityId);
+                    return entity != null && entity.isValid() ? entity.getLocation() : null;
+                });
+                if (target == null) {
+                    throw new ActionFailed("lost sight of the entity to follow");
+                }
+                liveAim = Pos.of(target);
+                lastTargetQuery = now;
             }
             Pos feet = body.main().call(() -> Pos.of(body.player().getLocation()));
             if (!feet.equals(lastFeet)) {
@@ -120,7 +129,7 @@ public final class Homecoming {
                 lastFeet = feet;
                 lastProgress = System.currentTimeMillis();
             }
-            Pos aim = Pos.of(target);
+            Pos aim = liveAim;
             double distSq = distanceSquared(feet, aim);
             double separation = Math.sqrt(distSq);
             double goalRadius = Math.max(1.2, within - 2.5);
@@ -132,7 +141,6 @@ public final class Homecoming {
                 body.main().sleep(1);
                 continue;
             }
-            long now = System.currentTimeMillis();
             double stallMoved = Math.sqrt(distanceSquared(feet, stallSampleFeet));
             if (followStallDetected(stallMoved, now - stallSampleAt, separation, within)) {
                 recoverFromFollowStall(aim, within, checkpoint);
@@ -150,14 +158,18 @@ public final class Homecoming {
             boolean stuck = now - lastProgress >= STUCK_MS;
             if (farBehind || stuck || separation > SPRINT_IF_FARTHER) {
                 body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, false, true)));
-                chaseDirect(aim, goalRadius, checkpoint);
+                if (!chaseDirect(aim, goalRadius, checkpoint)) {
+                    recoverFromFollowStall(aim, within, checkpoint);
+                }
                 lastProgress = System.currentTimeMillis();
                 lastFeet = mover.feet();
                 continue;
             }
-            Pos legAim = horizon(feet, aim, farBehind ? within + 1 : CHASE_HORIZON);
+            Pos legAim = horizon(feet, aim, CHASE_HORIZON);
             if (!chaseLeg(legAim, aim, goalRadius, entityId, checkpoint)) {
-                chaseDirect(aim, goalRadius, checkpoint);
+                if (!chaseDirect(aim, goalRadius, checkpoint)) {
+                    recoverFromFollowStall(aim, within, checkpoint);
+                }
             }
             Pos moved = mover.feet();
             if (!moved.equals(lastFeet)) {
@@ -207,12 +219,12 @@ public final class Homecoming {
             }
         };
         try {
-            return mover.walk(step, retarget);
+            return walkToward(locked, goalRadius, retarget, FOLLOW_LEG_MS);
         } catch (ActionFailed offCourse) {
             if ("retarget".equals(offCourse.getMessage())) {
                 return false;
             }
-            throw offCourse;
+            return false;
         }
     }
 
@@ -257,19 +269,41 @@ public final class Homecoming {
         });
     }
 
-    private void chaseDirect(Pos aim, double goalRadius, Checkpoint checkpoint) {
-        if (mover.walk(Goal.nearWithoutPillar(aim, goalRadius), checkpoint)) {
-            return;
+    private boolean walkToward(Pos aim, double radius, Checkpoint outer, long maxMs) {
+        long deadline = System.currentTimeMillis() + maxMs;
+        Checkpoint leg = () -> {
+            outer.check();
+            if (System.currentTimeMillis() > deadline) {
+                throw new ActionFailed("follow leg timed out");
+            }
+        };
+        try {
+            if (mover.walk(Goal.nearWithoutPillar(aim, radius), leg)) {
+                return true;
+            }
+            return mover.walk(Goal.horizontalNear(aim, radius + 1), leg);
+        } catch (ActionFailed failed) {
+            return false;
+        }
+    }
+
+    private boolean chaseDirect(Pos aim, double goalRadius, Checkpoint checkpoint) {
+        if (walkToward(aim, goalRadius, checkpoint, FOLLOW_LEG_MS)) {
+            return true;
         }
         int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         Pos feet = mover.feet();
         for (int[] d : dirs) {
             Pos tryCell = feet.offset(d[0], 0, d[1]);
             if (mover.stepTo(tryCell)) {
-                return;
+                return true;
+            }
+            if (mover.stepTo(feet.offset(d[0], 1, d[1]))) {
+                return true;
             }
         }
-        body.main().sleep(2);
+        body.main().sleep(1);
+        return false;
     }
 
     /** A short-horizon point toward {@code target}, at most {@code maxBlocks} away. */

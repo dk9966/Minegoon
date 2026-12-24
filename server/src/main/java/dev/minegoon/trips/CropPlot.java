@@ -167,20 +167,20 @@ public final class CropPlot {
         return body.main().call(() -> {
             PlotPatch best = null;
             double bestScore = Double.MAX_VALUE;
-            for (int dx = -searchRadius; dx <= searchRadius; dx++) {
-                for (int dz = -searchRadius; dz <= searchRadius; dz++) {
+            int reach = Math.max(searchRadius, patchRadius);
+            for (int dx = -reach; dx <= reach; dx++) {
+                for (int dz = -reach; dz <= reach; dz++) {
                     int x = tripFeet.x() + dx;
                     int z = tripFeet.z() + dz;
-                    int soilY = soilSurfaceY(body.live(), x, z, tripFeet.y());
-                    if (soilY == Integer.MIN_VALUE) {
+                    int waterY = soilSurfaceY(body.live(), x, z, tripFeet.y());
+                    if (waterY == Integer.MIN_VALUE) {
                         continue;
                     }
-                    Pos center = new Pos(x, soilY, z);
-                    PlotPatch candidate = patchAt(center, soilY, patchRadius, need, tripFeet.y());
+                    PlotPatch candidate = clusterAroundWater(body.live(), x, waterY, z, need, tripFeet.y());
                     if (candidate == null) {
                         continue;
                     }
-                    double score = patchScore(candidate, center);
+                    double score = patchScore(body.live(), candidate, tripFeet);
                     if (score < bestScore) {
                         bestScore = score;
                         best = candidate;
@@ -188,75 +188,100 @@ public final class CropPlot {
                 }
             }
             if (best == null) {
-                throw new ActionFailed("no flat dry plot with " + need + " tillable cells near " + tripFeet);
+                throw new ActionFailed("no dry plot with " + need + " hydrated tillable cells near " + tripFeet);
             }
             return best;
         });
     }
 
-    private PlotPatch patchAt(Pos center, int soilY, int radius, int need, int feetY) {
-        Material centerType = body.live().type(center.x(), center.y(), center.z());
-        if (centerType == Material.DIRT_PATH || Blocks.water(centerType)) {
+    /** Tillable cells within 4 blocks of a water hole whose Y can receive hydration from source at waterY. */
+    static PlotPatch clusterAroundWater(dev.minegoon.world.BlockReader live, int waterX, int waterY, int waterZ,
+                                        int need, int feetY) {
+        Material atHole = live.type(waterX, waterY, waterZ);
+        if (atHole == Material.DIRT_PATH || (Blocks.water(atHole) && atHole != Material.WATER)) {
             return null;
         }
-        if (hasFlowingWaterNear(center, 2)) {
+        if (flowingWaterNear(live, waterX, waterY, waterZ, 2)) {
             return null;
         }
+        Pos water = new Pos(waterX, waterY, waterZ);
         List<Pos> tillable = new ArrayList<>();
-        int minY = soilY;
-        int maxY = soilY;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                if (dx == 0 && dz == 0) {
+        for (int dx = -WATER_NEAR; dx <= WATER_NEAR; dx++) {
+            for (int dz = -WATER_NEAR; dz <= WATER_NEAR; dz++) {
+                if (chebyshev(dx, dz) > WATER_NEAR) {
                     continue;
                 }
-                int x = center.x() + dx;
-                int z = center.z() + dz;
-                int y = soilSurfaceY(body.live(), x, z, feetY);
-                if (y == Integer.MIN_VALUE) {
+                int x = waterX + dx;
+                int z = waterZ + dz;
+                int y = soilSurfaceY(live, x, z, feetY);
+                if (y == Integer.MIN_VALUE || !soilHydratesFromWater(y, waterY)) {
                     continue;
                 }
-                minY = Math.min(minY, y);
-                maxY = Math.max(maxY, y);
-                Material type = body.live().type(x, y, z);
+                if (dx == 0 && dz == 0 && Blocks.water(atHole)) {
+                    continue;
+                }
+                Material type = live.type(x, y, z);
                 if (!isTillableGround(type) || Blocks.water(type)) {
                     continue;
                 }
                 Pos above = new Pos(x, y + 1, z);
-                Material cover = body.live().type(above.x(), above.y(), above.z());
-                if (!cover.isAir() && !Blocks.passable(cover) && !isFoliage(cover)
-                    && cover != Material.SNOW && !Tag.REPLACEABLE.isTagged(cover)) {
+                Material cover = live.type(above.x(), above.y(), above.z());
+                if (cover != Material.AIR && !isFoliageOrReplaceable(cover)) {
                     continue;
                 }
                 tillable.add(new Pos(x, y, z));
             }
         }
-        if (maxY - minY > 1 || tillable.size() < need) {
+        if (tillable.size() < need) {
             return null;
         }
-        tillable.sort(Comparator.comparingDouble(p -> p.distanceSquared(center)));
-        return new PlotPatch(center, tillable);
+        tillable.sort(Comparator.comparingDouble(p -> p.distanceSquared(water)));
+        return new PlotPatch(water, tillable);
     }
 
-    private double patchScore(PlotPatch patch, Pos center) {
-        long leaves = patch.tillable().stream().filter(p -> {
-            Material above = body.live().type(p.x(), p.y() + 1, p.z());
-            return Tag.LEAVES.isTagged(above);
-        }).count();
-        return center.distanceSquared(patch.center()) + leaves * 2.0;
+    static boolean soilHydratesFromWater(int soilY, int waterY) {
+        return soilY == waterY || soilY == waterY + 1;
     }
 
-    private boolean hasFlowingWaterNear(Pos center, int radius) {
-        int y = center.y();
+    static int chebyshev(int dx, int dz) {
+        return Math.max(Math.abs(dx), Math.abs(dz));
+    }
+
+    private static boolean isFoliageOrReplaceable(Material cover) {
+        try {
+            return Blocks.passable(cover) || isFoliage(cover) || cover == Material.SNOW
+                || Tag.REPLACEABLE.isTagged(cover);
+        } catch (Throwable registryUnavailable) {
+            return isFoliage(cover) || cover == Material.SHORT_GRASS || cover == Material.TALL_GRASS;
+        }
+    }
+
+    private static boolean flowingWaterNear(dev.minegoon.world.BlockReader live, int cx, int cy, int cz, int radius) {
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
-                Material type = body.live().type(center.x() + dx, y, center.z() + dz);
+                Material type = live.type(cx + dx, cy, cz + dz);
                 if (Blocks.water(type) && type != Material.WATER) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private static double patchScore(dev.minegoon.world.BlockReader live, PlotPatch patch, Pos tripFeet) {
+        long leaves = patch.tillable().stream().filter(p -> {
+            Material above = live.type(p.x(), p.y() + 1, p.z());
+            try {
+                return Tag.LEAVES.isTagged(above);
+            } catch (Throwable registryUnavailable) {
+                return false;
+            }
+        }).count();
+        return tripFeet.distanceSquared(patch.center()) + leaves * 2.0;
+    }
+
+    private boolean hasFlowingWaterNear(Pos center, int radius) {
+        return flowingWaterNear(body.live(), center.x(), center.y(), center.z(), radius);
     }
 
     private Pos prepareWater(PlotPatch patch, Pos tripAnchor, PlotProgress progress, Checkpoint checkpoint) {
@@ -297,26 +322,7 @@ public final class CropPlot {
 
     private int plantAroundWater(Pos water, PlotPatch patch, int plots, Material seed, PlotProgress progress,
                                  Checkpoint checkpoint) {
-        int soilY = patch.center().y();
-        List<Pos> ring = new ArrayList<>();
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                if (dx == 0 && dz == 0) {
-                    continue;
-                }
-                int x = water.x() + dx;
-                int z = water.z() + dz;
-                int y = body.main().call(() -> soilSurfaceY(body.live(), x, z, soilY + 1));
-                if (y != soilY) {
-                    continue;
-                }
-                Material type = body.main().call(() -> body.live().type(x, y, z));
-                if (!isTillableGround(type) && type != Material.FARMLAND) {
-                    continue;
-                }
-                ring.add(new Pos(x, y, z));
-            }
-        }
+        List<Pos> ring = new ArrayList<>(patch.tillable());
         ring.sort(Comparator.comparingDouble(p -> p.distanceSquared(water)));
         int planted = 0;
         for (Pos soil : ring) {

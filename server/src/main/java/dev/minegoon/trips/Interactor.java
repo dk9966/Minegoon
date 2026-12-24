@@ -125,11 +125,20 @@ public final class Interactor {
         }
     }
 
+    private static final long BUCKET_ACTION_BUDGET_MS = 22_000;
+
     public void useBucket(Pos cell, boolean pour, Checkpoint checkpoint) {
+        long deadline = System.currentTimeMillis() + BUCKET_ACTION_BUDGET_MS;
+        Checkpoint budget = () -> {
+            checkpoint.check();
+            if (System.currentTimeMillis() > deadline) {
+                throw new ActionFailed("bucket action timed out near " + cell);
+            }
+        };
         if (pour) {
-            pourBucket(cell, checkpoint);
+            pourBucket(cell, budget);
         } else {
-            scoopBucket(cell, checkpoint);
+            scoopBucket(cell, budget);
         }
     }
 
@@ -179,7 +188,7 @@ public final class Interactor {
         if (held == null) {
             throw new ActionFailed("need a water or lava bucket to pour");
         }
-        if (!mover.walk(Goal.reach(cell), checkpoint)) {
+        if (!approachForBucket(cell, checkpoint)) {
             throw new ActionFailed("could not reach " + cell + " to pour");
         }
         int filledBefore = body.main().call(() -> bucketFilledCount());
@@ -195,6 +204,21 @@ public final class Interactor {
         if (filledAfter >= filledBefore || emptyAfter <= emptyBefore) {
             throw new ActionFailed("pouring at " + cell + " did not empty the bucket");
         }
+    }
+
+    private boolean approachForBucket(Pos cell, Checkpoint checkpoint) {
+        Goal[] tries = {
+            Goal.nearWithoutPillar(cell, 2.2),
+            Goal.near(cell, 2.2),
+            Goal.horizontalNear(cell, 2.5)
+        };
+        for (Goal goal : tries) {
+            checkpoint.check();
+            if (mover.walk(goal, checkpoint)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void pourAt(Pos cell, Material held, BlockFace face, boolean useOn) {
@@ -219,7 +243,7 @@ public final class Interactor {
         }
         int emptyBefore = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
         int filledBefore = body.main().call(() -> bucketFilledCount());
-        if (!mover.walk(Goal.reach(cell), checkpoint)) {
+        if (!approachForBucket(cell, checkpoint)) {
             throw new ActionFailed("could not reach " + cell + " to scoop");
         }
         boolean scooped = body.main().call(() -> {

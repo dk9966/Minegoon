@@ -2,6 +2,7 @@ package dev.minegoon.trips;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.minegoon.world.FarmlandHydration;
@@ -40,60 +41,69 @@ class CropPlotTest {
     }
 
     @Test
+    void clusterOnSlopedHillsideFindsHydratedCells() {
+        MoistGrid world = new MoistGrid();
+        int waterY = 67;
+        world.put(0, waterY, 0, Material.DIRT);
+        world.put(1, waterY, 0, Material.DIRT);
+        world.put(-1, waterY + 1, 0, Material.DIRT);
+        world.put(0, waterY + 1, 1, Material.DIRT);
+        world.put(1, waterY + 1, 1, Material.DIRT);
+        world.put(2, waterY + 2, 2, Material.DIRT);
+        CropPlot.PlotPatch patch = CropPlot.clusterAroundWater(world, 0, waterY, 0, 4, 70);
+        assertNotNull(patch);
+        assertTrue(patch.tillable().size() >= 4);
+        assertTrue(patch.tillable().stream().allMatch(p -> CropPlot.soilHydratesFromWater(p.y(), waterY)));
+    }
+
+    @Test
     void enoughMoistPlantedIgnoresUntilledPatchCells() {
-        try {
-            MoistGrid world = new MoistGrid();
-            int y = 64;
-            world.put(0, y, 0, Material.WATER);
-            List<Pos> planted = List.of(
-                new Pos(1, y, 0),
-                new Pos(-1, y, 0),
-                new Pos(0, y, 1),
-                new Pos(0, y, -1));
-            for (Pos soil : planted) {
-                world.put(soil.x(), soil.y(), soil.z(), Material.FARMLAND);
-            }
-            List<Pos> patchWithManyUntilled = new ArrayList<>(planted);
-            for (int dx = -3; dx <= 3; dx++) {
-                for (int dz = -3; dz <= 3; dz++) {
-                    if (dx == 0 && dz == 0) {
-                        continue;
-                    }
-                    Pos cell = new Pos(dx, y, dz);
-                    patchWithManyUntilled.add(cell);
-                    boolean plantedHere = planted.stream().anyMatch(p -> p.equals(cell));
-                    if (!plantedHere) {
-                        world.put(dx, y, dz, Material.DIRT);
-                    }
+        MoistGrid world = new MoistGrid();
+        int y = 64;
+        world.put(0, y, 0, Material.WATER);
+        List<Pos> planted = List.of(
+            new Pos(1, y, 0),
+            new Pos(-1, y, 0),
+            new Pos(0, y, 1),
+            new Pos(0, y, -1));
+        for (Pos soil : planted) {
+            world.put(soil.x(), soil.y(), soil.z(), Material.FARMLAND);
+        }
+        List<Pos> patchWithManyUntilled = new ArrayList<>(planted);
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                Pos cell = new Pos(dx, y, dz);
+                patchWithManyUntilled.add(cell);
+                boolean plantedHere = planted.stream().anyMatch(p -> p.equals(cell));
+                if (!plantedHere) {
+                    world.put(dx, y, dz, Material.DIRT);
                 }
             }
-            assertEquals(4, CropPlot.countMoistPlanted(world, planted));
-            assertTrue(CropPlot.enoughMoistPlanted(world, planted, 4));
-            assertFalse(CropPlot.enoughMoistPlanted(world, planted.subList(0, 2), 4));
-            assertEquals(4, CropPlot.countMoistPlanted(world, patchWithManyUntilled));
-        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
-            // Paper block-data registry is not bootstrapped in this JVM.
         }
+        assertTrue(FarmlandHydration.moist(world, 1, y, 0));
+        assertEquals(4, CropPlot.countMoistPlanted(world, planted));
+        assertTrue(CropPlot.enoughMoistPlanted(world, planted, 4));
+        assertFalse(CropPlot.enoughMoistPlanted(world, planted.subList(0, 2), 4));
+        assertEquals(4, CropPlot.countMoistPlanted(world, patchWithManyUntilled));
     }
 
     @Test
     void enoughMoistPlantedFailsWhenFarmlandDry() {
-        try {
-            MoistGrid world = new MoistGrid();
-            int y = 64;
-            List<Pos> planted = List.of(
-                new Pos(1, y, 0),
-                new Pos(2, y, 0),
-                new Pos(3, y, 0),
-                new Pos(4, y, 0));
-            for (Pos soil : planted) {
-                world.put(soil.x(), soil.y(), soil.z(), Material.FARMLAND);
-            }
-            assertFalse(CropPlot.enoughMoistPlanted(world, planted, 4));
-            assertEquals(0, CropPlot.countMoistPlanted(world, planted));
-        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
-            // Paper block-data registry is not bootstrapped in this JVM.
+        MoistGrid world = new MoistGrid();
+        int y = 64;
+        List<Pos> planted = List.of(
+            new Pos(1, y, 0),
+            new Pos(2, y, 0),
+            new Pos(3, y, 0),
+            new Pos(4, y, 0));
+        for (Pos soil : planted) {
+            world.put(soil.x(), soil.y(), soil.z(), Material.FARMLAND);
         }
+        assertFalse(CropPlot.enoughMoistPlanted(world, planted, 4));
+        assertEquals(0, CropPlot.countMoistPlanted(world, planted));
     }
 
     static final class MoistGrid implements dev.minegoon.world.BlockReader {

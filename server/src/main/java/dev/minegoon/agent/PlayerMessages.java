@@ -71,7 +71,36 @@ public final class PlayerMessages {
     }
 
     public static String missionStopped(Mission mission, String internalReason) {
-        return polishFinish("I couldn't finish " + mission.describe() + ": " + explainLimit(internalReason) + ".");
+        return polishFinish("I couldn't finish " + chatSubject(mission) + ": " + explainLimit(internalReason) + ".");
+    }
+
+    /** Short player-facing label; never the full quoted task prompt. */
+    static String chatSubject(Mission mission) {
+        if (mission == null) {
+            return "that";
+        }
+        String request = mission.request() == null ? "" : mission.request().trim();
+        String ack = naturalAck(request);
+        if (ack != null && ack.startsWith("On it — ")) {
+            String shortLabel = ack.substring("On it — ".length()).replaceAll("\\.$", "");
+            if (!shortLabel.isBlank() && shortLabel.length() <= 72) {
+                return shortLabel;
+            }
+        }
+        String lower = request.toLowerCase(Locale.ROOT);
+        if (lower.contains("shelter") || lower.contains("enclosed") && lower.contains("wall")) {
+            return "building the shelter";
+        }
+        if (lower.contains("follow") && lower.contains("marker")) {
+            return "keeping up with the marker";
+        }
+        if (lower.contains("wheat") || lower.contains("farmland") || lower.contains("till")) {
+            return "the farm plot";
+        }
+        if (request.length() <= 48 && !request.contains("\n")) {
+            return "\"" + request + "\"";
+        }
+        return "that";
     }
 
     public static String workStopped(String what, String internalReason) {
