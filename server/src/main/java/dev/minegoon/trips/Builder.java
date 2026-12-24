@@ -75,22 +75,17 @@ public final class Builder {
         placeBlockAt(cell, material);
     }
 
-    private void placeShelterShellBlock(Pos cell, Material material, Pos base, int radius, int height,
-                                      List<Pos> pending, Checkpoint checkpoint, boolean allowExteriorFallback) {
+    private void placeShelterShellBlock(Pos cell, Material material, Pos base, int radius, Checkpoint checkpoint,
+                                      boolean allowExteriorFallback) {
         clearShellObstruction(cell, material, checkpoint);
         ensureShellPlacementSupport(cell, material, base, radius, checkpoint);
         stepOutOfPlacement(cell, checkpoint, true);
-        if (tryShelterPlaceAtCell(cell, material, checkpoint)) {
+        InteriorPlaceResult interior = attemptInteriorPlacement(cell, material, base, radius, checkpoint);
+        if (interior.placed()) {
             return;
         }
-        if (tryShelterPlaceFromInteriorStands(cell, material, base, radius, checkpoint)) {
-            return;
-        }
-        int roofY = base.y() + height - 1;
-        boolean mayWalkOutside = mayUseExteriorFallback(pending, roofY, cell, allowExteriorFallback);
-        if (!mayWalkOutside) {
-            throw new ActionFailed(shelterInteriorDeferMessage(material, cell,
-                body.main().call(() -> place.lastFailure())));
+        if (!mayUseExteriorFallback(allowExteriorFallback)) {
+            throw new ActionFailed(shelterInteriorDeferMessage(material, cell, interior.lastSkip()));
         }
         walkToPlace(cell, checkpoint, true, SHELTER_EXTERIOR_WALK_CAP_MS);
         clearShellObstruction(cell, material, checkpoint);
@@ -107,22 +102,14 @@ public final class Builder {
     }
 
     /**
-     * Exterior placement only after every wall cell is placed (roof-only pending), so the bot
-     * is not trapped outside a 1-block-tall door.
+     * After an interior-only pass placed nothing, walk outside for any remaining shell cell,
+     * then return inside via {@link #returnToShelterInterior}.
      */
-    static boolean mayUseExteriorFallback(List<Pos> pending, int roofY, Pos cell, boolean allowExteriorFallback) {
-        if (!allowExteriorFallback) {
-            return false;
-        }
-        if (cell.y() < roofY) {
-            return false;
-        }
-        for (Pos left : pending) {
-            if (left.y() < roofY) {
-                return false;
-            }
-        }
-        return true;
+    static boolean mayUseExteriorFallback(boolean allowExteriorFallback) {
+        return allowExteriorFallback;
+    }
+
+    record InteriorPlaceResult(boolean placed, String lastSkip) {
     }
 
     private void returnToShelterInterior(Pos base, Checkpoint checkpoint) {
@@ -147,23 +134,72 @@ public final class Builder {
         }
     }
 
-    private boolean tryShelterPlaceFromInteriorStands(Pos cell, Material material, Pos base, int radius,
-                                                      Checkpoint checkpoint) {
+    private InteriorPlaceResult attemptInteriorPlacement(Pos cell, Material material, Pos base, int radius,
+                                                       Checkpoint checkpoint) {
+        String lastSkip = null;
+        if (!body.main().call(() -> inPlaceReach(cell))) {
+            lastSkip = "not in reach";
+        } else if (body.main().call(() -> occupiesPlayer(cell))) {
+            lastSkip = "occupies player";
+        } else {
+            try {
+                placeBlockAt(cell, material);
+                return new InteriorPlaceResult(true, null);
+            } catch (ActionFailed fastMiss) {
+                if (!shelterPlacementRetryable(fastMiss)) {
+                    throw fastMiss;
+                }
+                lastSkip = fastMiss.getMessage();
+                if (lastSkip == null || lastSkip.isBlank()) {
+                    lastSkip = body.main().call(() -> place.lastFailure());
+                }
+            }
+        }
         List<Pos> stands = body.main().call(
             () -> shelterInteriorStandCandidates(body.live(), base, radius, cell));
+        if (stands.isEmpty()) {
+            return new InteriorPlaceResult(false, lastSkip == null ? "no interior stands" : lastSkip);
+        }
         for (Pos stand : stands) {
             checkpoint.check();
             if (!body.main().call(() -> interiorStandUsable(body.live(), stand, cell, base, radius))) {
+                lastSkip = "no usable interior stand at " + stand;
                 continue;
             }
             if (!moveToInteriorStand(stand, checkpoint)) {
+                lastSkip = "could not reach stand " + stand;
                 continue;
             }
-            if (tryShelterPlaceAtCell(cell, material, checkpoint)) {
-                return true;
+            if (!body.main().call(() -> inPlaceReach(cell))) {
+                lastSkip = "not in reach from " + stand;
+                continue;
+            }
+            if (body.main().call(() -> occupiesPlayer(cell))) {
+                lastSkip = "occupies player at " + stand;
+                continue;
+            }
+            try {
+                placeBlockAt(cell, material);
+                return new InteriorPlaceResult(true, null);
+            } catch (ActionFailed fastMiss) {
+                if (!shelterPlacementRetryable(fastMiss)) {
+                    throw fastMiss;
+                }
+                lastSkip = fastMiss.getMessage();
+                if (lastSkip == null || lastSkip.isBlank()) {
+                    lastSkip = body.main().call(() -> place.lastFailure());
+                }
+                if (lastSkip == null || lastSkip.isBlank()) {
+                    lastSkip = "placement failed from " + stand;
+                }
             }
         }
-        return false;
+        return new InteriorPlaceResult(false, lastSkip);
+    }
+
+    private boolean tryShelterPlaceFromInteriorStands(Pos cell, Material material, Pos base, int radius,
+                                                      Checkpoint checkpoint) {
+        return attemptInteriorPlacement(cell, material, base, radius, checkpoint).placed();
     }
 
     private boolean moveToInteriorStand(Pos stand, Checkpoint checkpoint) {
@@ -619,7 +655,7 @@ public final class Builder {
         ensureBlocks(material, budget, shellCells);
         long prepUntil = System.currentTimeMillis() + SHELTER_PREP_BUDGET_MS;
         clearBuildVolume(base, radius, height, prepUntil, budget);
-        ensureCenterGround(base, material, budget);
+        ensureInteriorFloor(base, radius, material, budget);
         standInShelterInterior(base, radius, budget);
         clearShelterInterior(base, radius, height, deadline, budget, SHELTER_PRE_SHELL_INTERIOR_MINES);
         int placed = 0;
@@ -683,22 +719,34 @@ public final class Builder {
         return body.main().call(() -> flattestShelterFoot(body.live(), feetCenter, 3, radius, height, material));
     }
 
-    private void ensureCenterGround(Pos base, Material material, Checkpoint checkpoint) {
-        Pos under = base.offset(0, -1, 0);
-        boolean needsFloor = body.main().call(() -> !solidSoilColumn(body.live().type(under.x(), under.y(), under.z())));
-        if (!needsFloor) {
-            return;
+    static List<Pos> interiorFloorCells(int centerX, int floorY, int centerZ, int radius) {
+        int inner = radius - 1;
+        List<Pos> under = new ArrayList<>((inner * 2 + 1) * (inner * 2 + 1));
+        for (int dx = -inner; dx <= inner; dx++) {
+            for (int dz = -inner; dz <= inner; dz++) {
+                under.add(new Pos(centerX + dx, floorY - 1, centerZ + dz));
+            }
         }
-        clearShellObstruction(under, material, checkpoint);
-        if (tryPlaceCenterGround(under, material)) {
-            return;
-        }
-        walkWithTimeCap(Goal.near(base, 2.5), checkpoint, 2_000);
-        clearShellObstruction(under, material, checkpoint);
-        tryPlaceCenterGround(under, material);
+        return under;
     }
 
-    private boolean tryPlaceCenterGround(Pos under, Material material) {
+    private void ensureInteriorFloor(Pos base, int radius, Material material, Checkpoint checkpoint) {
+        for (Pos under : interiorFloorCells(base.x(), base.y(), base.z(), radius)) {
+            boolean needsFloor = body.main().call(() -> !solidSoilColumn(body.live().type(under.x(), under.y(), under.z())));
+            if (!needsFloor) {
+                continue;
+            }
+            clearShellObstruction(under, material, checkpoint);
+            if (tryPlaceFloorCell(under, material)) {
+                continue;
+            }
+            walkWithTimeCap(Goal.near(base, 2.5), checkpoint, 2_000);
+            clearShellObstruction(under, material, checkpoint);
+            tryPlaceFloorCell(under, material);
+        }
+    }
+
+    private boolean tryPlaceFloorCell(Pos under, Material material) {
         try {
             placeBlockAt(under, material);
             return true;
@@ -726,7 +774,7 @@ public final class Builder {
             }
             ensureBlocks(material, budget, shellCells - placed);
             try {
-                placeShelterShellBlock(cell, material, base, radius, height, pending, budget, allowExteriorFallback);
+                placeShelterShellBlock(cell, material, base, radius, budget, allowExteriorFallback);
                 passPlaced++;
                 placed++;
                 cells.remove();

@@ -108,12 +108,24 @@ class BuilderShelterPlacementTest {
     }
 
     @Test
-    void exteriorFallbackBlockedUntilWallsComplete() {
-        int roofY = 66;
-        List<Pos> pending = List.of(new Pos(1, roofY, 0), new Pos(2, 64, 0));
-        assertFalse(Builder.mayUseExteriorFallback(pending, roofY, new Pos(1, roofY, 0), true));
-        assertTrue(Builder.mayUseExteriorFallback(List.of(new Pos(1, roofY, 0)), roofY, new Pos(1, roofY, 0), true));
-        assertFalse(Builder.mayUseExteriorFallback(pending, roofY, new Pos(2, 64, 0), true));
+    void exteriorFallbackOnlyAfterInteriorPassStuck() {
+        assertFalse(Builder.mayUseExteriorFallback(false));
+        assertTrue(Builder.mayUseExteriorFallback(true));
+    }
+
+    @Test
+    void interiorFloorCellsCoverWholeStandingGrid() {
+        List<Pos> floor = Builder.interiorFloorCells(0, 70, 0, 2);
+        assertEquals(9, floor.size());
+        assertTrue(floor.contains(new Pos(-1, 69, -1)));
+        assertTrue(floor.contains(new Pos(1, 69, 1)));
+    }
+
+    @Test
+    void interiorDeferMessageIncludesSkipReason() {
+        String msg = Builder.shelterInteriorDeferMessage(Material.OAK_PLANKS, new Pos(-36, 70, -46),
+            "no usable interior stand at -34 69 -47");
+        assertTrue(msg.contains("from interior yet (no usable interior stand"));
     }
 
     @Test

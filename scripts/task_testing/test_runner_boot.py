@@ -22,7 +22,7 @@ class BootLabProfileSwitchTest(unittest.TestCase):
         ), mock.patch.object(
             lt, "install_jar"
         ), mock.patch.object(
-            lt, "write_lanes"
+            lt, "sync_lab_config"
         ), mock.patch.object(
             lt, "start_server"
         ), mock.patch.object(

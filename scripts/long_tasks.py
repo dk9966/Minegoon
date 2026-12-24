@@ -408,6 +408,13 @@ def rename_level(path: Path, name: str) -> None:
         handle.write(data)
 
 
+def sync_lab_config(path: Path) -> None:
+    """Always refresh the lab plugin config from git, then inject the lane list."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / "infra" / "lab-config.yml", path)
+    write_lanes(path)
+
+
 def write_lanes(path: Path) -> None:
     kept: list[str] = []
     skipping = False
@@ -936,7 +943,8 @@ def ensure_template(jar: Path) -> None:
     wipe_plugin_state(TEMPLATE)
     install_jar(TEMPLATE, jar)
     config = TEMPLATE / "plugins" / "Minegoon" / "config.yml"
-    if not config.exists() or "lab: true" not in config.read_text():
+    sync_lab_config(config)
+    if "lab: true" not in config.read_text():
         raise SystemExit("The practice config is missing lab: true, so reset would not work.")
 
     name = "minegoon-lab-template"
@@ -1536,7 +1544,7 @@ def main() -> None:
     wipe_plugin_state(data)
     restore(data, carried)
     install_jar(data, jar)
-    write_lanes(data / "plugins" / "Minegoon" / "config.yml")
+    sync_lab_config(data / "plugins" / "Minegoon" / "config.yml")
     disable_end(data / "bukkit.yml")
     (data / ".ready").unlink(missing_ok=True)
     STARTED.append((CONTAINER, data, SUITE_ENV))

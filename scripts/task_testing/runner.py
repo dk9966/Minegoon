@@ -112,7 +112,7 @@ def boot_lab(jar: Path, profile: WorldProfile, container: str = lt.CONTAINER) ->
     lt.wipe_plugin_state(data)
     lt.restore(data, carried)
     lt.install_jar(data, jar)
-    lt.write_lanes(data / "plugins" / "Minegoon" / "config.yml")
+    lt.sync_lab_config(data / "plugins" / "Minegoon" / "config.yml")
     apply_end_policy(data, profile)
     (data / ".ready").unlink(missing_ok=True)
     env = profile.compose_env()
