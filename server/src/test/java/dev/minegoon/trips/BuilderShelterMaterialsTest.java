@@ -21,6 +21,31 @@ class BuilderShelterMaterialsTest {
     }
 
     @Test
+    void flattestFootReturnsAirFloorAboveSoilNotSoilY() {
+        try {
+            RecordingReader world = new RecordingReader();
+            world.put(0, 69, 0, Material.GRASS_BLOCK);
+            Pos foot = Builder.flattestShelterFoot(world, new Pos(0, 70, 0), 2, 2, 3, Material.OAK_PLANKS);
+            assertEquals(70, foot.y());
+        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
+            // Paper block-data registry is not bootstrapped in this JVM.
+        }
+    }
+
+    @Test
+    void flattestFootSkipsCanopyToFindSoil() {
+        try {
+            RecordingReader world = new RecordingReader();
+            world.put(0, 69, 0, Material.GRASS_BLOCK);
+            world.put(0, 70, 0, Material.JUNGLE_LEAVES);
+            Pos foot = Builder.flattestShelterFoot(world, new Pos(0, 70, 0), 2, 2, 3, Material.OAK_PLANKS);
+            assertEquals(70, foot.y());
+        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
+            // Paper block-data registry is not bootstrapped in this JVM.
+        }
+    }
+
+    @Test
     void flattestFootPrefersExistingPartialShell() {
         try {
             RecordingReader world = new RecordingReader();
@@ -31,12 +56,11 @@ class BuilderShelterMaterialsTest {
             }
             int radius = 2;
             int height = 3;
-            int floorY = 64;
-            Pos overlapCenter = new Pos(3, floorY, 0);
+            int floorY = 65;
             for (Pos cell : ShelterBuild.cells(0, floorY, 0, radius, height)) {
                 world.put(cell.x(), cell.y(), cell.z(), Material.OAK_PLANKS);
             }
-            Pos foot = Builder.flattestShelterFoot(world, new Pos(3, 65, 0), 4, radius, height, Material.OAK_PLANKS);
+            Pos foot = Builder.flattestShelterFoot(world, new Pos(3, floorY, 0), 4, radius, height, Material.OAK_PLANKS);
             assertEquals(0, foot.x());
             assertEquals(floorY, foot.y());
             assertEquals(0, foot.z());
@@ -57,8 +81,8 @@ class BuilderShelterMaterialsTest {
             }
             world.put(6, 66, 6, Material.GRASS_BLOCK);
             Pos foot = Builder.flattestShelterFoot(world, new Pos(0, 65, 0), 4, 2);
-            assertEquals(64, foot.y());
-            assertTrue(Builder.soilHeightSpread(world, foot.x(), foot.y(), foot.z(), 2, 65) <= 1);
+            assertEquals(65, foot.y());
+            assertTrue(Builder.soilHeightSpread(world, foot.x(), foot.z(), 2, 65, null) <= 1);
         } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
             // Paper block-data registry is not bootstrapped in this JVM.
         }

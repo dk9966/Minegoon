@@ -765,34 +765,35 @@ public final class Builder {
             for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 int x = feetCenter.x() + dx;
                 int z = feetCenter.z() + dz;
-                int ground = soilSurfaceY(live, x, z, feetY);
+                int ground = soilSurfaceY(live, x, z, feetY, shellMaterial);
                 if (ground == Integer.MIN_VALUE) {
                     continue;
                 }
-                int spread = soilHeightSpread(live, x, ground, z, boxRadius, feetY);
-                int foliage = foliageLoad(live, x, ground, z, boxRadius, boxRadius + 2);
-                int interiorSolid = interiorSolidLoad(live, x, ground, z, boxRadius, shelterHeight);
+                int floorY = ground + 1;
+                int spread = soilHeightSpread(live, x, z, boxRadius, feetY, shellMaterial);
+                int foliage = foliageLoad(live, x, floorY, z, boxRadius, boxRadius + 2);
+                int interiorSolid = interiorSolidLoad(live, x, floorY, z, boxRadius, shelterHeight);
                 int dist = dx * dx + dz * dz;
                 int yDrift = Math.abs(ground - (feetY - 1));
                 int score = spread * 10 + foliage + interiorSolid * 6 + dist + yDrift * 4;
                 if (shellMaterial != null) {
-                    score -= existingShellBlocks(live, x, ground, z, boxRadius, shelterHeight, shellMaterial)
+                    score -= existingShellBlocks(live, x, floorY, z, boxRadius, shelterHeight, shellMaterial)
                         * EXISTING_SHELL_FOOT_BONUS;
                 }
                 if (score < bestScore) {
                     bestScore = score;
-                    best = new Pos(x, ground, z);
+                    best = new Pos(x, floorY, z);
                 }
             }
         }
         if (best != null) {
             return best;
         }
-        int ground = soilSurfaceY(live, feetCenter.x(), feetCenter.z(), feetY);
+        int ground = soilSurfaceY(live, feetCenter.x(), feetCenter.z(), feetY, shellMaterial);
         if (ground == Integer.MIN_VALUE) {
             return feetCenter;
         }
-        return new Pos(feetCenter.x(), ground, feetCenter.z());
+        return new Pos(feetCenter.x(), ground + 1, feetCenter.z());
     }
 
     static int existingShellBlocks(dev.minegoon.world.BlockReader live, int centerX, int centerY, int centerZ,
@@ -806,13 +807,13 @@ public final class Builder {
         return count;
     }
 
-    static int soilHeightSpread(dev.minegoon.world.BlockReader live, int cx, int cy, int cz, int radius,
-                                int feetY) {
-        int min = cy;
-        int max = cy;
+    static int soilHeightSpread(dev.minegoon.world.BlockReader live, int cx, int cz, int radius, int feetY,
+                                Material shellMaterial) {
+        int min = Integer.MAX_VALUE;
+        int max = Integer.MIN_VALUE;
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
-                int y = soilSurfaceY(live, cx + dx, cz + dz, feetY);
+                int y = soilSurfaceY(live, cx + dx, cz + dz, feetY, shellMaterial);
                 if (y == Integer.MIN_VALUE) {
                     return Integer.MAX_VALUE;
                 }
@@ -965,7 +966,11 @@ public final class Builder {
             try {
                 clearBlockingFoliage(cell, checkpoint);
                 Material after = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
-                return volumeClearSucceeded(there, after) || after.isAir() || Blocks.passable(after);
+                if (volumeClearSucceeded(there, after)) {
+                    return true;
+                }
+                giveUp.add(key);
+                return false;
             } catch (ActionFailed ignored) {
                 // fall through to mine path for logs/bamboo stems
             }
@@ -1031,13 +1036,33 @@ public final class Builder {
         }
     }
 
-    private static int soilSurfaceY(dev.minegoon.world.BlockReader live, int x, int z, int aroundY) {
+    private static int soilSurfaceY(dev.minegoon.world.BlockReader live, int x, int z, int aroundY,
+                                    Material shellMaterial) {
         for (int y = aroundY + 1; y >= aroundY - 6; y--) {
-            if (solidSoilColumn(live.type(x, y, z))) {
+            Material type = live.type(x, y, z);
+            if (isCanopyOrShelterBlock(type, shellMaterial)) {
+                continue;
+            }
+            if (solidSoilColumn(type)) {
                 return y;
             }
         }
         return Integer.MIN_VALUE;
+    }
+
+    static boolean isCanopyOrShelterBlock(Material type, Material shellMaterial) {
+        if (type == null || type.isAir()) {
+            return false;
+        }
+        if (shellMaterial != null && type == shellMaterial) {
+            return true;
+        }
+        try {
+            return Tag.LEAVES.isTagged(type) || Tag.LOGS.isTagged(type) || Tag.PLANKS.isTagged(type);
+        } catch (Throwable registryUnavailable) {
+            return type == Material.OAK_PLANKS || type.name().endsWith("_PLANKS")
+                || type.name().endsWith("_LEAVES") || type.name().endsWith("_LOG");
+        }
     }
 
     private static boolean solidSoilColumn(Material type) {
