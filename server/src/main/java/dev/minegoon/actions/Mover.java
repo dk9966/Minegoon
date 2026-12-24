@@ -110,11 +110,6 @@ public final class Mover {
      * again without boats. The walk ends out of the boat.
      */
     public boolean walk(Goal goal, Checkpoint checkpoint) {
-        if (fragileStoneGatherWalk) {
-            try (var gentle = body.policy().gentle()) {
-                return walkLegs(goal, checkpoint);
-            }
-        }
         return walkLegs(goal, checkpoint);
     }
 
@@ -218,12 +213,36 @@ public final class Mover {
 
     /** Jumps and puts a throwaway block underfoot. False when the helper ends up no higher. */
     public boolean pillar() {
-        Pos feet = settle();
-        if (body.main().call(() -> VoidEdge.exposed(body.live(), body.world(), feet))) {
+        if (avoidingPillars()) {
             return false;
         }
-        return follow(new Step(Move.PILLAR, feet, feet.offset(0, 1, 0), Costs.JUMP + Costs.PLACE, true))
+        Pos feet = settle();
+        Boolean ready = body.main().call(() -> {
+            if (VoidEdge.exposed(body.live(), body.world(), feet)) {
+                return false;
+            }
+            Player player = body.player();
+            Pos underfoot = feet.offset(0, -1, 0);
+            boolean standable = has(traits(body.live(), underfoot), STANDABLE);
+            if (!EmergencyPillar.canAttempt(player, avoidingPillars(), standable)) {
+                if (BuildingBlocks.countInInventory(player) < PillarPolicy.MIN_PLACE_BLOCKS) {
+                    routeMemory.setAvoidPillar(true);
+                    avoidPillar = true;
+                }
+                return false;
+            }
+            return true;
+        });
+        if (ready == null || !ready) {
+            return false;
+        }
+        boolean rose = follow(new Step(Move.PILLAR, feet, feet.offset(0, 1, 0), Costs.JUMP + Costs.PLACE, true))
             && settle().y() > feet.y();
+        if (!rose) {
+            routeMemory.setAvoidPillar(true);
+            avoidPillar = true;
+        }
+        return rose;
     }
 
     public Pos feet() {
@@ -309,7 +328,8 @@ public final class Mover {
             }
         }
         Pos before = feet();
-        if (goal.allowPillar() && goal.focus().y() > before.y() + 1 && pillar() && feet().y() > before.y()) {
+        if (goal.allowPillar() && !avoidingPillars() && goal.focus().y() > before.y() + 1 && pillar()
+            && feet().y() > before.y()) {
             return true;
         }
         if (digDown() && feet().y() < before.y()) {
@@ -347,7 +367,7 @@ public final class Mover {
             Kit kit = new Kit(blocks,
                 !gentle && player.getInventory().contains(Material.WATER_BUCKET), true, boat, aboard,
                 player.getRemainingAir(), pillars);
-            return new Means(Digging.of(player, body.policy()), kit);
+            return new Means(Digging.of(player, body.policy(), fragileStoneGatherWalk), kit);
         });
         return Pathfinder.find(executor.untrusting(Terrain.of(view, executor.closing(means.digging()))), means.kit(), start, goal, favored,
             SEARCH_MILLIS);

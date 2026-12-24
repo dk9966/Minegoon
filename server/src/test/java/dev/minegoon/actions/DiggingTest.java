@@ -108,6 +108,15 @@ class DiggingTest {
     }
 
     @Test
+    void fragilePickSkipsRockButNotGrass() {
+        assertTrue(Digging.fragilePickSkipsRouteDigName("STONE"));
+        assertTrue(Digging.fragilePickSkipsRouteDigName("DEEPSLATE"));
+        assertFalse(Digging.fragilePickSkipsRouteDigName("GRASS_BLOCK"));
+        assertFalse(Digging.fragilePickSkipsRouteDigName("VINE"));
+        assertFalse(Digging.fragilePickSkipsRouteDigName("DIRT"));
+    }
+
+    @Test
     void preferSurfaceStoneDropsDeepslateWhenStoneMineable() {
         Set<Material> minable = EnumSet.of(Material.STONE, Material.DEEPSLATE, Material.COBBLED_DEEPSLATE);
         Set<Material> trimmed = Digging.preferSurfaceStoneHarvest(minable);

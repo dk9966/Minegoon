@@ -45,16 +45,52 @@ public final class Digging implements Clearance {
 
     private final List<ItemStack> tools;
     private final BreakPolicy policy;
+    private final boolean fragilePickPath;
     private final Map<BlockData, Double> cache = new HashMap<>();
 
-    private Digging(List<ItemStack> tools, BreakPolicy policy) {
+    private Digging(List<ItemStack> tools, BreakPolicy policy, boolean fragilePickPath) {
         this.tools = tools;
         this.policy = policy;
+        this.fragilePickPath = fragilePickPath;
     }
 
     /** Main thread. */
     public static Digging of(Player player, BreakPolicy policy) {
-        return new Digging(Hands.tools(player), policy);
+        return of(player, policy, false);
+    }
+
+    /** Main thread. When true, route planning treats rock-hard blocks as impassable. */
+    public static Digging of(Player player, BreakPolicy policy, boolean fragilePickPath) {
+        return new Digging(Hands.tools(player), policy, fragilePickPath);
+    }
+
+    static Digging forTools(List<ItemStack> tools, BreakPolicy policy, boolean fragilePickPath) {
+        return new Digging(tools, policy, fragilePickPath);
+    }
+
+    /**
+     * Rock a wooden pick would burn on; vines, grass, dirt, and leaves stay cheap
+     * so jungle paths do not trap the body against soft blocks.
+     */
+    static boolean fragilePickSkipsRouteDig(Material material) {
+        if (material == null || material.isAir() || Blocks.passable(material)) {
+            return false;
+        }
+        return fragilePickSkipsRouteDigName(material.name());
+    }
+
+    static boolean fragilePickSkipsRouteDigName(String materialName) {
+        if (materialName == null || materialName.isEmpty()) {
+            return false;
+        }
+        if (materialName.equals("GRASS_BLOCK") || materialName.equals("DIRT") || materialName.equals("VINE")
+            || materialName.equals("BAMBOO") || materialName.endsWith("_LEAVES") || materialName.endsWith("_SAPLING")) {
+            return false;
+        }
+        return materialName.equals("STONE") || materialName.equals("DEEPSLATE") || materialName.equals("COBBLESTONE")
+            || materialName.equals("COBBLED_DEEPSLATE") || materialName.equals("TUFF") || materialName.equals("CALCITE")
+            || materialName.contains("DEEPSLATE") || materialName.equals("GRANITE") || materialName.equals("DIORITE")
+            || materialName.equals("ANDESITE");
     }
 
     @Override
@@ -64,6 +100,9 @@ public final class Digging implements Clearance {
             return 0;
         }
         if (!policy.mayBreak(world, x, y, z)) {
+            return IMPOSSIBLE;
+        }
+        if (fragilePickPath && fragilePickSkipsRouteDig(material)) {
             return IMPOSSIBLE;
         }
         if (floodsIfOpened(world, x, y, z) && !shallowSurfaceTillableWithWater(world, x, y, z)) {
