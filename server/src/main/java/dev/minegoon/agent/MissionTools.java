@@ -296,6 +296,9 @@ public final class MissionTools {
             nothing to eat, never ones in a base, named or bred, then stays put until health is full, running from anything that comes. Takes a minute or \
             two, longer where animals are few.""", (args, mission) -> {
                 crew.gatherer().forage();
+                if (crew.gatherer().recoverSatisfied()) {
+                    return Receipt.confirmed("recover", "Well fed enough to continue.");
+                }
                 return crew.retreat().mend() ? Receipt.confirmed("recover", "Fed and healed.")
                     : Receipt.refused("recover", "Health is not full yet.");
             });

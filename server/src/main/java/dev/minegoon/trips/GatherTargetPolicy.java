@@ -9,7 +9,7 @@ public final class GatherTargetPolicy {
     public static final int MAX_NON_PRODUCTIVE_DIGS = 3;
     public static final long STALL_WITHOUT_PROGRESS_MS = 20_000;
     /** Walk + mine + pickup on one block before {@link Gatherer} skips it. */
-    public static final long MAX_TARGET_ATTEMPT_MS = 28_000;
+    public static final long MAX_TARGET_ATTEMPT_MS = 38_000;
 
     private GatherTargetPolicy() {
     }

@@ -8,7 +8,14 @@ public final class WalkBudget {
 
     public static final long DEFAULT_WALK_MS = 150_000;
     public static final long PROSPECT_HARD_CAP_MS = 120_000;
+    /** Legacy long gather routes; target walks use {@link #GATHER_TARGET_HARD_CAP_MS}. */
     public static final long GATHER_WALK_MS = 60_000;
+    public static final long GATHER_TARGET_HARD_CAP_MS = 15_000;
+    public static final long GATHER_TARGET_POCKET_STALL_MS = 10_000;
+    public static final long GATHER_STAND_WALK_MS = 10_000;
+    public static final long GATHER_STAND_POCKET_STALL_MS = 8_000;
+    public static final long FORAGE_CHASE_WALK_MS = 12_000;
+    public static final long FORAGE_CHASE_POCKET_STALL_MS = 8_000;
     public static final long PICKUP_WALK_MS = 12_000;
     public static final long PICKUP_POCKET_STALL_MS = 10_000;
     public static final int POCKET_RADIUS_SQ = 8 * 8;
@@ -22,9 +29,19 @@ public final class WalkBudget {
         return toward(outer, target, feet, WalkProgressGuard.prospect(feet.get(), target));
     }
 
-    /** Gather target walks: same pacing rules, shorter hard cap. */
+    /** First walk to a gather block; must finish before {@link dev.minegoon.trips.GatherTargetPolicy#MAX_TARGET_ATTEMPT_MS}. */
     public static Checkpoint gatherTarget(Checkpoint outer, Pos target, Supplier<Pos> feet) {
-        return toward(outer, target, feet, WalkProgressGuard.gather(feet.get(), target));
+        return toward(outer, target, feet, WalkProgressGuard.gatherTarget(feet.get(), target));
+    }
+
+    /** Short walk to a stand cell beside wall ore after the reach walk stalls. */
+    public static Checkpoint gatherStandWalk(Checkpoint outer, Pos target, Supplier<Pos> feet) {
+        return toward(outer, target, feet, WalkProgressGuard.gatherStand(feet.get(), target));
+    }
+
+    /** Hunting chase during {@link dev.minegoon.trips.Gatherer#forage}. */
+    public static Checkpoint forageChase(Checkpoint outer, Pos target, Supplier<Pos> feet) {
+        return toward(outer, target, feet, WalkProgressGuard.forageChase(feet.get(), target));
     }
 
     /** Chasing a drop on the ground; abandon unreachable items quickly. */

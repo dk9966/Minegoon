@@ -37,6 +37,21 @@ final class WalkProgressGuard {
             System::currentTimeMillis);
     }
 
+    static WalkProgressGuard gatherTarget(Pos startFeet, Pos target) {
+        return new WalkProgressGuard(startFeet, target, WalkBudget.GATHER_TARGET_HARD_CAP_MS,
+            WalkBudget.GATHER_TARGET_POCKET_STALL_MS, System::currentTimeMillis);
+    }
+
+    static WalkProgressGuard gatherStand(Pos startFeet, Pos target) {
+        return new WalkProgressGuard(startFeet, target, WalkBudget.GATHER_STAND_WALK_MS,
+            WalkBudget.GATHER_STAND_POCKET_STALL_MS, System::currentTimeMillis);
+    }
+
+    static WalkProgressGuard forageChase(Pos startFeet, Pos target) {
+        return new WalkProgressGuard(startFeet, target, WalkBudget.FORAGE_CHASE_WALK_MS,
+            WalkBudget.FORAGE_CHASE_POCKET_STALL_MS, System::currentTimeMillis);
+    }
+
     static WalkProgressGuard pickup(Pos startFeet, Pos target) {
         return new WalkProgressGuard(startFeet, target, WalkBudget.PICKUP_WALK_MS, WalkBudget.PICKUP_POCKET_STALL_MS,
             System::currentTimeMillis);

@@ -300,15 +300,15 @@ public final class Gatherer {
         Checkpoint guarded = WalkBudget.gatherTarget(outer, target, mover::feet);
         try {
             boolean reached = mover.walk(goal, guarded);
+            if (!reached && approachWallOreAfterWalkFail(target, outer)) {
+                return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
+            }
             if (!reached) {
-                if (tryOpenGatherMine(target, outer) || tryApproachWallOre(target, outer)) {
-                    return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
-                }
                 failTarget(target, "walk failed", search, skipped, outer, watch);
             }
             return reached || body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
         } catch (WalkBudget.WalkStall stall) {
-            if (tryOpenGatherMine(target, outer) || tryApproachWallOre(target, outer)) {
+            if (approachWallOreAfterWalkFail(target, outer)) {
                 return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
             }
             failTarget(target, "stalled walk", search, skipped, outer, watch);
@@ -321,6 +321,10 @@ public final class Gatherer {
     }
 
     private boolean tryOpenGatherMine(Pos target, Checkpoint checkpoint) {
+        return tryOpenGatherMine(target, checkpoint, null);
+    }
+
+    private boolean tryOpenGatherMine(Pos target, Checkpoint checkpoint, String wallOreLog) {
         if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {
             return true;
         }
@@ -341,11 +345,21 @@ public final class Gatherer {
             }
             cleared++;
             vision.touched(blocker);
+            if (wallOreLog != null) {
+                LOG.info(wallOreLog + " cleared " + blocker);
+            }
         }
         return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
     }
 
-    private boolean tryApproachWallOre(Pos target, Checkpoint checkpoint) {
+    private boolean approachWallOreAfterWalkFail(Pos target, Checkpoint outer) {
+        if (tryOpenGatherMine(target, outer)) {
+            return true;
+        }
+        return tryApproachWallOre(target, outer);
+    }
+
+    private boolean tryApproachWallOre(Pos target, Checkpoint outer) {
         Pos feet = mover.feet();
         if (feet.distanceSquared(target) > GatherMiningAccess.NEAR_ORE_STAND_RADIUS_SQ) {
             return false;
@@ -356,9 +370,23 @@ public final class Gatherer {
         if (!ore && !Digging.isStoneGatherBlock(type)) {
             return false;
         }
-        Optional<Pos> stand = body.main().call(() -> GatherMiningAccess.standWithLineToOre(body.live(), target));
-        if (stand.isPresent() && mover.walk(Goal.near(stand.get(), 0.6), checkpoint)) {
+        String log = body.main().call(() -> body.player().getName()) + " wall ore " + target + ":";
+        if (tryOpenGatherMine(target, outer, log)) {
             return true;
+        }
+        Optional<Pos> stand = body.main().call(() -> GatherMiningAccess.standWithLineToOre(body.live(), target));
+        if (stand.isPresent()) {
+            Checkpoint standWalk = WalkBudget.gatherStandWalk(outer, stand.get(), mover::feet);
+            try {
+                if (mover.walk(Goal.near(stand.get(), 0.6), standWalk)) {
+                    LOG.info(log + " stand " + stand.get());
+                    if (tryOpenGatherMine(target, outer, log)) {
+                        return true;
+                    }
+                }
+            } catch (WalkBudget.WalkStall ignored) {
+                // Fall through to tunnel.
+            }
         }
         if (!tunneler.armed()) {
             return false;
@@ -368,8 +396,12 @@ public final class Gatherer {
         if (dx == 0 && dz == 0) {
             return false;
         }
+        LOG.info(log + " tunnel");
         tunneler.face(dx, dz);
-        return tunneler.ahead(Math.min(4, (int) Math.ceil(Math.sqrt(feet.distanceSquared(target)))), checkpoint);
+        if (!tunneler.ahead(Math.min(4, (int) Math.ceil(Math.sqrt(feet.distanceSquared(target)))), outer)) {
+            return false;
+        }
+        return tryOpenGatherMine(target, outer, log);
     }
 
     private void ensureHarvestTool(Step.Gather step) {
@@ -382,7 +414,18 @@ public final class Gatherer {
      * until some food is carried, so the next dip in health has food to mend it.
      * The rest of a stock comes from animals passed on the way to work.
      */
+    /** True when {@link #forage()} need not run before risky work or {@code recover} can finish. */
+    public boolean recoverSatisfied() {
+        return body.main().call(() -> {
+            Vitals vitals = Vitals.of(body.player());
+            return vitals.forageComplete() && vitals.health() >= 8;
+        });
+    }
+
     public void forage() {
+        if (body.main().call(() -> Vitals.of(body.player()).forageComplete())) {
+            return;
+        }
         body.main().run(() -> Arms.holdForHunt(body.player()));
         long deadline = System.currentTimeMillis() + ForagePolicies.MAX_FORAGE_MS;
         Checkpoint checkpoint = () -> {
@@ -393,7 +436,7 @@ public final class Gatherer {
             }
         };
         Prospector.Search search = prospector.search("animals to eat", MEALS.stream().map(Prospector::key).toList());
-        while (!body.main().call(() -> Vitals.of(body.player()).fed())) {
+        while (!body.main().call(() -> Vitals.of(body.player()).forageComplete())) {
             checkpoint.check();
             if (body.main().call(this::biteToMend)) {
                 body.main().sleep(BITE_TICKS);
@@ -1104,7 +1147,12 @@ public final class Gatherer {
                 return dist != null && dist <= HIT_RANGE;
             });
             if (!close) {
-                mover.walk(Goal.near(last, HIT_RANGE - 0.5), checkpoint);
+                Checkpoint chaseWalk = WalkBudget.forageChase(checkpoint, last, mover::feet);
+                try {
+                    mover.walk(Goal.near(last, HIT_RANGE - 0.5), chaseWalk);
+                } catch (WalkBudget.WalkStall ignored) {
+                    // Try another chase tick or the next animal.
+                }
                 continue;
             }
             Pos fell = body.main().call(() -> strike(id));
