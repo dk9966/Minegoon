@@ -31,6 +31,6 @@ final class RecordingReader implements BlockReader {
 
     @Override
     public BlockData data(int x, int y, int z) {
-        return Material.AIR.createBlockData();
+        return null;
     }
 }

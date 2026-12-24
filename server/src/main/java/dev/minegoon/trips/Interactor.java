@@ -15,6 +15,8 @@ import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.List;
 import org.bukkit.Material;
+import org.bukkit.block.data.Levelled;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -158,11 +160,10 @@ public final class Interactor {
     static List<PourAim> pourAimsForAirCell(Pos airHole) {
         List<PourAim> aims = new ArrayList<>();
         aims.add(primaryPourAim(airHole));
-        Pos floor = airHole.offset(0, -1, 0);
-        aims.add(new PourAim(floor.offset(1, 0, 0), BlockFace.WEST));
-        aims.add(new PourAim(floor.offset(-1, 0, 0), BlockFace.EAST));
-        aims.add(new PourAim(floor.offset(0, 0, 1), BlockFace.NORTH));
-        aims.add(new PourAim(floor.offset(0, 0, -1), BlockFace.SOUTH));
+        aims.add(new PourAim(airHole.offset(1, 0, 0), BlockFace.WEST));
+        aims.add(new PourAim(airHole.offset(-1, 0, 0), BlockFace.EAST));
+        aims.add(new PourAim(airHole.offset(0, 0, 1), BlockFace.NORTH));
+        aims.add(new PourAim(airHole.offset(0, 0, -1), BlockFace.SOUTH));
         return aims;
     }
 
@@ -171,7 +172,7 @@ public final class Interactor {
         if (!body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)) > 0)) {
             throw new ActionFailed("need a water bucket to place a source at " + airHole);
         }
-        if (body.main().call(() -> Blocks.water(body.live().type(airHole.x(), airHole.y(), airHole.z())))) {
+        if (body.main().call(() -> waterSourceAtBasin(body.live(), airHole))) {
             return;
         }
         ActionFailed last = null;
@@ -198,11 +199,18 @@ public final class Interactor {
     }
 
     static boolean waterSourceAtBasin(dev.minegoon.world.BlockReader live, Pos airHole) {
-        if (Blocks.water(live.type(airHole.x(), airHole.y(), airHole.z()))) {
+        Material type = live.type(airHole.x(), airHole.y(), airHole.z());
+        if (type != Material.WATER) {
+            return false;
+        }
+        BlockData data = live.data(airHole.x(), airHole.y(), airHole.z());
+        if (data == null) {
             return true;
         }
-        Material below = live.type(airHole.x(), airHole.y() - 1, airHole.z());
-        return Blocks.water(below);
+        if (data instanceof Levelled levelled) {
+            return levelled.getLevel() == 0;
+        }
+        return true;
     }
 
     private boolean waterSourceAtBasin(Pos airHole) {
@@ -294,27 +302,29 @@ public final class Interactor {
         if (!body.main().call(() -> Hands.hold(body.player(), Material.BUCKET))) {
             throw new ActionFailed("need an empty bucket to scoop");
         }
+        int waterBefore = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)));
+        int lavaBefore = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.LAVA_BUCKET)));
         int emptyBefore = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
-        int filledBefore = body.main().call(() -> bucketFilledCount());
         if (!approachForBucket(cell, checkpoint)) {
             throw new ActionFailed("could not reach " + cell + " to scoop");
         }
-        boolean scooped = body.main().call(() -> {
+        body.main().run(() -> {
             Player player = body.player();
             if (!Hands.hold(player, Material.BUCKET)) {
-                return false;
+                throw new ActionFailed("could not hold empty bucket to scoop");
             }
             Block block = cell.block(player.getWorld());
             Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
-            return FakePlayer.use(player);
+            FakePlayer.use(player);
         });
-        if (!scooped) {
-            throw new ActionFailed("scooping at " + cell + " did nothing");
-        }
+        int waterAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.WATER_BUCKET)));
+        int lavaAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.LAVA_BUCKET)));
         int emptyAfter = body.main().call(() -> Hands.count(body.player(), ItemSet.of(Material.BUCKET)));
-        int filledAfter = body.main().call(() -> bucketFilledCount());
-        if (filledAfter <= filledBefore && emptyAfter >= emptyBefore) {
+        if (waterAfter <= waterBefore && lavaAfter <= lavaBefore) {
             throw new ActionFailed("scooping at " + cell + " did not fill the bucket");
+        }
+        if (waterAfter == waterBefore && lavaAfter == lavaBefore && emptyAfter >= emptyBefore) {
+            throw new ActionFailed("scooping at " + cell + " left the bucket empty");
         }
     }
 

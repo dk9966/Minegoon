@@ -92,7 +92,7 @@ public final class CropPlot {
                     if (!tryTillAndPlant(soil, waterCell, seed, progress, budget)) {
                         continue;
                     }
-                    verifyPlot(soil, seed);
+                    verifyPlot(soil, seed, waterCell);
                     progress.plantedSoils.add(soil);
                     progress.crops++;
                     planted++;
@@ -221,7 +221,7 @@ public final class CropPlot {
                     continue;
                 }
                 int y = soilSurfaceY(live, x, z, feetY);
-                if (y == Integer.MIN_VALUE || !soilHydratesFromWater(y, waterY)) {
+                if (y == Integer.MIN_VALUE || y > waterY || !soilHydratesFromWater(y, waterY)) {
                     continue;
                 }
                 Material type = live.type(x, y, z);
@@ -332,15 +332,10 @@ public final class CropPlot {
         clearColumnAbove(hole, checkpoint);
         interactor.pourWaterSource(hole, checkpoint);
         final Pos dug = hole;
-        Material poured = body.main().call(() -> body.live().type(dug.x(), dug.y(), dug.z()));
-        Pos waterCell = dug;
-        if (!Blocks.water(poured)) {
-            Material below = body.main().call(() -> body.live().type(dug.x(), dug.y() - 1, dug.z()));
-            if (!Blocks.water(below)) {
-                throw new ActionFailed("pouring at " + dug + " left no water source");
-            }
-            waterCell = dug.offset(0, -1, 0);
+        if (!body.main().call(() -> Interactor.waterSourceAtBasin(body.live(), dug))) {
+            throw new ActionFailed("pouring at " + dug + " left no water source block in the basin");
         }
+        Pos waterCell = dug;
         final Pos moistCheck = waterCell;
         if (!body.main().call(() -> hasMoistureNear(center, 4) || FarmlandHydration.waterInfluences(body.live(),
             center.x(), center.y(), center.z()))) {
@@ -366,7 +361,7 @@ public final class CropPlot {
             if (!tryTillAndPlant(soil, water, seed, progress, checkpoint)) {
                 continue;
             }
-            verifyPlot(soil, seed);
+            verifyPlot(soil, seed, water);
             progress.plantedSoils.add(soil);
             progress.crops++;
             planted++;
@@ -514,6 +509,23 @@ public final class CropPlot {
         }
         if (crops < plots) {
             throw new ActionFailed("only " + crops + " crops planted near " + center + ", need " + plots);
+        }
+        int moist = body.main().call(() -> {
+            List<Pos> soils = new ArrayList<>();
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    for (int y = yMin; y <= yMax; y++) {
+                        if (body.live().type(center.x() + dx, y, center.z() + dz) == Material.FARMLAND) {
+                            soils.add(new Pos(center.x() + dx, y, center.z() + dz));
+                        }
+                    }
+                }
+            }
+            return countMoistPlanted(body.live(), soils);
+        });
+        if (moist < plots) {
+            throw new ActionFailed("only " + moist + "/" + plots + " farmland blocks are moist near " + center
+                + " — task NOT done yet");
         }
     }
 
@@ -693,7 +705,7 @@ public final class CropPlot {
         }
     }
 
-    private void verifyPlot(Pos soil, Material seed) {
+    private void verifyPlot(Pos soil, Material seed, Pos water) {
         Material ground = body.main().call(() -> body.live().type(soil.x(), soil.y(), soil.z()));
         if (ground != Material.FARMLAND) {
             throw new ActionFailed("expected farmland at " + soil + ", saw " + ItemSet.key(ground));
@@ -702,6 +714,9 @@ public final class CropPlot {
         Material crop = body.main().call(() -> body.live().type(above.x(), above.y(), above.z()));
         if (crop.isAir()) {
             throw new ActionFailed("nothing planted above " + soil);
+        }
+        if (water != null && !soilHydratesFromWater(soil.y(), water.y())) {
+            throw new ActionFailed("farmland at " + soil + " cannot hydrate from water at " + water);
         }
         if (!body.main().call(() -> FarmlandHydration.waterInfluences(body.live(), soil.x(), soil.y(), soil.z())
             || FarmlandHydration.moist(body.live(), soil.x(), soil.y(), soil.z()))) {
@@ -716,7 +731,9 @@ public final class CropPlot {
             }
             body.main().sleep(1);
         }
-        throw new ActionFailed("farmland stayed dry after watering — " + progress.summary());
+        int moist = body.main().call(() -> countMoistPlanted(body.live(), plantedSoils));
+        throw new ActionFailed("only " + moist + "/" + progress.need + " farmland blocks are moist — task NOT done yet — "
+            + progress.summary());
     }
 
   /** Moist planted farmland cells; ignores untilled cells mixed into larger patch lists. */

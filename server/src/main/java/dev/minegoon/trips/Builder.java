@@ -33,7 +33,8 @@ public final class Builder {
     private static final int GAP_SEARCH = 12;
     private static final int MAX_FILL = 512;
     private static final int MAX_FILL_PASSES = 12;
-    private static final long SHELTER_BUDGET_MS = 90_000;
+    private static final long SHELTER_BUDGET_MS = 120_000;
+    private static final long SHELTER_PLACE_WALK_CAP_MS = 3_000;
     private static final long SHELTER_PREP_BUDGET_MS = 20_000;
     private static final long SHELTER_CLEAR_BUDGET_MS = 15_000;
     private static final int SHELTER_MAX_INTERIOR_MINES = 24;
@@ -60,12 +61,43 @@ public final class Builder {
 
     /** Walks near {@code cell} and places {@code material} there once. */
     public void placeBlock(Pos cell, Material material, Checkpoint checkpoint) {
-        walkToPlace(cell, checkpoint, false);
+        walkToPlace(cell, checkpoint, false, 8_000);
         clearBlockingFoliage(cell, checkpoint);
+        placeBlockAt(cell, material);
+    }
+
+    private void placeShelterShellBlock(Pos cell, Material material, Checkpoint checkpoint) {
+        clearShellObstruction(cell, checkpoint);
+        stepOutOfPlacement(cell, checkpoint, true);
+        if (body.main().call(() -> inPlaceReach(cell)) && !body.main().call(() -> occupiesPlayer(cell))) {
+            placeBlockAt(cell, material);
+            return;
+        }
+        walkToPlace(cell, checkpoint, true, SHELTER_PLACE_WALK_CAP_MS);
+        clearShellObstruction(cell, checkpoint);
+        placeBlockAt(cell, material);
+    }
+
+    private void placeBlockAt(Pos cell, Material material) {
         if (!body.main().call(() -> place.place(cell, material))) {
             throw new ActionFailed("could not place " + ItemSet.key(material) + " at " + cell);
         }
         verifyBlock(cell, material);
+    }
+
+    private void clearShellObstruction(Pos cell, Checkpoint checkpoint) {
+        Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        if (there.isAir()) {
+            return;
+        }
+        boolean obstructing = CropPlot.isFoliage(there) || there == Material.VINE || Tag.LEAVES.isTagged(there)
+            || there == Material.SHORT_GRASS || there == Material.TALL_GRASS || there == Material.FERN
+            || there == Material.LARGE_FERN
+            || (Tag.REPLACEABLE.isTagged(there) && there != Material.WATER);
+        if (!obstructing) {
+            return;
+        }
+        clearBlockingFoliage(cell, checkpoint);
     }
 
     /**
@@ -230,6 +262,7 @@ public final class Builder {
         ensureBlocks(material, budget, shellCells);
         long prepUntil = System.currentTimeMillis() + SHELTER_PREP_BUDGET_MS;
         clearBuildVolume(base, radius, height, prepUntil, budget);
+        clearShelterInterior(base, radius, height, deadline, budget);
         int placed = 0;
         List<Pos> pending = new ArrayList<>();
         for (Pos cell : shellOrder) {
@@ -255,7 +288,7 @@ public final class Builder {
                 }
                 ensureBlocks(material, budget, shellCells - placed);
                 try {
-                    placeBlock(cell, material, budget);
+                    placeShelterShellBlock(cell, material, budget);
                     passPlaced++;
                     placed++;
                     cells.remove();
@@ -882,7 +915,7 @@ public final class Builder {
         return player.getEyeLocation().distance(center) <= Goal.REACH + 0.5;
     }
 
-    private void walkToPlace(Pos cell, Checkpoint checkpoint, boolean noPillar) {
+    private void walkToPlace(Pos cell, Checkpoint checkpoint, boolean noPillar, long walkCapMs) {
         Pos feet = mover.feet();
         Pos stand = body.main().call(() -> PlacementStand.best(body.live(), feet, cell));
         if (stand == null) {
@@ -893,7 +926,7 @@ public final class Builder {
             return;
         }
         Goal reach = noPillar ? Goal.nearWithoutPillar(stand, 1.4) : Goal.near(stand, 1.4);
-        if (!walkWithTimeCap(reach, checkpoint, 8_000)) {
+        if (!walkWithTimeCap(reach, checkpoint, walkCapMs)) {
             throw new ActionFailed("could not reach " + cell + " to place a block");
         }
         if (!body.main().call(() -> inPlaceReach(cell))) {

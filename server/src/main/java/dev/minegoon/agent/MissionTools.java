@@ -522,7 +522,8 @@ public final class MissionTools {
     private Tool<Mission> setupCropPlot() {
         return Tool.of("setup_crop_plot", """
             Within a few blocks of where the trip started: place or use water, till farmland, and plant crops on each \
-            plot. Prefer this over roaming for distant natural water.""", """
+            plot. Prefer this over roaming for distant natural water. Refuses until every plot is moist farmland — \
+            never call finish after setup_crop_plot is refused; retry until it confirms success.""", """
             {"type": "object", "properties": {
               "seed": {"type": "string", "description": "Such as wheat_seeds"},
               "plots": {"type": "integer", "minimum": 1, "maximum": 9},
