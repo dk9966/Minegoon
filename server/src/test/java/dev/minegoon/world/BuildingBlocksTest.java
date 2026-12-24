@@ -20,6 +20,8 @@ class BuildingBlocksTest {
         assertTrue(BuildingBlocks.isPathPlaceableName("COBBLESTONE"));
         assertTrue(BuildingBlocks.isPathPlaceableName("OAK_PLANKS"));
         assertTrue(BuildingBlocks.isPathPlaceableName("DIRT"));
+        assertFalse(BuildingBlocks.isPathPlaceableName("CRAFTING_TABLE"));
+        assertFalse(BuildingBlocks.isPathPlaceableName("FURNACE"));
     }
 
     @Test

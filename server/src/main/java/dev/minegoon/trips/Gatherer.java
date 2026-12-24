@@ -128,7 +128,7 @@ public final class Gatherer {
                 Pos side = sideOre(step.blocks(), skipped);
                 if (side != null) {
                     skipped.add(side);
-                    if (mover.walk(Goal.reach(side), checkpoint) && miner.mine(side).confirmed()) {
+                    if (walkTo(Goal.reach(side), step, checkpoint) && miner.mine(side).confirmed()) {
                         vision.touched(side);
                         body.main().sleep(10);
                         pickup.collect(side, 4, checkpoint);
@@ -168,8 +168,11 @@ public final class Gatherer {
             Pos block = skipped.contains(foot) ? seen : foot;
             skipped.add(block);
             boolean still = body.main().call(() -> minable.contains(body.live().type(block.x(), block.y(), block.z())));
-            boolean walked = still && mover.walk(Goal.reach(block), checkpoint);
+            boolean walked = still && walkTo(Goal.reach(block), step, checkpoint);
             if (still && !walked) {
+                if (mover.avoidingPillars()) {
+                    skipped.add(block);
+                }
                 search.missed(block, checkpoint);
                 candidates.clear();
                 continue;
@@ -478,7 +481,7 @@ public final class Gatherer {
     private boolean mineOneShallowStone(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
                                         Checkpoint checkpoint, Pos stone, Pos feet, boolean alreadyExposed) {
         Pos approach = shallowApproach(stone, feet);
-        if (!mover.walk(Goal.near(approach, 2.2), checkpoint)) {
+        if (!walkTo(Goal.near(approach, 2.2), step, checkpoint)) {
             skipped.add(stone);
             return false;
         }
@@ -505,7 +508,7 @@ public final class Gatherer {
         body.main().sleep(10);
         pickup.collect(stone, 6, checkpoint);
         if (count(step.item()) <= before) {
-            mover.walk(Goal.near(stone, 0.45), checkpoint);
+            walkTo(Goal.near(stone, 0.45), step, checkpoint);
             pickup.collect(stone, 6, checkpoint);
         }
         boolean gained = count(step.item()) > before;
@@ -545,7 +548,7 @@ public final class Gatherer {
                 continue;
             }
             skipped.add(block);
-            if (!mover.walk(Goal.reach(block), checkpoint)) {
+            if (!walkTo(Goal.reach(block), step, checkpoint)) {
                 continue;
             }
             if (miner.mine(block).confirmed()) {
@@ -556,10 +559,36 @@ public final class Gatherer {
             }
         }
         Pos up = feet.offset(0, 6, 0);
-        if (mover.walk(Goal.near(up, 2.5), checkpoint)) {
+        if (walkTo(Goal.near(up, 2.5), step, checkpoint)) {
             return true;
         }
         return tunneler.armed() && tunneler.up(feet.y() + 10, 16, checkpoint);
+    }
+
+    private boolean walkTo(Goal goal, Step.Gather step, Checkpoint checkpoint) {
+        if (fragileStoneGatherWalk(step)) {
+            try (var gentle = body.policy().gentle()) {
+                return mover.walk(goal, checkpoint);
+            }
+        }
+        return mover.walk(goal, checkpoint);
+    }
+
+    /** Wooden or gold pick routes must not dig through stone just to reach ore. */
+    private boolean fragileStoneGatherWalk(Step.Gather step) {
+        if (!step.blocks().stream().anyMatch(Digging::isStoneGatherBlock)) {
+            return false;
+        }
+        return body.main().call(() -> {
+            Player player = body.player();
+            List<ItemStack> tools = Hands.tools(player);
+            boolean fragile = tools.stream().map(ItemStack::getType)
+                .anyMatch(m -> m == Material.WOODEN_PICKAXE || m == Material.GOLDEN_PICKAXE);
+            boolean strong = tools.stream().map(ItemStack::getType)
+                .anyMatch(m -> m.name().endsWith("_PICKAXE")
+                    && m != Material.WOODEN_PICKAXE && m != Material.GOLDEN_PICKAXE);
+            return fragile && !strong;
+        });
     }
 
     private Pos shallowApproach(Pos stone, Pos feet) {

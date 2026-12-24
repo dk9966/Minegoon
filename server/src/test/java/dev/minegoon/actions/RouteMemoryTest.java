@@ -17,4 +17,14 @@ class RouteMemoryTest {
         memory.clear();
         assertFalse(memory.refused(cell));
     }
+
+    @Test
+    void avoidPillarPersistsUntilCleared() {
+        RouteMemory memory = new RouteMemory();
+        assertFalse(memory.avoidPillar());
+        memory.setAvoidPillar(true);
+        assertTrue(memory.avoidPillar());
+        memory.clear();
+        assertFalse(memory.avoidPillar());
+    }
 }

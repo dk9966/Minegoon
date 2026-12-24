@@ -52,7 +52,11 @@ public final class BuildingBlocks {
 
     private static boolean isExcludedName(String name) {
         String upper = name.toUpperCase(Locale.ROOT);
-        return upper.contains("SAPLING") || upper.endsWith("_SEEDS") || upper.contains("TORCH")
+        return upper.equals("CRAFTING_TABLE") || upper.equals("FURNACE") || upper.equals("BLAST_FURNACE")
+            || upper.equals("SMOKER") || upper.equals("CARTOGRAPHY_TABLE") || upper.equals("FLETCHING_TABLE")
+            || upper.equals("SMITHING_TABLE") || upper.equals("STONECUTTER") || upper.equals("GRINDSTONE")
+            || upper.equals("LOOM") || upper.equals("BREWING_STAND") || upper.contains("SAPLING")
+            || upper.endsWith("_SEEDS") || upper.contains("TORCH")
             || upper.contains("LANTERN") || upper.endsWith("_SLAB") || upper.endsWith("_CARPET")
             || upper.endsWith("_BANNER") || upper.endsWith("_BUTTON") || upper.endsWith("_PRESSURE_PLATE")
             || upper.endsWith("_DOOR") || upper.endsWith("_TRAPDOOR") || upper.contains("LEAVES")

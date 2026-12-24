@@ -137,8 +137,12 @@ public final class Digging implements Clearance {
     }
 
     public static boolean wantsShallowCobbleGather(Set<Material> blocks) {
-        return blocks.contains(Material.STONE) || blocks.contains(Material.COBBLESTONE)
-            || blocks.contains(Material.COBBLED_DEEPSLATE);
+        return blocks.stream().anyMatch(Digging::isStoneGatherBlock);
+    }
+
+    public static boolean isStoneGatherBlock(Material block) {
+        return block == Material.STONE || block == Material.COBBLESTONE
+            || block == Material.COBBLED_DEEPSLATE || block == Material.DEEPSLATE;
     }
 
     /**

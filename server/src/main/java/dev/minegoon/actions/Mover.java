@@ -80,6 +80,11 @@ public final class Mover {
         avoidPillar = false;
     }
 
+    /** Pillars are off for this skill after a pillar step failed on the way. */
+    public boolean avoidingPillars() {
+        return avoidPillar || routeMemory.avoidPillar();
+    }
+
     /** From now on a route may take a boat made on the way. */
     public void craftBoatsWith(Boatwright boatwright) {
         this.boatwright = boatwright;
@@ -127,6 +132,7 @@ public final class Mover {
                 if (!executor.follow(walking, checkpoint, planNext)) {
                     if (hadPillar || executor.pillarsBlockedForWalk()) {
                         avoidPillar = true;
+                        routeMemory.setAvoidPillar(true);
                     }
                     favored = cells(walking);
                 }

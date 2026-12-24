@@ -224,19 +224,29 @@ public final class PathExecutor {
         return faults.merge(key, 1, Integer::sum) >= limit;
     }
 
+    private void blockPillarsNow() {
+        pillarBlockedForWalk = true;
+        if (routeMemory != null) {
+            routeMemory.setAvoidPillar(true);
+        }
+    }
+
     private boolean registerStepFault(Step step, String kind) {
         StepFault key = new StepFault(step.move(), step.to(), kind);
         legRefused.add(step.to());
         if (routeMemory != null) {
             routeMemory.refuse(step.to());
         }
-        if (step.move() == Move.PILLAR) {
-            pillarBlockedForWalk = true;
+        if (step.move() == Move.PILLAR || "pillar".equals(kind)) {
+            blockPillarsNow();
         }
         return tripCircuit(stepFaults, key, STEP_FAULT_LIMIT);
     }
 
     private Order failStep(Step step, String kind, String message) {
+        if (step.move() == Move.PILLAR || "pillar".equals(kind)) {
+            blockPillarsNow();
+        }
         if (registerStepFault(step, kind)) {
             return new Failed("route step blocked " + STEP_FAULT_LIMIT + " times on " + step + ": " + message);
         }
@@ -570,6 +580,9 @@ public final class PathExecutor {
                     return GO;
                 }
                 if (!placer.placeAt(floor)) {
+                    if (steps.stream().anyMatch(s -> s.move() == Move.PILLAR)) {
+                        blockPillarsNow();
+                    }
                     return new Failed("could not place a block at " + floor);
                 }
             }

@@ -21,7 +21,7 @@ class CaveSafetyTest {
     void descendDoesNotTargetOverAir() {
         Grid grid = new Grid().fill(-1, 4, -1, 2, 10, 1, AIR).fill(1, 5, 0, 1, 5, 0, STONE);
         SetRecorder moves = new SetRecorder();
-        new Moves(grid, Kit.BARE).expand(0, 6, 0, false, false, java.util.Set.of(), moves);
+        new Moves(grid, Kit.BARE).expand(0, 6, 0, false, false, java.util.Set.of(), java.util.Set.of(), moves);
         assertTrue(moves.offered.stream().noneMatch(
             offer -> offer.move == Move.DESCEND && offer.z == 0 && offer.x == 1 && offer.y == 5));
     }
