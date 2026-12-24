@@ -368,7 +368,7 @@ public final class Builder {
         return there != shellMaterial;
     }
 
-    static boolean isJunglePlantBlock(Material type) {
+    public static boolean isJunglePlantBlock(Material type) {
         if (type == null || type.isAir()) {
             return false;
         }
@@ -1103,7 +1103,7 @@ public final class Builder {
         return Integer.MIN_VALUE;
     }
 
-    static boolean isCanopyOrShelterBlock(Material type, Material shellMaterial) {
+    public static boolean isCanopyOrShelterBlock(Material type, Material shellMaterial) {
         if (type == null || type.isAir()) {
             return false;
         }

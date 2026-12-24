@@ -25,6 +25,9 @@ public final class OpenRouter implements ModelClient {
     /** A line is only worth saying while the player is still waiting on it. */
     private static final Duration LINE_TIMEOUT = Duration.ofSeconds(2);
     private static final int LINE_TOKENS = 40;
+    /** OpenRouter pre-bills the model max output; cap completions so a turn does not reserve 65k tokens. */
+    static final int MAX_TOKENS_STRUCTURED = 8192;
+    static final int MAX_TOKENS_TOOLS = 8192;
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final Gson gson = new Gson();
@@ -61,7 +64,7 @@ public final class OpenRouter implements ModelClient {
         responseFormat.addProperty("type", "json_schema");
         responseFormat.add("json_schema", format);
 
-        JsonObject body = body(model, system, user);
+        JsonObject body = body(model, system, user, MAX_TOKENS_STRUCTURED);
         body.add("response_format", responseFormat);
         return send(body, timeout, answer -> new Answer(
             JsonParser.parseString(reply(answer).get("content").getAsString()).getAsJsonObject(), usage(answer)));
@@ -83,7 +86,7 @@ public final class OpenRouter implements ModelClient {
 
     @Override
     public ToolCall pick(String model, String system, String briefing, JsonArray tools) throws IOException {
-        JsonObject body = body(model, system, briefing);
+        JsonObject body = body(model, system, briefing, MAX_TOKENS_TOOLS);
         body.add("tools", tools);
         // Claude Opus on OpenRouter refuses "required", and Gemini Flash refuses parallel_tool_calls.
         body.addProperty("tool_choice", "auto");
@@ -95,7 +98,7 @@ public final class OpenRouter implements ModelClient {
         });
     }
 
-    private JsonObject body(String model, String system, String user) {
+    JsonObject body(String model, String system, String user, int maxTokens) {
         JsonObject provider = new JsonObject();
         provider.addProperty("require_parameters", true);
 
@@ -103,6 +106,7 @@ public final class OpenRouter implements ModelClient {
         body.add("models", gson.toJsonTree(List.of(model, fallbackModel)));
         body.add("messages", messages(system, user));
         body.add("provider", provider);
+        body.addProperty("max_tokens", maxTokens);
         return body;
     }
 

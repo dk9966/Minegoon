@@ -19,15 +19,15 @@ openrouter:
   url: https://openrouter.ai/api/v1/chat/completions
   # How long one call may take. A planning turn can sit longer than a chat turn.
   timeout-seconds: 90
-  planner-model: anthropic/claude-opus-5.5
+  planner-model: google/gemini-4-hydrogen
   desk-model: google/gemini-4-hydrogen
   advice-model: google/gemini-4-hydrogen
   # Says a quick reaction, such as "Oak wood? Gotcha.", the moment someone says
   # something to the helper: a request, an answer to its question, or an aside.
   # It judges lines that may be meant for someone else and keeps quiet then.
   # It must answer without reasoning. Leave empty to say nothing first.
-  react-model: openai/gpt-6-luna
-  fallback-model: anthropic/claude-opus-5.5
+  react-model: google/gemini-3.1-flash-lite
+  fallback-model: google/gemini-4-hydrogen
 
 # How much one mission may use before it stops and says why.
 agent:
