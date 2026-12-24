@@ -1,5 +1,6 @@
 package dev.minegoon.agent;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -33,6 +34,17 @@ class LocalSituationTest {
             world.put(0, 70, 1, Material.BAMBOO);
             String note = LocalSituation.hazardNote(world, 0, 70, 0);
             assertTrue(note != null && note.contains("bamboo"));
+        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
+            // Paper block-data registry is not bootstrapped in this JVM.
+        }
+    }
+
+    @Test
+    void groundSpreadIgnoresMissingGroundNoMaxInt() {
+        try {
+            MapReader world = new MapReader();
+            assertEquals(0, LocalSituation.groundSpread(world, 0, 80, 0, 2));
+            assertNull(LocalSituation.groundNote(world, 0, 80, 0));
         } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
             // Paper block-data registry is not bootstrapped in this JVM.
         }

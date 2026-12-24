@@ -126,17 +126,22 @@ final class LocalSituation {
     }
 
     static int groundSpread(BlockReader world, int fx, int fy, int fz, int radius) {
-        int min = fy - 1;
-        int max = fy - 1;
+        int min = Integer.MAX_VALUE;
+        int max = Integer.MIN_VALUE;
+        int samples = 0;
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
                 int y = groundY(world, fx + dx, fz + dz, fy);
                 if (y == Integer.MIN_VALUE) {
-                    return Integer.MAX_VALUE;
+                    continue;
                 }
+                samples++;
                 min = Math.min(min, y);
                 max = Math.max(max, y);
             }
+        }
+        if (samples == 0 || min > max) {
+            return 0;
         }
         return max - min;
     }

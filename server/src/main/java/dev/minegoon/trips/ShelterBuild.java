@@ -107,6 +107,20 @@ public final class ShelterBuild {
         return z == doorZ && x == doorX && (y == floorY || y == floorY + 1);
     }
 
+    /** Air cells left open on the south face for a 1×2-tall player doorway. */
+    public static List<Pos> doorGapCells(int centerX, int floorY, int centerZ, int radius) {
+        int doorZ = centerZ + radius;
+        return List.of(new Pos(centerX, floorY, doorZ), new Pos(centerX, floorY + 1, doorZ));
+    }
+
+    static int roofY(int floorY, int height) {
+        return floorY + height - 1;
+    }
+
+    static boolean isRoofCell(Pos cell, int floorY, int height) {
+        return cell.y() == roofY(floorY, height);
+    }
+
     /**
      * True when two cells on the same wall ring are consecutive on the perimeter (orthogonal
      * neighbours), or separated only by the 1×2 south door gap.

@@ -80,14 +80,23 @@ public final class Builder {
         placeBlockAt(cell, material);
     }
 
-    private void placeShelterShellBlock(Pos cell, Material material, Pos base, int radius, Checkpoint checkpoint,
-                                      boolean allowExteriorFallback) {
+    private void placeShelterShellBlock(Pos cell, Material material, Pos base, int radius, int height,
+                                      Checkpoint checkpoint, boolean allowExteriorFallback) {
         clearShellObstruction(cell, material, checkpoint);
-        ensureShellPlacementSupport(cell, material, base, radius, checkpoint);
+        ensureShellPlacementSupport(cell, material, base, radius, height, checkpoint);
         stepOutOfPlacement(cell, checkpoint, true);
-        InteriorPlaceResult interior = attemptInteriorPlacement(cell, material, base, radius, checkpoint);
+        boolean roofCell = ShelterBuild.isRoofCell(cell, base.y(), height);
+        InteriorPlaceResult interior = attemptInteriorPlacement(cell, material, base, radius, height, checkpoint);
         if (interior.placed()) {
             return;
+        }
+        if (roofCell) {
+            ensureInsideShelter(base, radius, checkpoint);
+            interior = attemptInteriorPlacement(cell, material, base, radius, height, checkpoint);
+            if (interior.placed()) {
+                return;
+            }
+            throw new ActionFailed(shelterInteriorDeferMessage(material, cell, interior.lastSkip()));
         }
         if (!mayUseExteriorFallback(allowExteriorFallback)) {
             throw new ActionFailed(shelterInteriorDeferMessage(material, cell, interior.lastSkip()));
@@ -95,7 +104,7 @@ public final class Builder {
         walkToPlace(cell, checkpoint, true, SHELTER_EXTERIOR_WALK_CAP_MS);
         clearShellObstruction(cell, material, checkpoint);
         placeBlockAt(cell, material);
-        returnToShelterInterior(base, checkpoint);
+        returnToShelterInterior(base, radius, checkpoint);
     }
 
     static String shelterInteriorDeferMessage(Material material, Pos cell, String detail) {
@@ -117,10 +126,33 @@ public final class Builder {
     record InteriorPlaceResult(boolean placed, String lastSkip) {
     }
 
-    private void returnToShelterInterior(Pos base, Checkpoint checkpoint) {
-        Pos stand = new Pos(base.x(), base.y(), base.z());
-        if (!stand.equals(mover.feet())) {
-            moveToInteriorStand(stand, checkpoint);
+    private void returnToShelterInterior(Pos base, int radius, Checkpoint checkpoint) {
+        ensureInsideShelter(base, radius, checkpoint);
+    }
+
+    static Pos shelterDoorFloor(Pos base, int radius) {
+        return new Pos(base.x(), base.y(), base.z() + radius);
+    }
+
+    static boolean isInsideShelterInterior(Pos feet, Pos base, int radius) {
+        if (feet.y() != base.y()) {
+            return false;
+        }
+        int inner = radius - 1;
+        int dx = feet.x() - base.x();
+        int dz = feet.z() - base.z();
+        return Math.abs(dx) <= inner && Math.abs(dz) <= inner;
+    }
+
+    private void ensureInsideShelter(Pos base, int radius, Checkpoint checkpoint) {
+        if (body.main().call(() -> isInsideShelterInterior(mover.feet(), base, radius))) {
+            return;
+        }
+        Pos door = shelterDoorFloor(base, radius);
+        walkWithTimeCap(Goal.near(door, 1.2), checkpoint, 5_000);
+        Pos center = new Pos(base.x(), base.y(), base.z());
+        if (!moveToInteriorStand(center, checkpoint)) {
+            walkWithTimeCap(Goal.nearWithoutPillar(center, 1.2), checkpoint, 4_000);
         }
     }
 
@@ -139,14 +171,14 @@ public final class Builder {
         }
     }
 
-    private InteriorPlaceResult attemptInteriorPlacement(Pos cell, Material material, Pos base, int radius,
+    private InteriorPlaceResult attemptInteriorPlacement(Pos cell, Material material, Pos base, int radius, int height,
                                                        Checkpoint checkpoint) {
         String lastSkip = tryPlaceFromCurrentStand(cell, material, checkpoint, true);
         if (lastSkip == null) {
             return new InteriorPlaceResult(true, null);
         }
         List<Pos> stands = body.main().call(
-            () -> shelterInteriorStandCandidates(body.live(), base, radius, cell));
+            () -> shelterInteriorStandCandidates(body.live(), base, radius, height, cell));
         if (stands.isEmpty()) {
             return new InteriorPlaceResult(false, "no interior stands");
         }
@@ -215,9 +247,9 @@ public final class Builder {
         return message != null && message.toLowerCase(Locale.ROOT).contains("line of sight");
     }
 
-    private boolean tryShelterPlaceFromInteriorStands(Pos cell, Material material, Pos base, int radius,
+    private boolean tryShelterPlaceFromInteriorStands(Pos cell, Material material, Pos base, int radius, int height,
                                                       Checkpoint checkpoint) {
-        return attemptInteriorPlacement(cell, material, base, radius, checkpoint).placed();
+        return attemptInteriorPlacement(cell, material, base, radius, height, checkpoint).placed();
     }
 
     private boolean moveToInteriorStand(Pos stand, Checkpoint checkpoint) {
@@ -235,16 +267,23 @@ public final class Builder {
      * alternates that do not clip {@code cell}.
      */
     static List<Pos> shelterInteriorStandCandidates(dev.minegoon.world.BlockReader live, Pos base, int radius,
-                                                    Pos cell) {
+                                                    int height, Pos cell) {
         List<Pos> out = new ArrayList<>(MAX_INTERIOR_PLACE_STANDS);
         Pos center = new Pos(base.x(), base.y(), base.z());
-        out.add(center);
+        boolean roofCell = ShelterBuild.isRoofCell(cell, base.y(), height);
+        if (interiorStandUsable(live, center, cell, base, radius)) {
+            out.add(center);
+        }
         List<Pos> alternates = new ArrayList<>();
         for (Pos stand : interiorFeetStands(base.x(), base.y(), base.z(), radius)) {
             if (stand.equals(center)) {
                 continue;
             }
-            if (stand.distanceSquared(cell) < 2) {
+            int horizontal = horizontalDistanceSquared(stand, cell);
+            if (!roofCell && horizontal < 2) {
+                continue;
+            }
+            if (roofCell && horizontal == 0) {
                 continue;
             }
             if (!interiorStandUsable(live, stand, cell, base, radius)) {
@@ -255,7 +294,9 @@ public final class Builder {
             }
             alternates.add(stand);
         }
-        alternates.sort(Comparator.comparingDouble(s -> s.distanceSquared(cell)));
+        alternates.sort(Comparator
+            .comparingInt((Pos s) -> horizontalDistanceSquared(s, cell))
+            .thenComparingDouble(s -> s.distanceSquared(cell)));
         for (Pos stand : alternates) {
             if (out.size() >= MAX_INTERIOR_PLACE_STANDS) {
                 break;
@@ -274,7 +315,8 @@ public final class Builder {
         return out;
     }
 
-    private void ensureShellPlacementSupport(Pos cell, Material material, Pos base, int radius, Checkpoint checkpoint) {
+    private void ensureShellPlacementSupport(Pos cell, Material material, Pos base, int radius, int height,
+                                             Checkpoint checkpoint) {
         if (body.main().call(() -> shellHasSolidNeighbor(body.live(), cell))) {
             return;
         }
@@ -288,7 +330,7 @@ public final class Builder {
             if (tryShelterPlaceAtCell(below, material, checkpoint)) {
                 return;
             }
-            if (tryShelterPlaceFromInteriorStands(below, material, base, radius, checkpoint)) {
+            if (tryShelterPlaceFromInteriorStands(below, material, base, radius, height, checkpoint)) {
                 return;
             }
         } catch (ActionFailed ignored) {
@@ -318,8 +360,7 @@ public final class Builder {
         if (feet.y() != base.y()) {
             return false;
         }
-        if (feet.x() == cell.x() && feet.z() == cell.z()
-            && (cell.y() == feet.y() || cell.y() == feet.y() + 1)) {
+        if (feet.x() == cell.x() && feet.z() == cell.z() && cell.y() >= feet.y()) {
             return false;
         }
         Material atFeet = live.type(feet.x(), feet.y(), feet.z());
@@ -354,6 +395,12 @@ public final class Builder {
             }
         }
         return false;
+    }
+
+    static int horizontalDistanceSquared(Pos a, Pos b) {
+        int dx = a.x() - b.x();
+        int dz = a.z() - b.z();
+        return dx * dx + dz * dz;
     }
 
     static double eyeToCellDistance(Pos feet, Pos cell) {
@@ -674,7 +721,7 @@ public final class Builder {
         long prepUntil = System.currentTimeMillis() + SHELTER_PREP_BUDGET_MS;
         clearBuildVolume(base, radius, height, prepUntil, budget);
         ensureInteriorFloor(base, radius, material, budget);
-        standInShelterInterior(base, radius, budget);
+        ensureInsideShelter(base, radius, budget);
         clearShelterInterior(base, radius, height, deadline, budget, SHELTER_PRE_SHELL_INTERIOR_MINES);
         int placed = 0;
         List<Pos> pending = new ArrayList<>();
@@ -797,7 +844,7 @@ public final class Builder {
             }
             ensureBlocks(material, budget, shellCells - placed);
             try {
-                placeShelterShellBlock(cell, material, base, radius, budget, allowExteriorFallback);
+                placeShelterShellBlock(cell, material, base, radius, height, budget, allowExteriorFallback);
                 passPlaced++;
                 placed++;
                 cells.remove();
@@ -820,16 +867,6 @@ public final class Builder {
         }
         placedCount[0] = placed;
         return passPlaced;
-    }
-
-    private void standInShelterInterior(Pos base, int radius, Checkpoint checkpoint) {
-        Pos stand = new Pos(base.x(), base.y(), base.z());
-        if (moveToInteriorStand(stand, checkpoint)) {
-            return;
-        }
-        if (!walkWithTimeCap(Goal.nearWithoutPillar(stand, 1.2), checkpoint, 6_000)) {
-            mover.walk(Goal.near(stand, 2), checkpoint);
-        }
     }
 
     static boolean isShelterBudgetExhausted(String message) {

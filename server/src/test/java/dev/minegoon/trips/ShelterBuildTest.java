@@ -23,6 +23,20 @@ class ShelterBuildTest {
     }
 
     @Test
+    void doorGapIsOneWideAndTwoTallForPlayerHeight() {
+        int radius = 2;
+        int floorY = 64;
+        List<Pos> gap = ShelterBuild.doorGapCells(0, floorY, 0, radius);
+        assertEquals(2, gap.size());
+        assertEquals(new Pos(0, floorY, radius), gap.get(0));
+        assertEquals(new Pos(0, floorY + 1, radius), gap.get(1));
+        List<Pos> shell = ShelterBuild.cells(0, floorY, 0, radius, 3);
+        for (Pos door : gap) {
+            assertFalse(new HashSet<>(shell).contains(door));
+        }
+    }
+
+    @Test
     void starterShelterMatchesHarnessInteriorAndShellCounts() {
         int radius = 2;
         int height = 3;

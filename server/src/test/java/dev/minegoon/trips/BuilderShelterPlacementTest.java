@@ -88,7 +88,7 @@ class BuilderShelterPlacementTest {
         }
         Pos base = new Pos(0, floorY, 0);
         Pos eastWall = new Pos(2, floorY, 0);
-        var stands = Builder.shelterInteriorStandCandidates(world, base, 2, eastWall);
+        var stands = Builder.shelterInteriorStandCandidates(world, base, 2, 3, eastWall);
         assertTrue(stands.size() >= 2 && stands.size() <= 3);
         assertEquals(base, stands.getFirst());
         for (int i = 1; i < stands.size(); i++) {
@@ -126,6 +126,35 @@ class BuilderShelterPlacementTest {
         String msg = Builder.shelterInteriorDeferMessage(Material.OAK_PLANKS, new Pos(-36, 70, -46),
             "no usable interior stand at -34 69 -47");
         assertTrue(msg.contains("from interior yet (no usable interior stand"));
+    }
+
+    @Test
+    void roofStandCandidatesSkipColumnUnderCell() {
+        RecordingReader world = new RecordingReader();
+        int floorY = 69;
+        Pos base = new Pos(-34, floorY, -48);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                world.put(-34 + dx, floorY - 1, -48 + dz, Material.DIRT);
+                world.put(-34 + dx, floorY, -48 + dz, Material.AIR);
+                world.put(-34 + dx, floorY + 1, -48 + dz, Material.AIR);
+            }
+        }
+        Pos roof = new Pos(-34, floorY + 2, -47);
+        var stands = Builder.shelterInteriorStandCandidates(world, base, 2, 3, roof);
+        assertFalse(stands.isEmpty());
+        for (Pos stand : stands) {
+            assertFalse(stand.x() == roof.x() && stand.z() == roof.z());
+        }
+    }
+
+    @Test
+    void insideShelterDetectsInteriorFeetOnly() {
+        Pos base = new Pos(0, 64, 0);
+        assertTrue(Builder.isInsideShelterInterior(new Pos(0, 64, 0), base, 2));
+        assertTrue(Builder.isInsideShelterInterior(new Pos(1, 64, 1), base, 2));
+        assertFalse(Builder.isInsideShelterInterior(new Pos(0, 65, 0), base, 2));
+        assertFalse(Builder.isInsideShelterInterior(new Pos(0, 64, 2), base, 2));
     }
 
     @Test
