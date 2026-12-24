@@ -609,7 +609,7 @@ public final class PathExecutor {
             }
             boolean ledge = grounded && cautiousLedge(step, body.live(), at);
             boolean sprint = press == 1f && step.move().horizontal() && !ledge;
-            boolean jump = wet;
+            boolean jump = shouldJumpInWater(step, at.getY(), wet);
             switch (step.move()) {
                 case TRAVERSE, DIAGONAL -> jump |= grounded && (runway(step, toward, at) || bump(player, at));
                 case SWIM, DESCEND, FALL -> jump |= grounded && bump(player, at);
@@ -637,9 +637,8 @@ public final class PathExecutor {
             if (ledge && press > 0) {
                 press = CREEP;
             }
-            // Sneaking keeps a hanging body on the vine, but on the ground it also stops the body at the edge it is leaving.
-            boolean hold = ledge || !grounded && FakePlayer.climbing(player) && step.move().horizontal()
-                && step.to().y() >= step.from().y() && !jump;
+            // Sneaking guards horizontal edges; never on DESCEND/FALL or the body won't step off the block.
+            boolean hold = sneakHold(step, ledge, grounded, player, jump);
             double x = toward.x() + 0.5 - at.getX();
             double z = toward.z() + 0.5 - at.getZ();
             // Rising beside the column, the shoulder catches whatever stands next to the step. Square up to its line first.
@@ -878,6 +877,23 @@ public final class PathExecutor {
     }
 
   /** Slow approach when a step runs beside a steep drop or lava. */
+    /** In water, swimming up makes a descending route stall on the surface. */
+    static boolean shouldJumpInWater(Step step, double bodyY, boolean wet) {
+        if (!wet) {
+            return false;
+        }
+        int feetY = (int) Math.floor(bodyY);
+        return step.to().y() >= feetY;
+    }
+
+    static boolean sneakHold(Step step, boolean ledge, boolean grounded, Player player, boolean jump) {
+        if (ledge && step.move() != Move.DESCEND && step.move() != Move.FALL) {
+            return true;
+        }
+        return !grounded && FakePlayer.climbing(player) && step.move().horizontal()
+            && step.to().y() >= step.from().y() && !jump;
+    }
+
     private boolean cautiousLedge(Step step, BlockReader live, Location at) {
         return switch (step.move()) {
             case TRAVERSE, DIAGONAL, DESCEND, FALL -> ledgeNear(step, live, at);

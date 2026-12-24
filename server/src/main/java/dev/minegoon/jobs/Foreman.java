@@ -90,7 +90,7 @@ public final class Foreman {
 
     private static final int SETTLE_AFTER = 4;
     private static final int SETTLE_TICKS = 20;
-    private static final long RECOVER_WINDOW_MS = 4 * 60_000;
+    private static final long RECOVER_WINDOW_MS = 55_000;
     private static final int MAX_RECOVER_TRIES = 3;
     private static final int RESPAWN_WAIT_TICKS = 100;
     private static final int OPEN_SKY = 12;
@@ -693,19 +693,30 @@ public final class Foreman {
         return false;
     }
 
+    /** Wooden picks become stone once three cobble are held — do not craft a second wooden pick. */
+    private ItemSet pickaxeReplacement(Material worn) {
+        if (worn == Material.WOODEN_PICKAXE && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.COBBLESTONE)) >= 3) {
+            return ItemSet.of(Material.STONE_PICKAXE);
+        }
+        return ItemSet.of(worn);
+    }
+
     /** A replacement for a tool about to break: borrowed, or made if what is held can make one. */
     private boolean replace(Task task, Material worn) {
         String name = ItemSet.key(worn).replace('_', ' ');
         Set<Lender.Kind> kind = kinds(Set.of(worn));
         if (inspector.have(ItemSet.of(worn)) < 1 && Tag.ITEMS_PICKAXES.isTagged(worn)) {
-            List<Step> urgent = provision(ItemSet.of(worn), 1);
+            ItemSet replacement = pickaxeReplacement(worn);
+            List<Step> urgent = provision(replacement, 1);
             if (urgent != null && !urgent.isEmpty()) {
                 board.addAllFront(task.id(), urgent);
                 say("My " + name + " broke — making another before I dig again.");
                 return true;
             }
         }
-        List<Step> steps = provision(ItemSet.of(worn), held(worn) + 1);
+        ItemSet craft = Tag.ITEMS_PICKAXES.isTagged(worn) ? pickaxeReplacement(worn) : ItemSet.of(worn);
+        List<Step> steps = provision(craft, held(worn) + 1);
         if (steps == null && undecided(kind).isEmpty()) {
             say("My " + name + " is about to break and I can't make another yet, so I'll use it up.");
             return false;

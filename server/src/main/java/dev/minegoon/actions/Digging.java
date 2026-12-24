@@ -17,6 +17,7 @@ import org.bukkit.Tag;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 
 /**
  * Costs of digging through blocks with the tools the helper is carrying, for
@@ -66,6 +67,9 @@ public final class Digging implements Clearance {
             return IMPOSSIBLE;
         }
         if (floodsIfOpened(world, x, y, z) && !shallowSurfaceTillableWithWater(world, x, y, z)) {
+            return IMPOSSIBLE;
+        }
+        if (submergedRouteDig(world, x, y, z)) {
             return IMPOSSIBLE;
         }
         return cache.computeIfAbsent(world.data(x, y, z), data -> {
@@ -196,8 +200,73 @@ public final class Digging implements Clearance {
     }
 
     public static boolean isSoilCover(Material type) {
-        return SURFACE_SOIL.contains(type) || type.isAir()
+        return SURFACE_SOIL.contains(type) || type == Material.AIR
             || Tag.REPLACEABLE.isTagged(type) || Tag.LEAVES.isTagged(type);
+    }
+
+    /** Puts a shovel or bare hand on soil so a pickaxe is not wasted clearing cover. */
+    public static void holdSoilTool(Player player, Material block) {
+        if (!SURFACE_SOIL.contains(block)) {
+            return;
+        }
+        PlayerInventory inventory = player.getInventory();
+        int bestSlot = -1;
+        double best = Double.MAX_VALUE;
+        ItemStack[] storage = inventory.getStorageContents();
+        for (int slot = 0; slot < storage.length; slot++) {
+            ItemStack stack = storage[slot];
+            if (stack == null || stack.getType() == Material.AIR) {
+                continue;
+            }
+            if (Tag.ITEMS_PICKAXES.isTagged(stack.getType()) || Tag.ITEMS_SWORDS.isTagged(stack.getType())) {
+                continue;
+            }
+            BlockData data = block.createBlockData();
+            double cost = ticks(data, stack);
+            if (cost < best) {
+                best = cost;
+                bestSlot = slot;
+            }
+        }
+        if (bestSlot >= 0) {
+            Hands.hold(player, bestSlot);
+        } else {
+            int empty = inventory.firstEmpty();
+            if (empty >= 0) {
+                Hands.hold(player, empty);
+            }
+        }
+    }
+
+    /** When stone is mineable, skip deepslate-only targets that need a better pick. */
+    public static java.util.Set<Material> preferSurfaceStoneHarvest(java.util.Set<Material> minable) {
+        boolean surfaceStone = minable.contains(Material.STONE) || minable.contains(Material.COBBLESTONE)
+            || minable.contains(Material.ANDESITE) || minable.contains(Material.GRANITE)
+            || minable.contains(Material.DIORITE);
+        if (!surfaceStone) {
+            return minable;
+        }
+        java.util.Set<Material> narrowed = java.util.EnumSet.copyOf(minable);
+        narrowed.remove(Material.DEEPSLATE);
+        narrowed.remove(Material.COBBLED_DEEPSLATE);
+        return narrowed.isEmpty() ? minable : narrowed;
+    }
+
+    /** Block has open water above it — digging here usually fails with water behind stone. */
+    public static boolean submergedRouteDig(BlockReader world, int x, int y, int z) {
+        for (int dy = 1; dy <= 10; dy++) {
+            Material above = world.type(x, y + dy, z);
+            if (above == Material.WATER || Blocks.water(above)) {
+                return true;
+            }
+            if (above == Material.AIR) {
+                continue;
+            }
+            if (!Blocks.passable(above)) {
+                return false;
+            }
+        }
+        return false;
     }
 
     private static int surfaceY(BlockReader world, int x, int z, int nearY) {

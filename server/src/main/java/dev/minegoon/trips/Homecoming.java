@@ -44,6 +44,7 @@ public final class Homecoming {
     private static final double RECOVERY_MAX_DROP = 3.5;
     private static final double CLOSING_EPS = 0.35;
     private static final int MAX_LEGS = 6;
+    private static final long RECOVER_BUDGET_MS = 55_000;
     private static final int MAX_CLIMB_LEGS = 48;
     private static final int CLIMB = 32;
     private static final int PICKUP_DELAY = 20;
@@ -384,7 +385,11 @@ public final class Homecoming {
             }
         };
         int legs = 0;
+        long started = System.currentTimeMillis();
         while (legs < MAX_LEGS * 2) {
+            if (System.currentTimeMillis() - started > RECOVER_BUDGET_MS) {
+                throw new ActionFailed("gave up recovering my things — too long without getting through");
+            }
             if (mover.walk(Goal.near(where, 2.5), wary)) {
                 pickup.collect(where, 8, wary);
                 return;

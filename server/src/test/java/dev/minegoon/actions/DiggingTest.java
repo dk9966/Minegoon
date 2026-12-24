@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Pos;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -95,6 +96,23 @@ class DiggingTest {
         cells.put(new Pos(1, 64, 0), Material.WATER);
         BlockReader world = reader(cells);
         assertTrue(Digging.shallowStoneUnderSoil(world, 0, 0, 65, 4).isEmpty());
+    }
+
+    @Test
+    void submergedRouteDigRejectsWaterAbove() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 64, 0), Material.DIRT);
+        cells.put(new Pos(0, 65, 0), Material.WATER);
+        BlockReader world = reader(cells);
+        assertTrue(Digging.submergedRouteDig(world, 0, 64, 0));
+    }
+
+    @Test
+    void preferSurfaceStoneDropsDeepslateWhenStoneMineable() {
+        Set<Material> minable = EnumSet.of(Material.STONE, Material.DEEPSLATE, Material.COBBLED_DEEPSLATE);
+        Set<Material> trimmed = Digging.preferSurfaceStoneHarvest(minable);
+        assertTrue(trimmed.contains(Material.STONE));
+        assertFalse(trimmed.contains(Material.DEEPSLATE));
     }
 
     @Test

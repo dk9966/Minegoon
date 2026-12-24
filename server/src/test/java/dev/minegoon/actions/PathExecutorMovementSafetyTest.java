@@ -1,0 +1,40 @@
+package dev.minegoon.actions;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.minegoon.world.Pos;
+import dev.minegoon.world.path.Move;
+import dev.minegoon.world.path.Step;
+import org.junit.jupiter.api.Test;
+
+class PathExecutorMovementSafetyTest {
+
+    @Test
+    void doesNotSneakOnDescendOrFallNearLedge() {
+        Step descend = new Step(Move.DESCEND, new Pos(0, 5, 0), new Pos(0, 4, 0), 1, false);
+        Step fall = new Step(Move.FALL, new Pos(0, 8, 0), new Pos(0, 5, 0), 1, false);
+        assertFalse(PathExecutor.sneakHold(descend, true, true, null, false));
+        assertFalse(PathExecutor.sneakHold(fall, true, true, null, false));
+    }
+
+    @Test
+    void sneaksOnHorizontalLedgeMoves() {
+        Step traverse = new Step(Move.TRAVERSE, new Pos(0, 5, 0), new Pos(1, 5, 0), 1, false);
+        assertTrue(PathExecutor.sneakHold(traverse, true, true, null, false));
+    }
+
+    @Test
+    void doesNotJumpWhenWetAndStepGoesDown() {
+        Step swimDown = new Step(Move.SWIM, new Pos(0, 62, 0), new Pos(0, 54, 0), 1, false);
+        assertFalse(PathExecutor.shouldJumpInWater(swimDown, 62.8, true));
+        Step descend = new Step(Move.DESCEND, new Pos(0, 40, 0), new Pos(0, 39, 0), 1, false);
+        assertFalse(PathExecutor.shouldJumpInWater(descend, 40.2, true));
+    }
+
+    @Test
+    void jumpsWhenWetAndStepGoesUpOrLevel() {
+        Step up = new Step(Move.SWIM, new Pos(0, 54, 0), new Pos(0, 62, 0), 1, false);
+        assertTrue(PathExecutor.shouldJumpInWater(up, 54.2, true));
+    }
+}

@@ -18,10 +18,12 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -40,6 +42,7 @@ public final class Reflexes {
 
     private static final Controls TREAD = new Controls(0, 0, true, false);
     private static final double FIGHT_RANGE = 3;
+    private static final double RANGED_FIGHT_RANGE = 5.5;
     private static final float READY = 0.9f;
     /** Falls shorter than this far (with no steep drop ahead) skip a water clutch. */
     private static final double SAFE_FALL = 3;
@@ -324,9 +327,14 @@ public final class Reflexes {
         int ndt = player.getNoDamageTicks();
         if (ndt > 0 && lastNoDamageTicks == 0) {
             var cause = player.getLastDamageCause();
-            if (cause instanceof org.bukkit.event.entity.EntityDamageByEntityEvent by
-                && by.getDamager() instanceof Monster) {
-                lastHostileHitTick = player.getTicksLived();
+            if (cause instanceof org.bukkit.event.entity.EntityDamageByEntityEvent by) {
+                boolean hostile = by.getDamager() instanceof Monster
+                    || by.getDamager() instanceof Projectile projectile
+                    && projectile.getShooter() instanceof Monster;
+                if (hostile) {
+                    lastHostileHitTick = player.getTicksLived();
+                    retaliateTicks = Math.min(HOSTILE_HIT_WINDOW, retaliateTicks + 24);
+                }
             }
         }
         lastNoDamageTicks = ndt;
@@ -336,16 +344,27 @@ public final class Reflexes {
         return player.getTicksLived() - lastHostileHitTick <= HOSTILE_HIT_WINDOW;
     }
 
-    private static void fight(Player player) {
+    private void fight(Player player) {
         Fighter.wield(player);
+        double reach = recentlyHurt(player) ? RANGED_FIGHT_RANGE : FIGHT_RANGE;
+        AbstractSkeleton archer = nearestArcher(player, reach + 2);
+        if (archer != null && reach(archer, player) > FIGHT_RANGE
+            && player.getInventory().getItemInOffHand().getType() == Material.SHIELD) {
+            Look.at(player, archer.getBoundingBox().getCenter().toLocation(player.getWorld()));
+            if (Fighter.raiseShield(player)) {
+                helper.override(new Controls(0.35f, 0, false, false));
+                return;
+            }
+        }
         if (player.getAttackCooldown() < READY) {
             return;
         }
         org.bukkit.World fightWorld = player.getWorld();
-        player.getNearbyEntities(FIGHT_RANGE, FIGHT_RANGE, FIGHT_RANGE).stream()
+        player.getNearbyEntities(reach, reach, reach).stream()
             .filter(entity -> entity.getWorld().equals(fightWorld))
             .filter(entity -> entity instanceof LivingEntity && Bestiary.hostileTo(player, entity))
             .map(LivingEntity.class::cast)
+            .filter(foe -> huntingMe(player, foe) || reach(foe, player) <= FIGHT_RANGE)
             .filter(player::hasLineOfSight)
             .min(Comparator.comparingDouble(enemy -> dev.minegoon.world.WorldLocations
                 .distanceOrInfinite(enemy.getLocation(), player.getLocation())))
@@ -363,5 +382,23 @@ public final class Reflexes {
                 player.attack(enemy);
                 player.swingMainHand();
             });
+    }
+
+    private static boolean huntingMe(Player self, LivingEntity entity) {
+        return entity instanceof org.bukkit.entity.Mob mob && mob.getTarget() != null
+            && mob.getTarget().getUniqueId().equals(self.getUniqueId());
+    }
+
+    private static AbstractSkeleton nearestArcher(Player player, double radius) {
+        return player.getNearbyEntities(radius, radius, radius).stream()
+            .filter(entity -> entity instanceof AbstractSkeleton sk && !sk.isDead())
+            .map(AbstractSkeleton.class::cast)
+            .filter(sk -> huntingMe(player, sk))
+            .min(Comparator.comparingDouble(sk -> reach(sk, player)))
+            .orElse(null);
+    }
+
+    private static double reach(LivingEntity foe, Player self) {
+        return dev.minegoon.world.WorldLocations.distanceOrInfinite(foe.getLocation(), self.getLocation());
     }
 }

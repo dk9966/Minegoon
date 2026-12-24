@@ -98,7 +98,7 @@ public final class Gatherer {
 
     /** Mines until the inventory holds {@code target} of the item. */
     public void gather(Step.Gather step, int target) {
-        Set<Material> minable = body.main().call(() -> harvestable(step.blocks()));
+        Set<Material> minable = body.main().call(() -> harvestTargets(step.blocks()));
         if (minable.isEmpty()) {
             throw new ActionFailed("I don't have a tool that can harvest " + ItemSet.of(step.blocks()).name());
         }
@@ -113,7 +113,7 @@ public final class Gatherer {
         }
         while (count(step.item()) < target) {
             checkpoint.check();
-            if (body.main().call(() -> harvestable(step.blocks()).isEmpty())) {
+            if (body.main().call(() -> harvestTargets(step.blocks()).isEmpty())) {
                 throw new ActionFailed("I lost the tool to harvest " + ItemSet.of(step.blocks()).name());
             }
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
@@ -274,7 +274,7 @@ public final class Gatherer {
         if (near != null) {
             mover.walk(Goal.near(near, 8), retreat.ignoringHunger());
         }
-        Set<Material> minable = body.main().call(() -> harvestable(step.blocks()));
+        Set<Material> minable = body.main().call(() -> harvestTargets(step.blocks()));
         if (minable.isEmpty()) {
             return;
         }
@@ -476,13 +476,18 @@ public final class Gatherer {
                 if (!body.main().call(() -> minable.contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
                     continue;
                 }
+                int before = count(step.item());
                 Receipt dug = miner.mine(stone);
                 if (dug.confirmed()) {
                     skipped.add(stone);
                     vision.touched(stone);
                     body.main().sleep(10);
-                    pickup.collect(stone, 4, checkpoint);
-                    return count(step.item()) > 0;
+                    pickup.collect(stone, 6, checkpoint);
+                    if (count(step.item()) <= before) {
+                        mover.walk(Goal.near(stone, 0.45), checkpoint);
+                        pickup.collect(stone, 6, checkpoint);
+                    }
+                    return count(step.item()) > before;
                 }
                 if (Digging.liquidBehindFailure(dug.observed())) {
                     blacklistColumn(stone, skipped);
@@ -529,6 +534,8 @@ public final class Gatherer {
                 return false;
             }
             checkpoint.check();
+            Material coverType = body.main().call(() -> body.live().type(cover.x(), cover.y(), cover.z()));
+            body.main().run(() -> Digging.holdSoilTool(body.player(), coverType));
             Receipt dug = miner.mine(cover);
             if (!dug.confirmed()) {
                 if (Digging.liquidBehindFailure(dug.observed())) {
@@ -644,6 +651,14 @@ public final class Gatherer {
             }
         }
         return minable;
+    }
+
+    /**
+     * Harvestable blocks for this gather step. When regular stone is mineable,
+     * deepslate variants that need a better pick are dropped so the step does not die on them alone.
+     */
+    private Set<Material> harvestTargets(Set<Material> blocks) {
+        return Digging.preferSurfaceStoneHarvest(harvestable(blocks));
     }
 
     private Checkpoint digging(Set<Material> minable, BooleanSupplier oreInSight) {
