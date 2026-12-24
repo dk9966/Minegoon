@@ -532,9 +532,14 @@ def attach_harness_verify(record: dict, task: Task, lane: Lane, offset: int) -> 
     if "Harness check failed" in verify_text:
         record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
     elif "Harness check OK" in verify_text:
+        check_id = task.harness_verify
         record["events"] = [
             *record["events"],
-            {"kind": "harness_check_pass", "id": task.harness_verify},
+            {
+                "kind": "harness_check_pass",
+                "id": check_id,
+                "detail": verify_text.strip() or f"Harness check OK: {check_id}",
+            },
         ]
         if task.harness_verify not in record["harness_checks"]:
             record["harness_checks"].append(task.harness_verify)
@@ -1029,7 +1034,7 @@ def write_trip(out: Path, record: dict) -> None:
     lines.extend(f"  {line}" for line in chat) if chat else lines.append("  (nothing)")
     lines.extend(["", "events:"])
     events = record["events"]
-    lines.extend(f"  {event['kind']}: {event['detail']}" for event in events) if events else lines.append("  (none)")
+    lines.extend(f"  {event['kind']}: {event.get('detail', '')}" for event in events) if events else lines.append("  (none)")
     lines.extend(["", "where it was:"])
     for point in record["samples"]:
         lines.append(
