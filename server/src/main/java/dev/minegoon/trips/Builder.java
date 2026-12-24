@@ -15,6 +15,7 @@ import dev.minegoon.world.Goal;
 import dev.minegoon.world.PlacementStand;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -42,6 +43,9 @@ public final class Builder {
     private static final long SHELTER_PREP_BUDGET_MS = 12_000;
     private static final long SHELTER_CLEAR_BUDGET_MS = 18_000;
     private static final int SHELTER_MAX_INTERIOR_MINES = 48;
+    private static final int SHELTER_PRE_SHELL_INTERIOR_MINES = 96;
+    private static final int MAX_INTERIOR_PLACE_STANDS = 4;
+    private static final int EXISTING_SHELL_FOOT_BONUS = 15;
     private static final int SHELTER_SHELL_PLACE_ATTEMPTS = 2;
     private static final int SHELTER_MAX_VOLUME_CLEARS = 48;
     private static final long SHELTER_CELL_CLEAR_MS = 2_500;
@@ -71,8 +75,8 @@ public final class Builder {
         placeBlockAt(cell, material);
     }
 
-    private void placeShelterShellBlock(Pos cell, Material material, Pos base, int radius, Checkpoint checkpoint,
-                                      boolean allowExteriorFallback) {
+    private void placeShelterShellBlock(Pos cell, Material material, Pos base, int radius, int height,
+                                      List<Pos> pending, Checkpoint checkpoint, boolean allowExteriorFallback) {
         clearShellObstruction(cell, material, checkpoint);
         ensureShellPlacementSupport(cell, material, base, radius, checkpoint);
         stepOutOfPlacement(cell, checkpoint, true);
@@ -82,13 +86,50 @@ public final class Builder {
         if (tryShelterPlaceFromInteriorStands(cell, material, base, radius, checkpoint)) {
             return;
         }
-        if (!allowExteriorFallback && radius <= 2 && eyeToCellDistance(base, cell) <= PLACE_REACH
-            && body.main().call(() -> interiorStandUsable(body.live(), base, cell, base, radius))) {
-            throw new ActionFailed("could not place " + ItemSet.key(material) + " at " + cell + " from interior yet");
+        int roofY = base.y() + height - 1;
+        boolean mayWalkOutside = mayUseExteriorFallback(pending, roofY, cell, allowExteriorFallback);
+        if (!mayWalkOutside) {
+            throw new ActionFailed(shelterInteriorDeferMessage(material, cell,
+                body.main().call(() -> place.lastFailure())));
         }
         walkToPlace(cell, checkpoint, true, SHELTER_EXTERIOR_WALK_CAP_MS);
         clearShellObstruction(cell, material, checkpoint);
         placeBlockAt(cell, material);
+        returnToShelterInterior(base, checkpoint);
+    }
+
+    static String shelterInteriorDeferMessage(Material material, Pos cell, String detail) {
+        String msg = "could not place " + ItemSet.key(material) + " at " + cell + " from interior yet";
+        if (detail != null && !detail.isBlank()) {
+            msg += " (" + detail + ")";
+        }
+        return msg;
+    }
+
+    /**
+     * Exterior placement only after every wall cell is placed (roof-only pending), so the bot
+     * is not trapped outside a 1-block-tall door.
+     */
+    static boolean mayUseExteriorFallback(List<Pos> pending, int roofY, Pos cell, boolean allowExteriorFallback) {
+        if (!allowExteriorFallback) {
+            return false;
+        }
+        if (cell.y() < roofY) {
+            return false;
+        }
+        for (Pos left : pending) {
+            if (left.y() < roofY) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void returnToShelterInterior(Pos base, Checkpoint checkpoint) {
+        Pos stand = new Pos(base.x(), base.y(), base.z());
+        if (!stand.equals(mover.feet())) {
+            moveToInteriorStand(stand, checkpoint);
+        }
     }
 
     private boolean tryShelterPlaceAtCell(Pos cell, Material material, Checkpoint checkpoint) {
@@ -136,15 +177,15 @@ public final class Builder {
     }
 
     /**
-     * At most two interior stands: shelter center first, then one offset stand not clipping {@code cell}.
+     * Up to {@link #MAX_INTERIOR_PLACE_STANDS} interior stands: center first, then well-spaced
+     * alternates that do not clip {@code cell}.
      */
     static List<Pos> shelterInteriorStandCandidates(dev.minegoon.world.BlockReader live, Pos base, int radius,
                                                     Pos cell) {
-        List<Pos> out = new ArrayList<>(2);
+        List<Pos> out = new ArrayList<>(MAX_INTERIOR_PLACE_STANDS);
         Pos center = new Pos(base.x(), base.y(), base.z());
         out.add(center);
-        Pos alternate = null;
-        double best = Double.MAX_VALUE;
+        List<Pos> alternates = new ArrayList<>();
         for (Pos stand : interiorFeetStands(base.x(), base.y(), base.z(), radius)) {
             if (stand.equals(center)) {
                 continue;
@@ -158,14 +199,23 @@ public final class Builder {
             if (eyeToCellDistance(stand, cell) > PLACE_REACH) {
                 continue;
             }
-            double score = stand.distanceSquared(cell);
-            if (score < best) {
-                best = score;
-                alternate = stand;
-            }
+            alternates.add(stand);
         }
-        if (alternate != null) {
-            out.add(alternate);
+        alternates.sort(Comparator.comparingDouble(s -> s.distanceSquared(cell)));
+        for (Pos stand : alternates) {
+            if (out.size() >= MAX_INTERIOR_PLACE_STANDS) {
+                break;
+            }
+            boolean separated = true;
+            for (Pos chosen : out) {
+                if (stand.distanceSquared(chosen) < 2) {
+                    separated = false;
+                    break;
+                }
+            }
+            if (separated) {
+                out.add(stand);
+            }
         }
         return out;
     }
@@ -521,7 +571,7 @@ public final class Builder {
                 throw shelterBudgetExhaustedNow(placedCount[0], shellTotal[0], pendingCells, baseRef[0], lastFail[0]);
             }
         };
-        Pos base = body.main().call(() -> shelterBase(center));
+        Pos base = body.main().call(() -> shelterBase(center, material, radius, height));
         baseRef[0] = base;
         List<Pos> shellOrder = ShelterBuild.cells(base.x(), base.y(), base.z(), radius, height);
         int shellCells = shellOrder.size();
@@ -529,9 +579,9 @@ public final class Builder {
         ensureBlocks(material, budget, shellCells);
         long prepUntil = System.currentTimeMillis() + SHELTER_PREP_BUDGET_MS;
         clearBuildVolume(base, radius, height, prepUntil, budget);
-        clearShelterInterior(base, radius, height, deadline, budget);
         ensureCenterGround(base, material, budget);
         standInShelterInterior(base, radius, budget);
+        clearShelterInterior(base, radius, height, deadline, budget, SHELTER_PRE_SHELL_INTERIOR_MINES);
         int placed = 0;
         List<Pos> pending = new ArrayList<>();
         for (Pos cell : shellOrder) {
@@ -549,8 +599,8 @@ public final class Builder {
         boolean allowExteriorFallback = false;
         for (int pass = 0; pass < MAX_FILL_PASSES && !pending.isEmpty(); pass++) {
             budget.check();
-            int passPlaced = processShelterPendingPass(pending, material, base, radius, budget, shellCells, placedCount,
-                pendingCells, placeFailures, lastFail, allowExteriorFallback);
+            int passPlaced = processShelterPendingPass(pending, material, base, radius, height, budget, shellCells,
+                placedCount, pendingCells, placeFailures, lastFail, allowExteriorFallback);
             placed = placedCount[0];
             if (passPlaced > 0) {
                 allowExteriorFallback = false;
@@ -558,8 +608,8 @@ public final class Builder {
             }
             if (!pending.isEmpty() && !allowExteriorFallback) {
                 allowExteriorFallback = true;
-                passPlaced = processShelterPendingPass(pending, material, base, radius, budget, shellCells, placedCount,
-                    pendingCells, placeFailures, lastFail, true);
+                passPlaced = processShelterPendingPass(pending, material, base, radius, height, budget, shellCells,
+                    placedCount, pendingCells, placeFailures, lastFail, true);
                 placed = placedCount[0];
                 if (passPlaced > 0) {
                     allowExteriorFallback = false;
@@ -578,7 +628,7 @@ public final class Builder {
             }
             throw new ActionFailed(msg);
         }
-        clearShelterInterior(base, radius, height, deadline, budget);
+        clearShelterInterior(base, radius, height, deadline, budget, SHELTER_MAX_INTERIOR_MINES);
         verifyInteriorAir(base, radius, height);
         verifyShelter(base, radius, height, material);
         return placedCount[0];
@@ -589,8 +639,8 @@ public final class Builder {
         return before != null && after != null && before != Material.AIR && after == Material.AIR;
     }
 
-    private Pos shelterBase(Pos feetCenter) {
-        return body.main().call(() -> flattestShelterFoot(body.live(), feetCenter, 3, 2));
+    private Pos shelterBase(Pos feetCenter, Material material, int radius, int height) {
+        return body.main().call(() -> flattestShelterFoot(body.live(), feetCenter, 3, radius, height, material));
     }
 
     private void ensureCenterGround(Pos base, Material material, Checkpoint checkpoint) {
@@ -617,9 +667,9 @@ public final class Builder {
         }
     }
 
-    private int processShelterPendingPass(List<Pos> pending, Material material, Pos base, int radius, Checkpoint budget,
-                                          int shellCells, int[] placedCount, List<Pos> pendingCells,
-                                          Map<Long, Integer> placeFailures, String[] lastFail,
+    private int processShelterPendingPass(List<Pos> pending, Material material, Pos base, int radius, int height,
+                                          Checkpoint budget, int shellCells, int[] placedCount,
+                                          List<Pos> pendingCells, Map<Long, Integer> placeFailures, String[] lastFail,
                                           boolean allowExteriorFallback) {
         int passPlaced = 0;
         int placed = placedCount[0];
@@ -636,7 +686,7 @@ public final class Builder {
             }
             ensureBlocks(material, budget, shellCells - placed);
             try {
-                placeShelterShellBlock(cell, material, base, radius, budget, allowExteriorFallback);
+                placeShelterShellBlock(cell, material, base, radius, height, pending, budget, allowExteriorFallback);
                 passPlaced++;
                 placed++;
                 cells.remove();
@@ -703,10 +753,14 @@ public final class Builder {
 
     static Pos flattestShelterFoot(dev.minegoon.world.BlockReader live, Pos feetCenter, int searchRadius,
                                    int boxRadius) {
+        return flattestShelterFoot(live, feetCenter, searchRadius, boxRadius, SHELTER_HEIGHT, null);
+    }
+
+    static Pos flattestShelterFoot(dev.minegoon.world.BlockReader live, Pos feetCenter, int searchRadius,
+                                   int boxRadius, int shelterHeight, Material shellMaterial) {
         Pos best = null;
         int bestScore = Integer.MAX_VALUE;
         int feetY = feetCenter.y();
-        int shelterHeight = SHELTER_HEIGHT;
         for (int dx = -searchRadius; dx <= searchRadius; dx++) {
             for (int dz = -searchRadius; dz <= searchRadius; dz++) {
                 int x = feetCenter.x() + dx;
@@ -721,6 +775,10 @@ public final class Builder {
                 int dist = dx * dx + dz * dz;
                 int yDrift = Math.abs(ground - (feetY - 1));
                 int score = spread * 10 + foliage + interiorSolid * 6 + dist + yDrift * 4;
+                if (shellMaterial != null) {
+                    score -= existingShellBlocks(live, x, ground, z, boxRadius, shelterHeight, shellMaterial)
+                        * EXISTING_SHELL_FOOT_BONUS;
+                }
                 if (score < bestScore) {
                     bestScore = score;
                     best = new Pos(x, ground, z);
@@ -735,6 +793,17 @@ public final class Builder {
             return feetCenter;
         }
         return new Pos(feetCenter.x(), ground, feetCenter.z());
+    }
+
+    static int existingShellBlocks(dev.minegoon.world.BlockReader live, int centerX, int centerY, int centerZ,
+                                   int radius, int height, Material material) {
+        int count = 0;
+        for (Pos cell : ShelterBuild.cells(centerX, centerY, centerZ, radius, height)) {
+            if (live.type(cell.x(), cell.y(), cell.z()) == material) {
+                count++;
+            }
+        }
+        return count;
     }
 
     static int soilHeightSpread(dev.minegoon.world.BlockReader live, int cx, int cy, int cz, int radius,
@@ -845,7 +914,8 @@ public final class Builder {
         }
     }
 
-    private void clearShelterInterior(Pos base, int radius, int height, long shellDeadline, Checkpoint shellBudget) {
+    private void clearShelterInterior(Pos base, int radius, int height, long shellDeadline, Checkpoint shellBudget,
+                                      int maxMines) {
         long clearUntil = Math.min(System.currentTimeMillis() + SHELTER_CLEAR_BUDGET_MS, shellDeadline - 8_000);
         if (clearUntil <= System.currentTimeMillis()) {
             return;
@@ -854,11 +924,11 @@ public final class Builder {
         Set<Long> giveUp = new HashSet<>();
         int mines = 0;
         for (Pos cell : interior) {
-            if (System.currentTimeMillis() >= clearUntil || mines >= SHELTER_MAX_INTERIOR_MINES) {
+            if (System.currentTimeMillis() >= clearUntil || mines >= maxMines) {
                 return;
             }
             shellBudget.check();
-            while (System.currentTimeMillis() < clearUntil && mines < SHELTER_MAX_INTERIOR_MINES) {
+            while (System.currentTimeMillis() < clearUntil && mines < maxMines) {
                 if (clearInteriorCell(cell, giveUp, shellBudget)) {
                     mines++;
                 } else {
@@ -868,12 +938,39 @@ public final class Builder {
         }
     }
 
+    static boolean isInteriorLightObstruction(Material there) {
+        if (there == null || there.isAir()) {
+            return false;
+        }
+        if (Blocks.passable(there) || CropPlot.isFoliage(there) || there == Material.VINE) {
+            return true;
+        }
+        try {
+            return Tag.LEAVES.isTagged(there);
+        } catch (Throwable registryUnavailable) {
+            return false;
+        }
+    }
+
     private boolean clearInteriorCell(Pos cell, Set<Long> giveUp, Checkpoint checkpoint) {
         long key = cellKey(cell);
         if (giveUp.contains(key)) {
             return false;
         }
         Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+        if (there.isAir()) {
+            return false;
+        }
+        if (isInteriorLightObstruction(there)) {
+            try {
+                clearBlockingFoliage(cell, checkpoint);
+                Material after = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
+                return volumeClearSucceeded(there, after) || after.isAir() || Blocks.passable(after);
+            } catch (ActionFailed ignored) {
+                // fall through to mine path for logs/bamboo stems
+            }
+        }
+        there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
         if (there.isAir() || Blocks.passable(there)) {
             return false;
         }

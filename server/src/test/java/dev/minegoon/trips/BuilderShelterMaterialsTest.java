@@ -21,6 +21,32 @@ class BuilderShelterMaterialsTest {
     }
 
     @Test
+    void flattestFootPrefersExistingPartialShell() {
+        try {
+            RecordingReader world = new RecordingReader();
+            for (int x = -4; x <= 4; x++) {
+                for (int z = -4; z <= 4; z++) {
+                    world.put(x, 64, z, Material.GRASS_BLOCK);
+                }
+            }
+            int radius = 2;
+            int height = 3;
+            int floorY = 64;
+            Pos overlapCenter = new Pos(3, floorY, 0);
+            for (Pos cell : ShelterBuild.cells(0, floorY, 0, radius, height)) {
+                world.put(cell.x(), cell.y(), cell.z(), Material.OAK_PLANKS);
+            }
+            Pos foot = Builder.flattestShelterFoot(world, new Pos(3, 65, 0), 4, radius, height, Material.OAK_PLANKS);
+            assertEquals(0, foot.x());
+            assertEquals(floorY, foot.y());
+            assertEquals(0, foot.z());
+            assertTrue(Builder.existingShellBlocks(world, 0, floorY, 0, radius, height, Material.OAK_PLANKS) > 40);
+        } catch (IllegalArgumentException | ExceptionInInitializerError | NoClassDefFoundError registryDown) {
+            // Paper block-data registry is not bootstrapped in this JVM.
+        }
+    }
+
+    @Test
     void flattestFootPicksLowSpreadPlot() {
         try {
             RecordingReader world = new RecordingReader();

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.world.Pos;
+import java.util.List;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
@@ -44,7 +45,7 @@ class BuilderShelterPlacementTest {
     }
 
     @Test
-    void interiorStandCandidatesCenterFirstAndCapTwo() {
+    void interiorStandCandidatesCenterFirstAndUpToFour() {
         RecordingReader world = new RecordingReader();
         int floorY = 64;
         for (int dx = -1; dx <= 1; dx++) {
@@ -57,9 +58,31 @@ class BuilderShelterPlacementTest {
         Pos base = new Pos(0, floorY, 0);
         Pos eastWall = new Pos(2, floorY, 0);
         var stands = Builder.shelterInteriorStandCandidates(world, base, 2, eastWall);
-        assertEquals(2, stands.size());
+        assertTrue(stands.size() >= 2 && stands.size() <= 4);
         assertEquals(base, stands.getFirst());
-        assertTrue(stands.get(1).distanceSquared(eastWall) >= 2);
+        for (int i = 1; i < stands.size(); i++) {
+            assertTrue(stands.get(i).distanceSquared(eastWall) >= 2);
+            for (int j = 0; j < i; j++) {
+                assertTrue(stands.get(i).distanceSquared(stands.get(j)) >= 2);
+            }
+        }
+    }
+
+    @Test
+    void interiorDeferMessageIncludesSurvivalPlaceDetail() {
+        String msg = Builder.shelterInteriorDeferMessage(Material.OAK_PLANKS, new Pos(1, 2, 3),
+            "no line of sight (4.50 > 4.50)");
+        assertTrue(msg.contains("from interior yet"));
+        assertTrue(msg.contains("no line of sight"));
+    }
+
+    @Test
+    void exteriorFallbackBlockedUntilWallsComplete() {
+        int roofY = 66;
+        List<Pos> pending = List.of(new Pos(1, roofY, 0), new Pos(2, 64, 0));
+        assertFalse(Builder.mayUseExteriorFallback(pending, roofY, new Pos(1, roofY, 0), true));
+        assertTrue(Builder.mayUseExteriorFallback(List.of(new Pos(1, roofY, 0)), roofY, new Pos(1, roofY, 0), true));
+        assertFalse(Builder.mayUseExteriorFallback(pending, roofY, new Pos(2, 64, 0), true));
     }
 
     @Test
