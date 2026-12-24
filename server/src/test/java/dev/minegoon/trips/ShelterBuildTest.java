@@ -47,15 +47,15 @@ class ShelterBuildTest {
     }
 
     @Test
-    void wallRingsAreConnectedPerimeterOrder() {
+    void wallRingsArePrefixConnectedFromNorthwestCorner() {
         int radius = 2;
         int floorY = 64;
-        for (int y = floorY; y < floorY + 2; y++) {
+        for (int y = floorY; y < floorY + 3; y++) {
             List<Pos> ring = ShelterBuild.wallRingAtY(0, floorY, 0, radius, y);
-            for (int i = 1; i < ring.size(); i++) {
-                assertTrue(ShelterBuild.perimeterRingStepConnected(ring.get(i - 1), ring.get(i)),
-                    "ring break at " + ring.get(i - 1) + " -> " + ring.get(i));
-            }
+            assertFalse(ring.isEmpty());
+            assertEquals(new Pos(-radius, y, -radius), ring.getFirst());
+            assertTrue(ShelterBuild.wallRingPrefixConnected(ring),
+                "ring not prefix-connected at y=" + y + " size=" + ring.size());
         }
     }
 }

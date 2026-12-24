@@ -40,7 +40,8 @@ public final class ShelterBuild {
     }
 
     /**
-     * One wall layer as a continuous perimeter ring: north edge, east, south (door gap), west.
+     * One wall layer as a prefix-connected ring from the NW corner: north, east+SE south,
+     * west+SW south (door gap splits the south edge on the two lower layers).
      */
     public static List<Pos> wallRingAtY(int centerX, int floorY, int centerZ, int radius, int y) {
         int x0 = centerX - radius;
@@ -51,24 +52,55 @@ public final class ShelterBuild {
         int doorZ = z1;
         List<Pos> ring = new ArrayList<>();
         for (int x = x0; x <= x1; x++) {
-            if (!doorCell(x, z0, y, doorX, doorZ, floorY)) {
-                ring.add(new Pos(x, y, z0));
-            }
+            addWallCell(ring, x, y, z0, doorX, doorZ, floorY);
         }
         for (int z = z0 + 1; z <= z1; z++) {
-            if (!doorCell(x1, z, y, doorX, doorZ, floorY)) {
-                ring.add(new Pos(x1, y, z));
-            }
+            addWallCell(ring, x1, y, z, doorX, doorZ, floorY);
         }
-        for (int x = x1 - 1; x >= x0; x--) {
-            if (!doorCell(x, z1, y, doorX, doorZ, floorY)) {
-                ring.add(new Pos(x, y, z1));
-            }
+        for (int x = x1 - 1; x >= doorX + 1; x--) {
+            addWallCell(ring, x, y, z1, doorX, doorZ, floorY);
         }
-        for (int z = z1 - 1; z >= z0 + 1; z--) {
-            ring.add(new Pos(x0, y, z));
+        if (y >= floorY + 2) {
+            addWallCell(ring, doorX, y, z1, doorX, doorZ, floorY);
+        }
+        for (int z = z0 + 1; z <= z1; z++) {
+            addWallCell(ring, x0, y, z, doorX, doorZ, floorY);
+        }
+        for (int x = x0 + 1; x <= doorX - 1; x++) {
+            addWallCell(ring, x, y, z1, doorX, doorZ, floorY);
         }
         return ring;
+    }
+
+    private static void addWallCell(List<Pos> ring, int x, int y, int z, int doorX, int doorZ, int floorY) {
+        if (!doorCell(x, z, y, doorX, doorZ, floorY)) {
+            ring.add(new Pos(x, y, z));
+        }
+    }
+
+    /** Each ring cell after the first is orthogonally adjacent to some earlier cell in the list. */
+    static boolean wallRingPrefixConnected(List<Pos> ring) {
+        for (int i = 1; i < ring.size(); i++) {
+            Pos here = ring.get(i);
+            boolean touches = false;
+            for (int j = 0; j < i; j++) {
+                if (orthogonalNeighbors(here, ring.get(j))) {
+                    touches = true;
+                    break;
+                }
+            }
+            if (!touches) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static boolean orthogonalNeighbors(Pos a, Pos b) {
+        int dx = Math.abs(a.x() - b.x());
+        int dy = Math.abs(a.y() - b.y());
+        int dz = Math.abs(a.z() - b.z());
+        return dx + dy + dz == 1;
     }
 
     static boolean doorCell(int x, int z, int y, int doorX, int doorZ, int floorY) {
