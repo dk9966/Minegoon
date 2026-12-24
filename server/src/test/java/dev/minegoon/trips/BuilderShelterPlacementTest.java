@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.minegoon.actions.ActionFailed;
+import dev.minegoon.world.Pos;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
@@ -31,6 +32,20 @@ class BuilderShelterPlacementTest {
         assertTrue(Builder.shellCellBlocksPlacement(Material.COBBLESTONE, Material.STONE));
         assertTrue(Builder.isNaturalTerrain(Material.GRASS_BLOCK));
         assertTrue(Builder.isNaturalTerrain(Material.PODZOL));
+    }
+
+    @Test
+    void interiorStandsUseBaseYAndRejectBodyOverlap() {
+        Pos base = new Pos(0, 64, 0);
+        assertTrue(Builder.interiorFeetStands(0, 64, 0, 2).contains(new Pos(0, 64, 0)));
+        RecordingReader world = new RecordingReader();
+        world.put(0, 63, 0, Material.DIRT);
+        world.put(0, 65, 0, Material.AIR);
+        Pos feet = new Pos(0, 64, 0);
+        Pos eastWall = new Pos(2, 64, 0);
+        assertTrue(Builder.interiorStandUsable(world, feet, eastWall, base, 2));
+        assertFalse(Builder.interiorStandUsable(world, feet, new Pos(0, 64, 0), base, 2));
+        assertFalse(Builder.interiorStandUsable(world, feet, new Pos(0, 65, 0), base, 2));
     }
 
     @Test

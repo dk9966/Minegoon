@@ -10,12 +10,12 @@ class SurvivalPlaceFacesTest {
     @Test
     void facesPreferDirectionFromEyesTowardTarget() {
         BlockFace[] faces = SurvivalPlace.facesTowardPlacement(0, 65, 0, 3, 65, 0);
-        assertEquals(BlockFace.EAST, faces[0]);
+        assertEquals(BlockFace.WEST, faces[0]);
     }
 
     @Test
-    void ceilingPlacementPrefersUpFaceWhenLookingUp() {
+    void ceilingPlacementPrefersFaceTowardEyeWhenLookingUp() {
         BlockFace[] faces = SurvivalPlace.facesTowardPlacement(0, 65, 0, 0, 68, 0);
-        assertEquals(BlockFace.UP, faces[0]);
+        assertEquals(BlockFace.DOWN, faces[0]);
     }
 }

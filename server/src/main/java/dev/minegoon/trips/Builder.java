@@ -146,13 +146,13 @@ public final class Builder {
         }
     }
 
-    /** Interior feet positions (floor Y + 1) where the builder can stand inside the shell. */
+    /** Interior feet positions at {@code floorY} (air the player stands in). */
     static List<Pos> interiorFeetStands(int centerX, int floorY, int centerZ, int radius) {
         int inner = radius - 1;
         List<Pos> stands = new ArrayList<>();
         for (int dx = -inner; dx <= inner; dx++) {
             for (int dz = -inner; dz <= inner; dz++) {
-                stands.add(new Pos(centerX + dx, floorY + 1, centerZ + dz));
+                stands.add(new Pos(centerX + dx, floorY, centerZ + dz));
             }
         }
         return stands;
@@ -165,18 +165,34 @@ public final class Builder {
         if (Math.abs(dx) > inner || Math.abs(dz) > inner) {
             return false;
         }
-        if (feet.y() != base.y() + 1) {
+        if (feet.y() != base.y()) {
             return false;
         }
-        if (feet.x() == cell.x() && feet.z() == cell.z() && (feet.y() == cell.y() || feet.y() == cell.y() + 1)) {
+        if (feet.x() == cell.x() && feet.z() == cell.z()
+            && (cell.y() == feet.y() || cell.y() == feet.y() + 1)) {
             return false;
         }
         Material atFeet = live.type(feet.x(), feet.y(), feet.z());
-        if (!Blocks.passable(atFeet)) {
+        if (!blockPassableForStand(atFeet)) {
+            return false;
+        }
+        Material head = live.type(feet.x(), feet.y() + 1, feet.z());
+        if (!blockPassableForStand(head)) {
             return false;
         }
         Material ground = live.type(feet.x(), feet.y() - 1, feet.z());
-        return !Blocks.passable(ground) && ground != Material.AIR;
+        return solidSoilColumn(ground);
+    }
+
+    private static boolean blockPassableForStand(Material type) {
+        if (type == null || type == Material.AIR) {
+            return true;
+        }
+        try {
+            return Blocks.passable(type);
+        } catch (Throwable registryUnavailable) {
+            return false;
+        }
     }
 
     static boolean shellHasSolidNeighbor(dev.minegoon.world.BlockReader live, Pos cell) {
@@ -539,7 +555,7 @@ public final class Builder {
     }
 
     private void standInShelterInterior(Pos base, int radius, Checkpoint checkpoint) {
-        Pos stand = new Pos(base.x(), base.y() + 1, base.z());
+        Pos stand = new Pos(base.x(), base.y(), base.z());
         if (!walkWithTimeCap(Goal.nearWithoutPillar(stand, 1.2), checkpoint, 6_000)) {
             mover.walk(Goal.near(stand, 2), checkpoint);
         }

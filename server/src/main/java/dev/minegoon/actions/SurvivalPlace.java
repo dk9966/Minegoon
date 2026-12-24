@@ -71,8 +71,8 @@ public final class SurvivalPlace {
     }
 
     /**
-     * Support faces most aligned with the click line from the player's eyes toward {@code cell}
-     * center, so side and ceiling placements from inside a box work before unrelated faces.
+     * Support faces whose normals point toward the player's eyes first (negative dot with
+     * eye-to-target ray), so visible side and ceiling faces are tried before occluded ones.
      */
     static BlockFace[] facesTowardPlacement(double eyeX, double eyeY, double eyeZ, double targetX, double targetY,
                                            double targetZ) {
@@ -81,7 +81,7 @@ public final class SurvivalPlace {
         double dz = targetZ - eyeZ;
         BlockFace[] out = FACES.clone();
         Arrays.sort(out, Comparator.comparingDouble(
-            face -> -(dx * face.getModX() + dy * face.getModY() + dz * face.getModZ())));
+            face -> dx * face.getModX() + dy * face.getModY() + dz * face.getModZ()));
         return out;
     }
 }
