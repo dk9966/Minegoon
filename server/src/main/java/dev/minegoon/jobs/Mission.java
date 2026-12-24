@@ -16,7 +16,7 @@ import org.bukkit.Location;
  */
 public record Mission(long id, UUID owner, String ownerName, String request, Task.Status status, String reason,
                       String world, double homeX, double homeY, double homeZ, Plan plan, List<Line> log,
-                      int modelCalls, int strongCalls, double cost, long createdAt) {
+                      int modelCalls, int strongCalls, double cost, int deaths, long createdAt) {
 
     /** The steps the planner wrote, and the checks that say the whole request is done. */
     public record Plan(List<String> steps, List<Check> doneWhen) {

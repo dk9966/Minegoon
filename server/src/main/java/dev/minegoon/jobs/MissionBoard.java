@@ -24,7 +24,7 @@ public final class MissionBoard {
 
     private static final String MISSION = """
         SELECT id, owner, owner_name, request, status, reason, world, home_x, home_y, home_z, plan, log,
-               model_calls, strong_calls, cost, created_at
+               model_calls, strong_calls, cost, deaths, created_at
         FROM missions
         """;
 
@@ -78,6 +78,10 @@ public final class MissionBoard {
 
     public void setPlan(long id, Mission.Plan plan) {
         db.update("UPDATE missions SET plan = ? WHERE id = ?", gson.toJson(plan), id);
+    }
+
+    public void countDeath(long id) {
+        db.update("UPDATE missions SET deaths = deaths + 1 WHERE id = ?", id);
     }
 
     /**
@@ -145,6 +149,15 @@ public final class MissionBoard {
             row.getDouble("home_x"), row.getDouble("home_y"), row.getDouble("home_z"),
             plan == null ? null : gson.fromJson(plan, Mission.Plan.class),
             log.isEmpty() ? List.of() : Arrays.stream(log.split("\n")).map(line -> gson.fromJson(line, Line.class)).toList(),
-            row.getInt("model_calls"), row.getInt("strong_calls"), row.getDouble("cost"), row.getLong("created_at"));
+            row.getInt("model_calls"), row.getInt("strong_calls"), row.getDouble("cost"), deathCount(row),
+            row.getLong("created_at"));
+    }
+
+    private static int deathCount(ResultSet row) throws SQLException {
+        try {
+            return row.getInt("deaths");
+        } catch (SQLException missing) {
+            return 0;
+        }
     }
 }

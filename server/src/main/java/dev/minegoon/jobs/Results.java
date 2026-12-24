@@ -103,6 +103,7 @@ public final class Results {
         line.put("model_calls", mission.modelCalls());
         line.put("strong_calls", mission.strongCalls());
         line.put("cost", mission.cost());
+        line.put("deaths", mission.deaths());
         line.put("calls", mission.log().stream().filter(Mission.Line::isCall).map(call -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("tool", call.tool());

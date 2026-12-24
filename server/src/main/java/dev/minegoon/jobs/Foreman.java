@@ -577,8 +577,11 @@ public final class Foreman {
             return;
         }
         Optional<Mission> mission = missions.current().filter(running -> running.status() == Task.Status.ACTIVE);
-        mission.ifPresent(running -> missions.append(running.id(), Mission.Line.note(
-            "died at " + spot.getBlockX() + " " + spot.getBlockY() + " " + spot.getBlockZ())));
+        mission.ifPresent(running -> {
+            missions.countDeath(running.id());
+            missions.append(running.id(), Mission.Line.note(
+                "died at " + spot.getBlockX() + " " + spot.getBlockY() + " " + spot.getBlockZ()));
+        });
         launch("recover", () -> {
             awaitStanding();
             try {
@@ -671,6 +674,15 @@ public final class Foreman {
             && job.step() instanceof Step.Gather) {
             return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
                 "I need a stone pickaxe before mining iron.");
+        }
+        if (task.goal() == Material.COBBLESTONE && job.step() instanceof Step.Gather gather
+            && gather.count() >= 12 && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.WOODEN_PICKAXE)) >= 1
+            && (inspector.have(ItemSet.of(Material.COBBLESTONE)) >= 3
+                || PickaxeUpgradePolicy.bulkCobbleNeedsStonePick(gather.count()))) {
+            return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
+                "Bulk cobble needs a stone pickaxe, not a wooden one.");
         }
         if (!crew.retreat().needsMeal()) {
             feeding = false;
@@ -795,6 +807,9 @@ public final class Foreman {
      * missing changes, or night falls.
      */
     private boolean kit(Task task, Job job) {
+        if (missionDepthOnly(task)) {
+            return false;
+        }
         if (job.step() instanceof Step.Craft || job.step() instanceof Step.Smelt) {
             return false;
         }
@@ -1052,7 +1067,19 @@ public final class Foreman {
      * dangerous, as much as a trip after that many of the thing takes, so it
      * does not have to come back up for more halfway.
      */
+    /** Missions whose only goal is reaching depth should not trigger full ore-trip packing. */
+    boolean missionDepthOnly(Task task) {
+        Long missionId = task.missionId();
+        if (missionId == null) {
+            return false;
+        }
+        return missions.mission(missionId).map(Mission::plan).map(MissionDepthRules::depthOnly).orElse(false);
+    }
+
     private boolean supply(Task task, Job job) {
+        if (missionDepthOnly(task)) {
+            return false;
+        }
         if (job.step() instanceof Step.Craft || job.step() instanceof Step.Smelt) {
             return false;
         }

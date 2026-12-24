@@ -112,7 +112,8 @@ public final class MissionRunner {
         food with a food bar under 18. Do not hunt or get cooked meat when the bar is 14 or higher and food is already
         in the inventory. For nether portals with obsidian and flint and steel, call build_nether_portal — do not
         get_items for more obsidian. For strongholds use follow_ender_eye; for the End use activate_end_portal. For
-        reaching mining depth, use get_items with search cave and peak only — never strip or branch mine for ore.
+        reaching mining depth, use go_to_depth with the y from done_when — not get_items for diamond or other ore. After \
+        depth is reached, use get_items with search cave and peak for diamonds. Never strip or branch mine for ore.
         When the request leaves a choice open that changes the plan, such as where to take it from, and a wrong
         guess would waste a long trip, ask_player, best before write_plan; otherwise decide yourself. Never ask
         what look_around, inventory or plan_preview can tell, or what the player already answered.

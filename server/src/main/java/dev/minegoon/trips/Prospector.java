@@ -178,6 +178,7 @@ public final class Prospector {
             : orders.over(lessons.apply(knowledge.canonical(names.getFirst()), knowledge.find(names)));
         boolean shallowCobble = false;
         boolean surfaceLogs = false;
+        boolean diamondDepth = false;
         if (step instanceof Step.Gather gather) {
             shallowCobble = ShallowCobbleProspectPolicy.shallowCobbleGather(gather);
             if (shallowCobble) {
@@ -187,14 +188,29 @@ public final class Prospector {
             if (surfaceLogs) {
                 find = SurfaceLogProspectPolicy.adjustFind(find);
             }
+            diamondDepth = DiamondDepthProspectPolicy.diamondGather(gather);
+            if (diamondDepth) {
+                find = DiamondDepthProspectPolicy.adjustFind(find);
+            }
         }
         return new Search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), find, shallowCobble,
-            surfaceLogs);
+            surfaceLogs, diamondDepth, false);
+    }
+
+    /** Walks down to {@code targetY} using caves and short stair legs. */
+    public void reachDepth(int targetY, Checkpoint outer) {
+        new DepthDescent(this, mover, tunneler).toY(targetY, outer);
+    }
+
+    /** Search profile for mission depth goals: caves first, short stair legs when they end. */
+    public Search depthSearch() {
+        Find find = orders.over(lessons.apply(knowledge.canonical("diamond"), knowledge.find(List.of("diamond"))));
+        return new Search("mining depth", find, false, false, false, true);
     }
 
     public Search search(String what, List<String> names) {
         String subject = names.isEmpty() ? what : knowledge.canonical(names.getFirst());
-        return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))), false, false);
+        return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))), false, false, false, false);
     }
 
     /** What the player asked for about how to search, until the task ends. */
@@ -292,6 +308,8 @@ public final class Prospector {
         private final Find find;
         private final boolean shallowCobble;
         private final boolean surfaceLogs;
+        private final boolean diamondDepth;
+        private final boolean controlledDescent;
         private final List<Pos> been;
         private final List<Pos> unreached = new ArrayList<>();
         private int missesHere;
@@ -303,13 +321,32 @@ public final class Prospector {
         private int movesInPocket;
         private int caveWalkFailures;
 
-        private Search(String what, Find find, boolean shallowCobble, boolean surfaceLogs) {
+        private Search(String what, Find find, boolean shallowCobble, boolean surfaceLogs, boolean diamondDepth,
+                       boolean controlledDescent) {
             this.what = what;
             this.find = find;
             this.shallowCobble = shallowCobble;
             this.surfaceLogs = surfaceLogs;
+            this.diamondDepth = diamondDepth;
+            this.controlledDescent = controlledDescent;
             // Each log-gather step gets a fresh lookout list; other searches share session memory.
             this.been = surfaceLogs ? new ArrayList<>() : visits.computeIfAbsent(what, key -> new ArrayList<>());
+        }
+
+        /** Controlled descent toward {@code targetY}: short legs before long cave drops. */
+        public void nextDepth(Checkpoint checkpoint, int targetY) {
+            Pos feet = mover.feet();
+            if (feet.y() <= targetY) {
+                return;
+            }
+            int leg = DepthDescentPolicy.stairSteps(feet.y(), targetY);
+            if (controlledDescent && tunneler.armed()
+                && tunneler.down(Math.max(targetY, feet.y() - leg), leg, checkpoint)) {
+                places++;
+                log.info(who.get() + " depth stair leg to " + mover.feet());
+                return;
+            }
+            next(checkpoint);
         }
 
         /** Places looked from so far. */
@@ -490,7 +527,8 @@ public final class Prospector {
 
         /** A player asked for digging. Otherwise every way down is a walk through open ground. */
         private boolean digging() {
-            return find.ways().contains(Way.DIG) && tunneler.armed();
+            return (controlledDescent || diamondDepth)
+                || (find.ways().contains(Way.DIG) && tunneler.armed());
         }
 
         /**
@@ -505,7 +543,8 @@ public final class Prospector {
             if (feet.y() <= find.best() + BURIED) {
                 return false;
             }
-            return tunneler.down(Math.max(find.best(), feet.y() - STAIRS), STAIRS, checkpoint);
+            int leg = controlledDescent ? DepthDescentPolicy.STAIR_LEG : STAIRS;
+            return tunneler.down(Math.max(find.best(), feet.y() - leg), leg, checkpoint);
         }
 
         /**
@@ -539,9 +578,15 @@ public final class Prospector {
             if (shallowCobble) {
                 openings.removeIf(pos -> !ShallowCobbleProspectPolicy.allowCaveTarget(feet, pos));
             }
+            if (controlledDescent) {
+                openings.removeIf(pos -> pos.y() < feet.y() - DepthDescentPolicy.MAX_STAIR_LEG);
+            }
             Comparator<Pos> down = worthTheWalk(feet, pos -> feet.y() - pos.y());
             openings.sort(down);
-            List<Pos> deeper = openings.stream().filter(pos -> pos.y() <= feet.y() - 4).toList();
+            List<Pos> deeper = openings.stream()
+                .filter(pos -> pos.y() <= feet.y() - 4)
+                .filter(pos -> !controlledDescent || !DiamondDepthProspectPolicy.preferDescendOverCave(feet, pos))
+                .toList();
             if (caveProspectWalk(deeper, checkpoint) || tunnelAfterFailedCaveWalks(checkpoint)) {
                 return true;
             }
@@ -587,6 +632,9 @@ public final class Prospector {
         /** High ground, while still on the surface. Climbing back out of a hole does not find more ore. */
         private boolean peak(Checkpoint checkpoint) {
             Pos feet = mover.feet();
+            if (diamondDepth && feet.y() <= DiamondDepthProspectPolicy.DEEPSLATE_DEPTH) {
+                return false;
+            }
             if (surface(feet) - feet.y() > BURIED) {
                 return false;
             }
@@ -608,6 +656,9 @@ public final class Prospector {
                 return false;
             }
             Pos feet = mover.feet();
+            if (diamondDepth && !DiamondDepthProspectPolicy.allowCavernClimb(feet.y())) {
+                return dig(checkpoint);
+            }
             if (find.best() == null || surface(feet) - feet.y() <= BURIED) {
                 return false;
             }
@@ -626,12 +677,14 @@ public final class Prospector {
             }
             int best = find.best() != null ? find.best() : mover.feet().y();
             if (mover.feet().y() > best) {
-                return tunneler.down(best, STAIRS, checkpoint);
+                int leg = controlledDescent || diamondDepth ? DepthDescentPolicy.STAIR_LEG : STAIRS;
+                return tunneler.down(best, leg, checkpoint);
             }
             if (movesOnRung > 0) {
                 tunneler.turn();
             }
-            return tunneler.ahead(TUNNEL, checkpoint);
+            int length = diamondDepth ? DiamondDepthProspectPolicy.TUNNEL_BLOCKS : TUNNEL;
+            return tunneler.ahead(length, checkpoint);
         }
 
         /**

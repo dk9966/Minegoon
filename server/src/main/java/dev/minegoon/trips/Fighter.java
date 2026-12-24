@@ -251,6 +251,9 @@ public final class Fighter {
         boolean armed = Arms.carryingMelee(self);
         boolean wins = armed && Bestiary.wins(Bestiary.strength(self),
             ordered.stream().map(Bestiary.Foe::of).toList(), shield, easy);
+        if (!wins && DefendCloseQuartersPolicy.standAndFight(self, ordered, armed)) {
+            wins = true;
+        }
         boolean pillar = Placer.throwaways(self) >= 2 && !self.isInWater() && ordered.stream().noneMatch(foe -> {
             Bestiary.Kind kind = Bestiary.of(foe);
             return kind.climbs() || kind.tactic() != Bestiary.Tactic.MELEE;

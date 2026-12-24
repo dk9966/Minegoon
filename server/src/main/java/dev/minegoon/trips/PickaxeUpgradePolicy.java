@@ -11,4 +11,8 @@ public final class PickaxeUpgradePolicy {
     public static boolean upgradeWoodenBeforeBreak(Material worn, int cobblestone, int sticks) {
         return worn == Material.WOODEN_PICKAXE && cobblestone >= 3 && sticks >= 2;
     }
+
+    public static boolean bulkCobbleNeedsStonePick(int gatherCount) {
+        return gatherCount >= 12;
+    }
 }

@@ -7,6 +7,7 @@ import dev.minegoon.chat.Commands;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
+import dev.minegoon.jobs.MissionDepthRules;
 import dev.minegoon.memory.Landmark;
 import dev.minegoon.memory.Notebook;
 import dev.minegoon.jobs.MissionBoard;
@@ -129,7 +130,7 @@ public final class MissionTools {
     }
 
     public List<Tool<Mission>> all() {
-        List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
+        List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), goToDepth(), bringBack(), give(), comeTo(), recover(), sleep(),
             fight(), defendZone(), buildMobFarm(), planPreview(), buildNetherPortal(), followEnderEye(), activateEndPortal(),
             placeBlock(), bridgeGap(), fillBox(), buildHollowBox(), setupCropPlot(), useItemOnBlock(), tillSoil(),
             plantCrop(), useBucket(),
@@ -183,11 +184,15 @@ public final class MissionTools {
             }
         }
         String request = mission.request().toLowerCase(Locale.ROOT);
-        if (request.contains("back to spawn") || request.contains("return home")) {
+        if ((request.contains("back to spawn") || request.contains("return home"))
+            && goals.members().contains(Material.DIAMOND) && holding >= count) {
             throw new Args.Refused("already holding the diamonds; use come_to to walk back to spawn, not get_items");
         }
         boolean depthMission = mission.plan() != null && mission.plan().doneWhen().stream()
             .anyMatch(check -> check.kind() == Mission.Check.Kind.Y_AT_MOST);
+        if (depthOnlyMission(mission) && !travelSupply(goals)) {
+            throw new Args.Refused("use go_to_depth to reach mining depth — not get_items for " + goals.name());
+        }
         if (depthMission && orders.none()) {
             orders = new SearchOrders(List.of(Way.CAVE, Way.PEAK), List.of());
         }
@@ -246,6 +251,42 @@ public final class MissionTools {
             }
         }
         return new SearchOrders(ways, biomes);
+    }
+
+    private Tool<Mission> goToDepth() {
+        return Tool.of("go_to_depth", """
+            Descends until the helper's feet are at or below a target y. Uses open cave passages downward first; \
+            when a cave ends or plateaus, mines short stair legs (about 10 blocks), never long blind drops. Takes \
+            minutes underground. Does not gather ore — use get_items diamond after depth is reached.""", """
+            {"type": "object", "properties": {
+              "y": {"type": "integer", "minimum": -64, "maximum": 320, "description": "Target maximum feet y, such as -54"}
+            }, "required": ["y"]}""", (args, mission) -> {
+            int targetY = args.number("y", -64, 320, -54);
+            int feetY = bodyFeetY();
+            if (feetY <= targetY) {
+                return Receipt.confirmed("go_to_depth", "Already at feet y=" + feetY + " (target y<=" + targetY + ").");
+            }
+            crew.prospector().reachDepth(targetY, crew.retreat());
+            feetY = bodyFeetY();
+            boolean ok = feetY <= targetY;
+            return new Receipt("go_to_depth", ok, ok ? "Feet now at y=" + feetY + "."
+                : "Stopped at feet y=" + feetY + ", still above target y<=" + targetY + ".");
+        });
+    }
+
+    private int bodyFeetY() {
+        return helper.online() ? helper.player().getLocation().getBlockY() : 0;
+    }
+
+    private static boolean depthOnlyMission(Mission mission) {
+        return MissionDepthRules.depthOnly(mission.plan());
+    }
+
+    /** Supplies that are fine to fetch during a depth-only mission (not ore decoys). */
+    private static boolean travelSupply(ItemSet goals) {
+        Set<Material> allowed = Set.of(Material.TORCH, Material.COBBLESTONE, Material.COBBLED_DEEPSLATE,
+            Material.OAK_PLANKS, Material.LADDER, Material.COOKED_BEEF, Material.BREAD, Material.WATER_BUCKET);
+        return goals.members().stream().allMatch(allowed::contains);
     }
 
     private Tool<Mission> bringBack() {

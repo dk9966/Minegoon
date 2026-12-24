@@ -43,6 +43,7 @@ public final class Reflexes {
 
     private static final Controls TREAD = new Controls(0, 0, true, false);
     private static final double FIGHT_RANGE = 3;
+    private static final double THREAT_RANGE = 5;
     private static final double RANGED_FIGHT_RANGE = 5.5;
     private static final float READY = 0.9f;
     /** Falls shorter than this far (with no steep drop ahead) skip a water clutch. */
@@ -90,6 +91,9 @@ public final class Reflexes {
             return;
         }
         if (player.getFireTicks() > 0 && !player.isInWater()) {
+            if (extinguishSelf(player)) {
+                return;
+            }
             escape(player);
             return;
         }
@@ -345,8 +349,24 @@ public final class Reflexes {
         return player.getTicksLived() - lastHostileHitTick <= HOSTILE_HIT_WINDOW;
     }
 
+    private boolean extinguishSelf(Player player) {
+        if (!player.getInventory().contains(Material.WATER_BUCKET)) {
+            return false;
+        }
+        Location at = player.getLocation();
+        Block below = player.getWorld().getBlockAt(at.getBlockX(), at.getBlockY(), at.getBlockZ());
+        if (!Hands.hold(player, Material.WATER_BUCKET)) {
+            return false;
+        }
+        Look.at(player, at.clone().add(0, -0.5, 0));
+        if (FakePlayer.useOn(player, below, BlockFace.UP)) {
+            return true;
+        }
+        return false;
+    }
+
     private void fight(Player player) {
-        double reach = recentlyHurt(player) ? RANGED_FIGHT_RANGE : FIGHT_RANGE;
+        double reach = recentlyHurt(player) || nearbyThreat(player) ? RANGED_FIGHT_RANGE : THREAT_RANGE;
         AbstractSkeleton archer = nearestArcher(player, reach + 2);
         if (archer != null && reach(archer, player) > FIGHT_RANGE
             && player.getInventory().getItemInOffHand().getType() == Material.SHIELD) {
@@ -388,7 +408,8 @@ public final class Reflexes {
             .filter(entity -> entity.getWorld().equals(fightWorld))
             .filter(entity -> entity instanceof LivingEntity && Bestiary.hostileTo(player, entity))
             .map(LivingEntity.class::cast)
-            .filter(foe -> huntingMe(player, foe) || reach(foe, player) <= FIGHT_RANGE)
+            .filter(foe -> huntingMe(player, foe) && reach(foe, player) <= THREAT_RANGE
+                || reach(foe, player) <= FIGHT_RANGE)
             .filter(player::hasLineOfSight)
             .min(Comparator.comparingDouble(foe -> dev.minegoon.world.WorldLocations
                 .distanceOrInfinite(foe.getLocation(), player.getLocation())));
@@ -415,5 +436,11 @@ public final class Reflexes {
 
     private static double reach(LivingEntity foe, Player self) {
         return dev.minegoon.world.WorldLocations.distanceOrInfinite(foe.getLocation(), self.getLocation());
+    }
+
+    private static boolean nearbyThreat(Player player) {
+        return player.getNearbyEntities(THREAT_RANGE, THREAT_RANGE, THREAT_RANGE).stream()
+            .anyMatch(entity -> entity instanceof LivingEntity living && Bestiary.hostileTo(player, entity)
+                && huntingMe(player, living));
     }
 }

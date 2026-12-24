@@ -165,7 +165,7 @@ public final class Gatherer {
                         && miner.mine(side).confirmed()) {
                         vision.touched(side);
                         body.main().sleep(10);
-                        pickup.collect(side, 4, checkpoint);
+                        pickup.collect(side, 4, checkpoint, step.item());
                         search.found();
                     } else {
                         failTarget(side, "side ore unreachable", search, skipped, checkpoint, watch);
@@ -485,7 +485,7 @@ public final class Gatherer {
             }
             vision.touched(stone);
             body.main().sleep(10);
-            pickup.collect(stone, 4, checkpoint);
+            pickup.collect(stone, 4, checkpoint, step.item());
         }
     }
 

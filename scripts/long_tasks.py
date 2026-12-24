@@ -1362,7 +1362,7 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "worker": lane.name,
         "outcome": status,
         "seconds": end.get("seconds", round(time.time() - started)),
-        "deaths": sum(line.get("deaths", 0) for line in tasks),
+        "deaths": sum(line.get("deaths", 0) for line in tasks) + (mission or {}).get("deaths", 0),
         "model_calls": (mission or {}).get("model_calls", 0) + len(desk),
         "turns": (mission or {}).get("turns", 0),
         "strong_calls": (mission or {}).get("strong_calls", 0),

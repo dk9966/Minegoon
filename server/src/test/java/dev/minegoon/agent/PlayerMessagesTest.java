@@ -79,7 +79,7 @@ class PlayerMessagesTest {
     void missionStoppedDoesNotQuoteFullPrompt() {
         String longPrompt = "Build a small enclosed shelter with walls and roof around you, leaving a one-block door gap, using survival blocks only.";
         Mission mission = new Mission(1, UUID.randomUUID(), "Steve", longPrompt, Task.Status.BLOCKED,
-            "timeout", "world", 0, 64, 0, null, List.of(), 0, 0, 0.0, System.currentTimeMillis());
+            "timeout", "world", 0, 64, 0, null, List.of(), 0, 0, 0.0, 0, System.currentTimeMillis());
         String msg = PlayerMessages.missionStopped(mission, "harness trip timeout");
         assertFalse(msg.contains("\"Build"));
         assertTrue(msg.contains("shelter") || msg.contains("building"));
@@ -88,11 +88,11 @@ class PlayerMessagesTest {
     @Test
     void openingIsOneLine() {
         Mission mission = new Mission(1, UUID.randomUUID(), "Steve", "build shelter", Task.Status.ACTIVE, null,
-            "world", 0, 64, 0, null, List.of(), 0, 0, 0.0, System.currentTimeMillis());
+            "world", 0, 64, 0, null, List.of(), 0, 0, 0.0, 0, System.currentTimeMillis());
         assertEquals("On it — building your starter shelter.",
             PlayerMessages.missionOpening(mission, "hollow starter shelter."));
         Mission logs = new Mission(2, UUID.randomUUID(), "Steve", "chop 4 oak logs from nearby trees",
-            Task.Status.ACTIVE, null, "world", 0, 64, 0, null, List.of(), 0, 0, 0.0, System.currentTimeMillis());
+            Task.Status.ACTIVE, null, "world", 0, 64, 0, null, List.of(), 0, 0, 0.0, 0, System.currentTimeMillis());
         assertEquals("On it — grabbing 4 oak logs for you.", PlayerMessages.missionOpening(logs, "get logs"));
     }
 }
