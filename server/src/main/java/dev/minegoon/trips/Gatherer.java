@@ -113,6 +113,9 @@ public final class Gatherer {
         }
         while (count(step.item()) < target) {
             checkpoint.check();
+            if (body.main().call(() -> harvestable(step.blocks()).isEmpty())) {
+                throw new ActionFailed("I lost the tool to harvest " + ItemSet.of(step.blocks()).name());
+            }
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();
                 boolean shallowCobble = Digging.wantsShallowCobbleGather(step.blocks());
@@ -453,15 +456,21 @@ public final class Gatherer {
                 }
                 int x = feet.x() + dx;
                 int z = feet.z() + dz;
-                Pos stone = body.main().call(() -> Digging
-                    .shallowStoneUnderSoil(body.live(), x, z, feet.y(), 5).orElse(null));
+                if (Digging.isUnderFeetColumn(feet.x(), feet.z(), x, z)) {
+                    continue;
+                }
+                Pos stone = body.main().call(() -> Digging.shallowStoneUnderSoil(body.live(), x, z, feet.y(),
+                    Digging.SHALLOW_STONE_MAX_BELOW_FEET).orElse(null));
                 if (stone == null || skipped.contains(stone)) {
                     continue;
                 }
-                if (!mover.walk(Goal.near(stone, 2.2), checkpoint)) {
+                Pos approach = shallowApproach(stone, feet);
+                if (!mover.walk(Goal.near(approach, 2.2), checkpoint)) {
+                    skipped.add(stone);
                     continue;
                 }
-                if (!clearSoilDownTo(stone, skipped, checkpoint)) {
+                if (!clearSoilDownTo(stone, feet.y(), skipped, checkpoint)) {
+                    blacklistColumn(stone, skipped);
                     continue;
                 }
                 if (!body.main().call(() -> minable.contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
@@ -476,23 +485,46 @@ public final class Gatherer {
                     return count(step.item()) > 0;
                 }
                 if (Digging.liquidBehindFailure(dug.observed())) {
-                    skipped.add(stone);
+                    blacklistColumn(stone, skipped);
                 }
             }
         }
         return false;
     }
 
-    private boolean clearSoilDownTo(Pos stone, Set<Pos> skipped, Checkpoint checkpoint) {
-        for (int y = stone.y() + 1; y <= stone.y() + 6; y++) {
-            Pos cover = new Pos(stone.x(), y, stone.z());
-            Material type = body.main().call(() -> body.live().type(cover.x(), cover.y(), cover.z()));
-            if (type.isAir()) {
-                continue;
+    private Pos shallowApproach(Pos stone, Pos feet) {
+        return body.main().call(() -> {
+            BlockReader live = body.live();
+            for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int ax = stone.x() + d[0];
+                int az = stone.z() + d[1];
+                if (Digging.isUnderFeetColumn(feet.x(), feet.z(), ax, az)) {
+                    continue;
+                }
+                Material feetCell = live.type(ax, feet.y(), az);
+                Material below = live.type(ax, feet.y() - 1, az);
+                if (!feetCell.isAir() && feetCell != Material.WATER) {
+                    continue;
+                }
+                if (below.isSolid() && !below.isAir() && below != Material.WATER && below != Material.LAVA) {
+                    return new Pos(ax, feet.y(), az);
+                }
             }
-            if (!Digging.isSoilCover(type)) {
-                return false;
-            }
+            return new Pos(stone.x(), feet.y(), stone.z());
+        });
+    }
+
+    private static void blacklistColumn(Pos stone, Set<Pos> skipped) {
+        skipped.add(stone);
+        for (int y = stone.y() + 1; y <= stone.y() + 8; y++) {
+            skipped.add(new Pos(stone.x(), y, stone.z()));
+        }
+    }
+
+    private boolean clearSoilDownTo(Pos stone, int feetY, Set<Pos> skipped, Checkpoint checkpoint) {
+        List<Pos> covers = body.main().call(() -> Digging.soilCoversTopDown(body.live(), stone,
+            Math.max(feetY + 3, stone.y() + 8)));
+        for (Pos cover : covers) {
             if (!body.main().call(() -> body.policy().mayBreak(body.live(), cover.x(), cover.y(), cover.z()))) {
                 return false;
             }
@@ -500,8 +532,7 @@ public final class Gatherer {
             Receipt dug = miner.mine(cover);
             if (!dug.confirmed()) {
                 if (Digging.liquidBehindFailure(dug.observed())) {
-                    skipped.add(cover);
-                    skipped.add(stone);
+                    blacklistColumn(stone, skipped);
                 }
                 return false;
             }

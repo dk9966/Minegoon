@@ -55,7 +55,36 @@ class DiggingTest {
         cells.put(new Pos(0, 66, 0), Material.DIRT);
         cells.put(new Pos(0, 65, 0), Material.STONE);
         BlockReader world = reader(cells);
-        assertTrue(Digging.shallowStoneUnderSoil(world, 0, 0, 68, 5).filter(p -> p.y() == 65).isPresent());
+        assertTrue(Digging.shallowStoneUnderSoil(world, 0, 0, 68, Digging.SHALLOW_STONE_MAX_BELOW_FEET)
+            .filter(p -> p.y() == 65).isPresent());
+    }
+
+    @Test
+    void soilCoversTopDownOrdersHighestFirst() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 67, 0), Material.GRASS_BLOCK);
+        cells.put(new Pos(0, 66, 0), Material.DIRT);
+        cells.put(new Pos(0, 65, 0), Material.STONE);
+        BlockReader world = reader(cells);
+        var covers = Digging.soilCoversTopDown(world, new Pos(0, 65, 0), 70);
+        assertEquals(2, covers.size());
+        assertEquals(67, covers.get(0).y());
+        assertEquals(66, covers.get(1).y());
+    }
+
+    @Test
+    void shallowStoneNeverUsesUnderFeetColumn() {
+        assertTrue(Digging.isUnderFeetColumn(5, 5, 5, 5));
+        assertFalse(Digging.isUnderFeetColumn(5, 5, 6, 5));
+    }
+
+    @Test
+    void shallowStoneCapsDepthBelowFeet() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 60, 0), Material.STONE);
+        cells.put(new Pos(0, 67, 0), Material.GRASS_BLOCK);
+        BlockReader world = reader(cells);
+        assertTrue(Digging.shallowStoneUnderSoil(world, 0, 0, 67, Digging.SHALLOW_STONE_MAX_BELOW_FEET).isEmpty());
     }
 
     @Test

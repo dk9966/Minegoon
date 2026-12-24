@@ -3,6 +3,7 @@ package dev.minegoon.actions;
 import static dev.minegoon.world.Traits.CLIMBABLE;
 import static dev.minegoon.world.Traits.FRAGILE;
 import static dev.minegoon.world.Traits.HARMFUL;
+import static dev.minegoon.world.Traits.LAVA;
 import static dev.minegoon.world.Traits.OPENABLE;
 import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.REPLACEABLE;
@@ -19,6 +20,7 @@ import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Terrain;
 import dev.minegoon.world.Traits;
+import dev.minegoon.world.path.CaveSafety;
 import dev.minegoon.world.path.Move;
 import dev.minegoon.world.path.Path;
 import dev.minegoon.world.path.Step;
@@ -556,10 +558,12 @@ public final class PathExecutor {
                 return new Dig(cell);
             }
             Pos floor = step.floor();
-            if (step.move() == Move.PILLAR && floor != null
-                && (!FakePlayer.grounded(player) || !has(traits(live, floor), STANDABLE))) {
-                return failStep(step, "pillar",
-                    "pillar needs solid ground underfoot at " + floor + ", not air for " + step);
+            if (step.move() == Move.PILLAR) {
+                Pos underfoot = step.from().offset(0, -1, 0);
+                if (!FakePlayer.grounded(player) || !has(traits(live, underfoot), STANDABLE)) {
+                    return failStep(step, "pillar",
+                        "pillar needs solid ground underfoot at " + underfoot + ", not air for " + step);
+                }
             }
             if (atStart && floor != null && step.move() != Move.PILLAR && missingFloor(live, step, floor)) {
                 if (!FakePlayer.grounded(player)) {
@@ -603,7 +607,8 @@ public final class PathExecutor {
             } else if (stop && distance < SLOW_DOWN) {
                 press = CREEP;
             }
-            boolean sprint = press == 1f && step.move().horizontal();
+            boolean ledge = grounded && cautiousLedge(step, body.live(), at);
+            boolean sprint = press == 1f && step.move().horizontal() && !ledge;
             boolean jump = wet;
             switch (step.move()) {
                 case TRAVERSE, DIAGONAL -> jump |= grounded && (runway(step, toward, at) || bump(player, at));
@@ -629,8 +634,11 @@ public final class PathExecutor {
                 // On a ladder or vine, pressing into anything climbs up instead.
                 case CLIMB_DOWN, DOWNWARD -> press = distance > CENTERED && !FakePlayer.climbing(player) ? CREEP : 0;
             }
+            if (ledge && press > 0) {
+                press = CREEP;
+            }
             // Sneaking keeps a hanging body on the vine, but on the ground it also stops the body at the edge it is leaving.
-            boolean hold = !grounded && FakePlayer.climbing(player) && step.move().horizontal()
+            boolean hold = ledge || !grounded && FakePlayer.climbing(player) && step.move().horizontal()
                 && step.to().y() >= step.from().y() && !jump;
             double x = toward.x() + 0.5 - at.getX();
             double z = toward.z() + 0.5 - at.getZ();
@@ -867,6 +875,59 @@ public final class PathExecutor {
 
     private static int traits(BlockReader live, Pos cell) {
         return Traits.of(live.type(cell.x(), cell.y(), cell.z()));
+    }
+
+  /** Slow approach when a step runs beside a steep drop or lava. */
+    private boolean cautiousLedge(Step step, BlockReader live, Location at) {
+        return switch (step.move()) {
+            case TRAVERSE, DIAGONAL, DESCEND, FALL -> ledgeNear(step, live, at);
+            default -> false;
+        };
+    }
+
+    private boolean ledgeNear(Step step, BlockReader live, Location at) {
+        Pos check = step.to();
+        int y = check.y();
+        if (openDrop(live, check.x(), y, check.z()) >= CaveSafety.GUARD_DROP) {
+            return true;
+        }
+        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            if (openDrop(live, check.x() + d[0], y, check.z() + d[1]) >= CaveSafety.SHEER_DROP) {
+                return true;
+            }
+        }
+        return lavaBeside(live, check.x(), y, check.z());
+    }
+
+    private static int openDrop(BlockReader live, int x, int y, int z) {
+        int depth = 0;
+        for (int f = y - 1; f >= y - 16; f--) {
+            int cell = traits(live, new Pos(x, f, z));
+            if (has(cell, STANDABLE)) {
+                return depth;
+            }
+            if (has(cell, WATER)) {
+                return depth;
+            }
+            if (!has(cell, PASSABLE)) {
+                return depth;
+            }
+            depth++;
+        }
+        return depth;
+    }
+
+    private static boolean lavaBeside(BlockReader live, int x, int y, int z) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (has(traits(live, new Pos(x + dx, y + dy, z + dz)), LAVA | HARMFUL)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** Vines and the like: passable, so a route walks into them, but pressing a key climbs. Ladders are not replaceable. */

@@ -144,11 +144,14 @@ final class Moves {
         if (clear == INF) {
             return;
         }
-        if (standable(nx, y - 2, nz)) {
+        if (standable(nx, y - 2, nz) && CaveSafety.firmFeet(terrain, nx, y - 1, nz)) {
             double feet = open(nx, y - 1, nz);
             if (feet != INF) {
                 double move = Costs.WALK_OFF_EDGE + Math.max(Costs.fall(1), Costs.CENTER_AFTER_FALL);
-                sink.offer(Move.DESCEND, nx, y - 1, nz, move + clear + feet, false);
+                double penalty = CaveSafety.stepPenalty(terrain, nx, y - 1, nz);
+                if (!Double.isInfinite(penalty)) {
+                    sink.offer(Move.DESCEND, nx, y - 1, nz, move + clear + feet + penalty, false);
+                }
             }
             return;
         }
@@ -164,11 +167,18 @@ final class Moves {
             }
             if (standable(nx, f - 1, nz)) {
                 boolean bucket = drop > SAFE_DROP;
-                if (bucket && (!kit.bucket() || drop > BUCKET_DROP)) {
+                if (!CaveSafety.allowedFall(terrain, drop, bucket && kit.bucket(), nx, f, nz)) {
+                    return;
+                }
+                if (bucket && drop > BUCKET_DROP) {
+                    return;
+                }
+                double penalty = CaveSafety.stepPenalty(terrain, nx, f, nz);
+                if (Double.isInfinite(penalty)) {
                     return;
                 }
                 double move = Costs.WALK_OFF_EDGE + Costs.fall(drop) + Costs.CENTER_AFTER_FALL;
-                sink.offer(Move.FALL, nx, f, nz, move + clear + (bucket ? Costs.PLACE : 0), false);
+                sink.offer(Move.FALL, nx, f, nz, move + clear + (bucket ? Costs.PLACE : 0) + penalty, false);
                 return;
             }
         }

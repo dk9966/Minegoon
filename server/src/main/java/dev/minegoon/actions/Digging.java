@@ -140,6 +140,42 @@ public final class Digging implements Clearance {
     /**
      * Shallow stone directly under a soil column, within {@code maxDepth} below {@code feetY}.
      */
+    public static final int SHALLOW_STONE_MAX_BELOW_FEET = 3;
+
+    public static boolean isUnderFeetColumn(int feetX, int feetZ, int columnX, int columnZ) {
+        return feetX == columnX && feetZ == columnZ;
+    }
+
+    /** Cover blocks above stone, highest Y first, for top-down mining. */
+    public static java.util.List<Pos> soilCoversTopDown(BlockReader live, Pos stone, int searchTop) {
+        java.util.List<Pos> covers = new java.util.ArrayList<>();
+        int top = stone.y();
+        for (int y = stone.y() + 1; y < searchTop; y++) {
+            Material probe = live.type(stone.x(), y, stone.z());
+            if (probe == Material.AIR) {
+                break;
+            }
+            if (!SURFACE_SOIL.contains(probe)) {
+                break;
+            }
+            top = y;
+        }
+        if (top == stone.y()) {
+            return covers;
+        }
+        for (int y = top; y > stone.y(); y--) {
+            Material type = live.type(stone.x(), y, stone.z());
+            if (type == Material.AIR) {
+                continue;
+            }
+            if (!SURFACE_SOIL.contains(type)) {
+                return java.util.List.of();
+            }
+            covers.add(new Pos(stone.x(), y, stone.z()));
+        }
+        return covers;
+    }
+
     public static Optional<Pos> shallowStoneUnderSoil(BlockReader live, int columnX, int columnZ, int feetY,
                                                       int maxDepth) {
         for (int dy = 0; dy <= maxDepth; dy++) {
