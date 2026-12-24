@@ -87,14 +87,18 @@ public final class CaveSafety {
         return penalty;
     }
 
-    /** Without a water bucket, falls cannot exceed vanilla-safe height. */
-    public static boolean allowedFall(Terrain terrain, int drop, boolean bucket, int landingX, int landingY, int landingZ) {
+    /**
+     * Planned falls onto dry stone may not exceed a safe hop; long drops are only
+     * allowed when the landing cell is already water (not a bucket clutch gamble).
+     */
+    public static boolean allowedFall(Terrain terrain, int drop, boolean bucket, int landingX, int landingY,
+                                        int landingZ) {
         if (!firmFeet(terrain, landingX, landingY, landingZ)) {
             return false;
         }
         if (drop <= SAFE_FALL) {
             return true;
         }
-        return bucket && drop <= Moves.BUCKET_DROP;
+        return has(terrain.traits(landingX, landingY, landingZ), WATER);
     }
 }

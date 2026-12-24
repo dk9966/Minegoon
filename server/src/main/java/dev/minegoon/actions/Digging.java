@@ -218,15 +218,10 @@ public final class Digging implements Clearance {
     }
 
     /**
-     * Shallow stone in a column: under jungle soil first, else an exposed face
-     * within {@code maxDepthBelow} of the feet.
+     * Shallow stone in one column: exposed faces first, then soil-covered stone.
      */
     public static Optional<Pos> shallowCobbleAtColumn(BlockReader live, int columnX, int columnZ, int feetY,
                                                     int maxDepthBelow) {
-        Optional<Pos> underSoil = shallowStoneUnderSoil(live, columnX, columnZ, feetY, maxDepthBelow);
-        if (underSoil.isPresent()) {
-            return underSoil;
-        }
         for (int dy = 0; dy <= maxDepthBelow; dy++) {
             int y = feetY - dy;
             if (!stoneExposedAt(live, columnX, y, columnZ)) {
@@ -237,7 +232,52 @@ public final class Digging implements Clearance {
             }
             return Optional.of(new Pos(columnX, y, columnZ));
         }
-        return Optional.empty();
+        return shallowStoneUnderSoil(live, columnX, columnZ, feetY, maxDepthBelow);
+    }
+
+    /** Every mineable exposed stone near the feet, nearest first. */
+    public static java.util.List<Pos> exposedShallowStones(BlockReader live, int feetX, int feetY, int feetZ,
+                                                           int radius, int maxDepthBelow) {
+        java.util.List<Pos> stones = new java.util.ArrayList<>();
+        for (int[] offset : shallowCobbleColumns(feetX, feetZ, radius)) {
+            int colX = feetX + offset[0];
+            int colZ = feetZ + offset[1];
+            for (int dy = 0; dy <= maxDepthBelow; dy++) {
+                int y = feetY - dy;
+                if (!stoneExposedAt(live, colX, y, colZ) || floodsIfOpened(live, colX, y, colZ)) {
+                    continue;
+                }
+                stones.add(new Pos(colX, y, colZ));
+            }
+        }
+        stones.sort(java.util.Comparator.comparingInt(
+            stone -> (stone.x() - feetX) * (stone.x() - feetX) + (stone.z() - feetZ) * (stone.z() - feetZ)
+                + Math.abs(stone.y() - feetY)));
+        return stones;
+    }
+
+    /** Soil-covered shallow stone with the fewest cover blocks, then nearest column. */
+    public static Optional<Pos> shallowestSoilCoveredStone(BlockReader live, int feetX, int feetY, int feetZ,
+                                                           int radius, int maxDepthBelow) {
+        Pos bestStone = null;
+        int fewestSoil = Integer.MAX_VALUE;
+        int nearestColumn = Integer.MAX_VALUE;
+        for (int[] offset : shallowCobbleColumns(feetX, feetZ, radius)) {
+            int colX = feetX + offset[0];
+            int colZ = feetZ + offset[1];
+            Optional<Pos> stone = shallowStoneUnderSoil(live, colX, colZ, feetY, maxDepthBelow);
+            if (stone.isEmpty() || stoneExposedAt(live, stone.get().x(), stone.get().y(), stone.get().z())) {
+                continue;
+            }
+            int soil = soilCoversTopDown(live, stone.get(), feetY + 3).size();
+            int columnDist = offset[0] * offset[0] + offset[1] * offset[1];
+            if (soil < fewestSoil || soil == fewestSoil && columnDist < nearestColumn) {
+                fewestSoil = soil;
+                nearestColumn = columnDist;
+                bestStone = stone.get();
+            }
+        }
+        return Optional.ofNullable(bestStone);
     }
 
     /** Stone with air on top or on a side — already dug out or at a cliff face. */

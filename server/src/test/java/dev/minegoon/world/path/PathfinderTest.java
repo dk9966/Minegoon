@@ -233,14 +233,13 @@ class PathfinderTest {
     }
 
     @Test
-    void dropsOnlyAsFarAsIsSafeUnlessItCarriesABucket() {
+    void doesNotPlanLongFallOntoDryGroundEvenWithABucket() {
         Grid grid = new Grid().fill(1, -10, -40, 40, -1, 40, AIR);
         Pos below = new Pos(4, -10, 0);
         assertFalse(reaches(find(grid, Kit.BARE, below)));
-        Path path = find(grid, new Kit(0, true, true), below);
-        assertTrue(reaches(path));
-        assertEquals(Move.FALL, path.steps().getFirst().move());
+        assertFalse(reaches(find(grid, new Kit(0, true, true), below)));
     }
+
 
     @Test
     void digsThroughAWallItCannotGoAround() {

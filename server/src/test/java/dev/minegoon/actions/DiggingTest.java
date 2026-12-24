@@ -123,6 +123,35 @@ class DiggingTest {
     }
 
     @Test
+    void shallowCobbleAtColumnPrefersExposedStoneOverSoil() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 67, 0), Material.GRASS_BLOCK);
+        cells.put(new Pos(0, 66, 0), Material.DIRT);
+        cells.put(new Pos(0, 65, 0), Material.STONE);
+        cells.put(new Pos(2, 65, 0), Material.STONE);
+        cells.put(new Pos(2, 66, 0), Material.AIR);
+        BlockReader world = reader(cells);
+        assertEquals(new Pos(2, 65, 0),
+            Digging.shallowCobbleAtColumn(world, 2, 0, 68, 5).orElseThrow());
+    }
+
+    @Test
+    void exposedShallowStonesBeforeBuriedInGatherOrder() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(6, 64, 0), Material.STONE);
+        cells.put(new Pos(6, 65, 0), Material.AIR);
+        cells.put(new Pos(2, 66, 0), Material.GRASS_BLOCK);
+        cells.put(new Pos(2, 65, 0), Material.DIRT);
+        cells.put(new Pos(2, 64, 0), Material.STONE);
+        cells.put(new Pos(1, 64, 0), Material.STONE);
+        cells.put(new Pos(3, 64, 0), Material.STONE);
+        BlockReader world = reader(cells);
+        assertTrue(Digging.exposedShallowStones(world, 0, 66, 0, 12, 5).stream().anyMatch(p -> p.x() == 6));
+        assertEquals(6, Digging.shallowCobbleAtColumn(world, 6, 0, 66, 5).orElseThrow().x());
+        assertFalse(Digging.shallowCobbleAtColumn(world, 2, 0, 66, 5).isEmpty());
+    }
+
+    @Test
     void exposedStoneInWiderRadius() {
         Map<Pos, Material> cells = new HashMap<>();
         cells.put(new Pos(8, 64, 0), Material.STONE);

@@ -166,11 +166,7 @@ final class Moves {
                 return;
             }
             if (standable(nx, f - 1, nz)) {
-                boolean bucket = drop > SAFE_DROP;
-                if (!CaveSafety.allowedFall(terrain, drop, bucket && kit.bucket(), nx, f, nz)) {
-                    return;
-                }
-                if (bucket && drop > BUCKET_DROP) {
+                if (!CaveSafety.allowedFall(terrain, drop, kit.bucket(), nx, f, nz)) {
                     return;
                 }
                 double penalty = CaveSafety.stepPenalty(terrain, nx, f, nz);
@@ -178,7 +174,7 @@ final class Moves {
                     return;
                 }
                 double move = Costs.WALK_OFF_EDGE + Costs.fall(drop) + Costs.CENTER_AFTER_FALL;
-                sink.offer(Move.FALL, nx, f, nz, move + clear + (bucket ? Costs.PLACE : 0) + penalty, false);
+                sink.offer(Move.FALL, nx, f, nz, move + clear + penalty, false);
                 return;
             }
         }
@@ -232,6 +228,11 @@ final class Moves {
         boolean a = clear(nx, y, z) && clear(nx, y + 1, z);
         boolean b = clear(x, y, nz) && clear(x, y + 1, nz);
         if (!a && !b || hurts(nx, y, z) || hurts(x, y, nz)) {
+            return;
+        }
+        if (CaveSafety.openDrop(terrain, nx, y, z) >= CaveSafety.SHEER_DROP
+            || CaveSafety.openDrop(terrain, x, y, nz) >= CaveSafety.SHEER_DROP
+            || CaveSafety.sheerBeside(terrain, nx, y, nz)) {
             return;
         }
         sink.offer(Move.DIAGONAL, nx, y, nz, (a && b ? run : Costs.WALK) * Costs.DIAGONAL, false);

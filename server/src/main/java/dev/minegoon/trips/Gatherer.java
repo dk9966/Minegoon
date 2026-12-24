@@ -448,50 +448,58 @@ public final class Gatherer {
             return false;
         }
         Pos feet = mover.feet();
-        for (int[] offset : Digging.shallowCobbleColumns(feet.x(), feet.z(), Digging.SHALLOW_COBBLE_COLUMN_RADIUS)) {
+        List<Pos> exposed = body.main().call(() -> Digging.exposedShallowStones(body.live(), feet.x(), feet.y(), feet.z(),
+            Digging.SHALLOW_COBBLE_COLUMN_RADIUS, Digging.SHALLOW_STONE_MAX_BELOW_FEET));
+        for (Pos stone : exposed) {
             checkpoint.check();
             if (count(step.item()) >= target) {
                 return true;
             }
-            int x = feet.x() + offset[0];
-            int z = feet.z() + offset[1];
-            if (Digging.isUnderFeetColumn(feet.x(), feet.z(), x, z)) {
+            if (Digging.isUnderFeetColumn(feet.x(), feet.z(), stone.x(), stone.z()) || skipped.contains(stone)) {
                 continue;
             }
-            Pos stone = body.main().call(() -> Digging.shallowCobbleAtColumn(body.live(), x, z, feet.y(),
-                Digging.SHALLOW_STONE_MAX_BELOW_FEET).orElse(null));
-            if (stone == null || skipped.contains(stone)) {
-                continue;
+            if (mineOneShallowStone(step, target, minable, skipped, checkpoint, stone, feet, true)) {
+                return true;
             }
-            Pos approach = shallowApproach(stone, feet);
-            if (!mover.walk(Goal.near(approach, 2.2), checkpoint)) {
-                skipped.add(stone);
-                continue;
-            }
-            boolean exposed = body.main().call(() -> Digging.stoneExposedAt(body.live(), stone.x(), stone.y(), stone.z()));
-            if (!exposed && !clearSoilDownTo(stone, feet.y(), skipped, checkpoint)) {
-                blacklistColumn(stone, skipped);
-                continue;
-            }
-            if (!body.main().call(() -> minable.contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
-                continue;
-            }
-            int before = count(step.item());
-            Receipt dug = miner.mine(stone);
-            if (dug.confirmed()) {
-                skipped.add(stone);
-                vision.touched(stone);
-                body.main().sleep(10);
+        }
+        Pos soilStone = body.main().call(() -> Digging.shallowestSoilCoveredStone(body.live(), feet.x(), feet.y(), feet.z(),
+            Digging.SHALLOW_COBBLE_COLUMN_RADIUS, Digging.SHALLOW_STONE_MAX_BELOW_FEET).orElse(null));
+        if (soilStone != null && !skipped.contains(soilStone)) {
+            checkpoint.check();
+            return mineOneShallowStone(step, target, minable, skipped, checkpoint, soilStone, feet, false);
+        }
+        return false;
+    }
+
+    private boolean mineOneShallowStone(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
+                                        Checkpoint checkpoint, Pos stone, Pos feet, boolean alreadyExposed) {
+        Pos approach = shallowApproach(stone, feet);
+        if (!mover.walk(Goal.near(approach, 2.2), checkpoint)) {
+            skipped.add(stone);
+            return false;
+        }
+        if (!alreadyExposed && !clearSoilDownTo(stone, feet.y(), skipped, checkpoint)) {
+            blacklistColumn(stone, skipped);
+            return false;
+        }
+        if (!body.main().call(() -> minable.contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
+            return false;
+        }
+        int before = count(step.item());
+        Receipt dug = miner.mine(stone);
+        if (dug.confirmed()) {
+            skipped.add(stone);
+            vision.touched(stone);
+            body.main().sleep(10);
+            pickup.collect(stone, 6, checkpoint);
+            if (count(step.item()) <= before) {
+                mover.walk(Goal.near(stone, 0.45), checkpoint);
                 pickup.collect(stone, 6, checkpoint);
-                if (count(step.item()) <= before) {
-                    mover.walk(Goal.near(stone, 0.45), checkpoint);
-                    pickup.collect(stone, 6, checkpoint);
-                }
-                return count(step.item()) > before;
             }
-            if (Digging.liquidBehindFailure(dug.observed())) {
-                blacklistColumn(stone, skipped);
-            }
+            return count(step.item()) > before;
+        }
+        if (Digging.liquidBehindFailure(dug.observed())) {
+            blacklistColumn(stone, skipped);
         }
         return false;
     }
