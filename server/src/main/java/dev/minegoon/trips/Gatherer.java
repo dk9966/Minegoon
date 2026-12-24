@@ -6,6 +6,7 @@ import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Digging;
 import dev.minegoon.actions.Hands;
+import dev.minegoon.actions.Receipt;
 import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
@@ -107,13 +108,19 @@ public final class Gatherer {
         Set<Pos> skipped = new HashSet<>();
         Set<UUID> chased = new HashSet<>();
         int minedSinceLook = 0;
+        if (Digging.wantsShallowCobbleGather(step.blocks()) && tryShallowSurfaceStone(step, target, minable, skipped, checkpoint)) {
+            minedSinceLook++;
+        }
         while (count(step.item()) < target) {
             checkpoint.check();
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();
-                candidates.addAll(vision.blocks(minable, MAX_CANDIDATES,
-                    takeable(skipped, step.ripe()).and(candidate -> search.reachable(candidate.pos()))
-                        .and(this::ironOreHeightOk).and(candidate -> shallowStoneFor(step, candidate))));
+                boolean shallowCobble = Digging.wantsShallowCobbleGather(step.blocks());
+                List<Pos> found = vision.blocks(minable, MAX_CANDIDATES,
+                    takeable(skipped, step.ripe(), shallowCobble).and(candidate -> search.reachable(candidate.pos()))
+                        .and(this::ironOreHeightOk).and(candidate -> shallowStoneFor(step, candidate)));
+                found.sort(Comparator.comparingDouble(this::gatherCandidateScore));
+                candidates.addAll(found);
                 minedSinceLook = 0;
                 Pos side = sideOre(step.blocks(), skipped);
                 if (side != null) {
@@ -137,6 +144,11 @@ public final class Gatherer {
                 }
             }
             if (candidates.isEmpty()) {
+                if (Digging.wantsShallowCobbleGather(step.blocks())
+                    && tryShallowSurfaceStone(step, target, minable, skipped, checkpoint)) {
+                    minedSinceLook++;
+                    continue;
+                }
                 glance.run();
                 if (count(step.item()) >= target) {
                     continue;
@@ -155,12 +167,21 @@ public final class Gatherer {
                 candidates.clear();
                 continue;
             }
-            if (walked && miner.mine(block).confirmed()) {
+            if (!walked) {
+                continue;
+            }
+            Receipt dug = miner.mine(block);
+            if (dug.confirmed()) {
                 minedSinceLook++;
                 search.found();
                 vision.touched(block);
                 body.main().sleep(10);
                 pickup.collect(block, 4, checkpoint);
+            } else if (Digging.liquidBehindFailure(dug.observed())) {
+                skipped.add(block);
+                skipped.add(seen);
+                search.missed(block, checkpoint);
+                candidates.clear();
             }
         }
     }
@@ -393,14 +414,100 @@ public final class Gatherer {
     }
 
     private Predicate<Vision.Candidate> takeable(Set<Pos> skipped, boolean ripe) {
+        return takeable(skipped, ripe, false);
+    }
+
+    private Predicate<Vision.Candidate> takeable(Set<Pos> skipped, boolean ripe, boolean rejectOffshoreStone) {
         return candidate -> {
             Pos pos = candidate.pos();
             WorldView view = candidate.view();
             return !skipped.contains(pos)
                 && (!ripe || mature(view, pos))
                 && body.policy().mayBreak(view, pos.x(), pos.y(), pos.z())
-                && !Digging.floodsIfOpened(view, pos.x(), pos.y(), pos.z());
+                && !Digging.floodsIfOpened(view, pos.x(), pos.y(), pos.z())
+                && (!rejectOffshoreStone || !Digging.offshoreStone(view, pos.x(), pos.y(), pos.z()));
         };
+    }
+
+    private double gatherCandidateScore(Pos block) {
+        return body.main().call(() -> {
+            BlockReader live = body.live();
+            return block.distanceSquared(mover.feet()) + Digging.gatherSortPenalty(live, block.x(), block.y(), block.z());
+        });
+    }
+
+    /**
+     * Clears a few blocks of soil above shallow stone and mines it — typical jungle floor cobble.
+     */
+    private boolean tryShallowSurfaceStone(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
+                                           Checkpoint checkpoint) {
+        if (count(step.item()) >= target) {
+            return false;
+        }
+        Pos feet = mover.feet();
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                checkpoint.check();
+                if (count(step.item()) >= target) {
+                    return true;
+                }
+                int x = feet.x() + dx;
+                int z = feet.z() + dz;
+                Pos stone = body.main().call(() -> Digging
+                    .shallowStoneUnderSoil(body.live(), x, z, feet.y(), 5).orElse(null));
+                if (stone == null || skipped.contains(stone)) {
+                    continue;
+                }
+                if (!mover.walk(Goal.near(stone, 2.2), checkpoint)) {
+                    continue;
+                }
+                if (!clearSoilDownTo(stone, skipped, checkpoint)) {
+                    continue;
+                }
+                if (!body.main().call(() -> minable.contains(body.live().type(stone.x(), stone.y(), stone.z())))) {
+                    continue;
+                }
+                Receipt dug = miner.mine(stone);
+                if (dug.confirmed()) {
+                    skipped.add(stone);
+                    vision.touched(stone);
+                    body.main().sleep(10);
+                    pickup.collect(stone, 4, checkpoint);
+                    return count(step.item()) > 0;
+                }
+                if (Digging.liquidBehindFailure(dug.observed())) {
+                    skipped.add(stone);
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean clearSoilDownTo(Pos stone, Set<Pos> skipped, Checkpoint checkpoint) {
+        for (int y = stone.y() + 1; y <= stone.y() + 6; y++) {
+            Pos cover = new Pos(stone.x(), y, stone.z());
+            Material type = body.main().call(() -> body.live().type(cover.x(), cover.y(), cover.z()));
+            if (type.isAir()) {
+                continue;
+            }
+            if (!Digging.isSoilCover(type)) {
+                return false;
+            }
+            if (!body.main().call(() -> body.policy().mayBreak(body.live(), cover.x(), cover.y(), cover.z()))) {
+                return false;
+            }
+            checkpoint.check();
+            Receipt dug = miner.mine(cover);
+            if (!dug.confirmed()) {
+                if (Digging.liquidBehindFailure(dug.observed())) {
+                    skipped.add(cover);
+                    skipped.add(stone);
+                }
+                return false;
+            }
+            vision.touched(cover);
+        }
+        return true;
     }
 
     /**

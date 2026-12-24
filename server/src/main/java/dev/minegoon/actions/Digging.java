@@ -5,10 +5,15 @@ import dev.minegoon.trips.CropPlot;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Clearance;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import dev.minegoon.world.Pos;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -31,6 +36,11 @@ public final class Digging implements Clearance {
     /** Dirt, sand and gravel: soft, but a run of them dug out is still a tunnel through a hill. */
     private static final float EARTH = 0.5f;
     private static final double EARTH_DETOUR = 40;
+    private static final Set<Material> SHALLOW_STONE = EnumSet.of(
+        Material.STONE, Material.COBBLESTONE, Material.ANDESITE, Material.DIORITE, Material.GRANITE);
+    private static final Set<Material> SURFACE_SOIL = EnumSet.of(
+        Material.GRASS_BLOCK, Material.DIRT, Material.COARSE_DIRT, Material.PODZOL, Material.ROOTED_DIRT,
+        Material.MYCELIUM);
 
     private final List<ItemStack> tools;
     private final BreakPolicy policy;
@@ -71,6 +81,100 @@ public final class Digging implements Clearance {
     /** Lava or water next to this block would pour in once it is gone (route / dig cost). */
     public static boolean floodsIfOpened(BlockReader world, int x, int y, int z) {
         return lavaBeside(world, x, y, z) || waterBeside(world, x, y, z);
+    }
+
+    /** True when the miner refused because breaking would let liquid in. */
+    public static boolean liquidBehindFailure(String observed) {
+        if (observed == null || observed.isBlank()) {
+            return false;
+        }
+        return observed.contains("water behind") || observed.contains("lava behind");
+    }
+
+    /**
+     * Sort key for gather targets: nearer is better; water-adjacent and offshore
+     * stone are pushed behind dry inland blocks.
+     */
+    public static double gatherSortPenalty(BlockReader world, int x, int y, int z) {
+        if (floodsIfOpened(world, x, y, z)) {
+            return 1_000_000;
+        }
+        if (offshoreStone(world, x, y, z)) {
+            return 50_000;
+        }
+        return 0;
+    }
+
+    /** Stone with open water at the surface within a few blocks (beach / ocean wall). */
+    public static boolean offshoreStone(BlockReader world, int x, int y, int z) {
+        Material block = world.type(x, y, z);
+        if (block != Material.STONE && block != Material.COBBLESTONE && block != Material.ANDESITE
+            && block != Material.DIORITE && block != Material.GRANITE) {
+            return false;
+        }
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                if (Math.max(Math.abs(dx), Math.abs(dz)) > 4) {
+                    continue;
+                }
+                int sx = x + dx;
+                int sz = z + dz;
+                int surface = surfaceY(world, sx, sz, y);
+                if (surface == Integer.MIN_VALUE) {
+                    continue;
+                }
+                Material top = world.type(sx, surface, sz);
+                if (Blocks.water(top) || top == Material.WATER) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static boolean wantsShallowCobbleGather(Set<Material> blocks) {
+        return blocks.contains(Material.STONE) || blocks.contains(Material.COBBLESTONE)
+            || blocks.contains(Material.COBBLED_DEEPSLATE);
+    }
+
+    /**
+     * Shallow stone directly under a soil column, within {@code maxDepth} below {@code feetY}.
+     */
+    public static Optional<Pos> shallowStoneUnderSoil(BlockReader live, int columnX, int columnZ, int feetY,
+                                                      int maxDepth) {
+        for (int dy = 0; dy <= maxDepth; dy++) {
+            int y = feetY - dy;
+            Material type = live.type(columnX, y, columnZ);
+            if (SHALLOW_STONE.contains(type)) {
+                if (floodsIfOpened(live, columnX, y, columnZ)) {
+                    return Optional.empty();
+                }
+                return Optional.of(new Pos(columnX, y, columnZ));
+            }
+            if (SURFACE_SOIL.contains(type) || Blocks.passable(type)) {
+                continue;
+            }
+            return Optional.empty();
+        }
+        return Optional.empty();
+    }
+
+    public static boolean isSoilCover(Material type) {
+        return SURFACE_SOIL.contains(type) || type.isAir()
+            || Tag.REPLACEABLE.isTagged(type) || Tag.LEAVES.isTagged(type);
+    }
+
+    private static int surfaceY(BlockReader world, int x, int z, int nearY) {
+        for (int y = nearY + 2; y >= nearY - 8; y--) {
+            Material type = world.type(x, y, z);
+            if (Blocks.water(type) || type == Material.WATER) {
+                return y;
+            }
+            if (!Blocks.passable(type)) {
+                return y;
+            }
+        }
+        return Integer.MIN_VALUE;
     }
 
     /** Standing or flowing water beside this block. */

@@ -1042,20 +1042,10 @@ public final class Foreman {
         for (Tutor.Shortfall shortfall : tutor.missingSupplies(trip(job.step()), later, packing,
                 body.main().call(this::inventory))) {
             ItemSet items = ItemSet.of(shortfall.items());
-            if (task.goal() == Material.IRON_INGOT) {
-                if (shortfall.optional() && !items.storageKey().contains("pickaxe")) {
-                    continue;
-                }
-                String key = items.storageKey();
-                if (key.contains("shovel") || key.contains("stone_axe") || key.contains("wooden_axe")) {
-                    continue;
-                }
-                if (key.contains("stone_pickaxe") && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1) {
-                    continue;
-                }
-                if (key.contains("furnace") && inspector.have(ItemSet.of(Material.FURNACE)) >= 1) {
-                    continue;
-                }
+            if (TripSupplyRules.skipIronTripShortfall(task.goal(), items, shortfall,
+                inspector.have(ItemSet.of(Material.STONE_PICKAXE)),
+                inspector.have(ItemSet.of(Material.FURNACE)))) {
+                continue;
             }
             if (task.goal() == Material.STONE_PICKAXE && items.members().stream().anyMatch(Tag.ITEMS_AXES::isTagged)) {
                 continue;

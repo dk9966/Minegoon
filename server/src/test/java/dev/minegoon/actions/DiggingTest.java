@@ -1,5 +1,6 @@
 package dev.minegoon.actions;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -7,6 +8,7 @@ import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Pos;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +22,50 @@ class DiggingTest {
         BlockReader world = reader(cells);
         assertTrue(Digging.shallowSurfaceTillableWithWater(world, 0, 66, 0));
         assertFalse(Digging.miningHazard(world, 0, 66, 0, false));
+    }
+
+    @Test
+    void liquidBehindFailureRecognizesMinerRefusal() {
+        assertTrue(Digging.liquidBehindFailure("water behind stone at -10 61 -311"));
+        assertTrue(Digging.liquidBehindFailure("failed mine 0 0 0: lava behind gravel at 0 0 0"));
+        assertFalse(Digging.liquidBehindFailure("not allowed to break bedrock"));
+    }
+
+    @Test
+    void waterAdjacentStoneHasHugeGatherPenalty() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 64, 0), Material.STONE);
+        cells.put(new Pos(1, 64, 0), Material.WATER);
+        BlockReader world = reader(cells);
+        assertTrue(Digging.floodsIfOpened(world, 0, 64, 0));
+        assertEquals(1_000_000, Digging.gatherSortPenalty(world, 0, 64, 0));
+    }
+
+    @Test
+    void wantsShallowCobbleForStoneGather() {
+        assertTrue(Digging.wantsShallowCobbleGather(Set.of(Material.STONE)));
+        assertFalse(Digging.wantsShallowCobbleGather(Set.of(Material.IRON_ORE)));
+    }
+
+    @Test
+    void shallowStoneUnderGrassSoil() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 68, 0), Material.AIR);
+        cells.put(new Pos(0, 67, 0), Material.GRASS_BLOCK);
+        cells.put(new Pos(0, 66, 0), Material.DIRT);
+        cells.put(new Pos(0, 65, 0), Material.STONE);
+        BlockReader world = reader(cells);
+        assertTrue(Digging.shallowStoneUnderSoil(world, 0, 0, 68, 5).filter(p -> p.y() == 65).isPresent());
+    }
+
+    @Test
+    void shallowStoneRejectsWaterAdjacentColumn() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 65, 0), Material.GRASS_BLOCK);
+        cells.put(new Pos(0, 64, 0), Material.STONE);
+        cells.put(new Pos(1, 64, 0), Material.WATER);
+        BlockReader world = reader(cells);
+        assertTrue(Digging.shallowStoneUnderSoil(world, 0, 0, 65, 4).isEmpty());
     }
 
     @Test
@@ -40,12 +86,12 @@ class DiggingTest {
 
             @Override
             public Material type(int x, int y, int z) {
-                return cells.getOrDefault(new Pos(x, y, z), Material.STONE);
+                return cells.getOrDefault(new Pos(x, y, z), Material.AIR);
             }
 
             @Override
             public org.bukkit.block.data.BlockData data(int x, int y, int z) {
-                return type(x, y, z).createBlockData();
+                return null;
             }
         };
     }

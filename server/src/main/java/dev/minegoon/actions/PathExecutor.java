@@ -278,6 +278,9 @@ public final class PathExecutor {
                         if (routeMemory != null) {
                             routeMemory.refuse(dig.cell());
                         }
+                        if (dev.minegoon.actions.Digging.liquidBehindFailure(receipt.observed())) {
+                            return gaveUp(receipt.toString());
+                        }
                         if (untrusted.size() < MAX_UNTRUSTED) {
                             untrusted.add(dig.cell());
                         }
