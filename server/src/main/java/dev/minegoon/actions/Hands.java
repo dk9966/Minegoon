@@ -159,25 +159,36 @@ public final class Hands {
     }
 
     /**
-     * Prefer main-storage slots when the hotbar is full of tools so clearing vines
-     * does not leave a pickaxe in the main hand.
+     * Prefer a hotbar slot that is not a durability tool; only use main storage when
+     * every hotbar slot holds a tool.
      */
     static int firstNonToolSlot(ItemStack[] storage) {
         return firstNonToolSlot(storage.length, slot -> nonDamageable(storage[slot]));
     }
 
     static int firstNonToolSlot(int length, java.util.function.IntPredicate nonDamageableSlot) {
-        for (int slot = HOTBAR; slot < length; slot++) {
-            if (nonDamageableSlot.test(slot)) {
-                return slot;
-            }
-        }
         for (int slot = 0; slot < HOTBAR && slot < length; slot++) {
             if (nonDamageableSlot.test(slot)) {
                 return slot;
             }
         }
+        if (hotbarAllDurabilityTools(length, nonDamageableSlot)) {
+            for (int slot = HOTBAR; slot < length; slot++) {
+                if (nonDamageableSlot.test(slot)) {
+                    return slot;
+                }
+            }
+        }
         return -1;
+    }
+
+    private static boolean hotbarAllDurabilityTools(int length, java.util.function.IntPredicate nonDamageableSlot) {
+        for (int slot = 0; slot < HOTBAR && slot < length; slot++) {
+            if (nonDamageableSlot.test(slot)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Puts {@code material} in the main hand. Returns false when the helper has none. */

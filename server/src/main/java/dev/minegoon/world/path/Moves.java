@@ -235,7 +235,10 @@ final class Moves {
         }
         if (CaveSafety.openDrop(terrain, nx, y, z) >= CaveSafety.SHEER_DROP
             || CaveSafety.openDrop(terrain, x, y, nz) >= CaveSafety.SHEER_DROP
-            || CaveSafety.sheerBeside(terrain, nx, y, nz)) {
+            || CaveSafety.sheerBeside(terrain, nx, y, nz)
+            || CaveSafety.lethalRimBeside(terrain, nx, y, nz)
+            || CaveSafety.lethalRimBeside(terrain, nx, y, z)
+            || CaveSafety.lethalRimBeside(terrain, x, y, nz)) {
             return;
         }
         sink.offer(Move.DIAGONAL, nx, y, nz, (a && b ? run : Costs.WALK) * Costs.DIAGONAL, false);
@@ -254,6 +257,9 @@ final class Moves {
         }
         if (dx == 0 || dz == 0) {
             return run;
+        }
+        if (CaveSafety.lethalRimBeside(terrain, nx, y, nz)) {
+            return INF;
         }
         return roomy(nx, y, z) && roomy(x, y, nz) ? run * Costs.DIAGONAL : INF;
     }

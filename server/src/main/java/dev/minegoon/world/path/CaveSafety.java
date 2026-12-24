@@ -14,6 +14,8 @@ public final class CaveSafety {
 
     /** Drop beside a step that counts as a sheer cliff. */
     public static final int SHEER_DROP = 4;
+    /** Horizontal neighbor with this much air below is a shaft rim; diagonals slip off it. */
+    public static final int SHEER_RIM = 8;
     /** Execution slows when a drop this deep is beside the step. */
     public static final int GUARD_DROP = 3;
     /** Extra path cost when a step grazes a steep drop or lava. */
@@ -60,6 +62,19 @@ public final class CaveSafety {
         return false;
     }
 
+    /** True when a cardinal neighbor has a deep shaft beside the cell (knockback hazard). */
+    public static boolean lethalRimBeside(Terrain terrain, int x, int y, int z) {
+        if (openDrop(terrain, x, y, z) >= SHEER_RIM) {
+            return true;
+        }
+        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            if (openDrop(terrain, x + d[0], y, z + d[1]) >= SHEER_RIM) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean lavaNear(Terrain terrain, int x, int y, int z) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
@@ -80,6 +95,9 @@ public final class CaveSafety {
         }
         if (sheerBeside(terrain, toX, toY, toZ)) {
             penalty += LEDGE_COST;
+        }
+        if (lethalRimBeside(terrain, toX, toY, toZ)) {
+            penalty += LEDGE_COST * 4;
         }
         if (lavaNear(terrain, toX, toY, toZ)) {
             penalty += LEDGE_COST;

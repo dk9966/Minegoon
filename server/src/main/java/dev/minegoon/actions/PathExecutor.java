@@ -379,6 +379,9 @@ public final class PathExecutor {
                 offRoute = 0;
             } else if (++offRoute > OFF_ROUTE_TICKS || away(at) > OFF_ROUTE_FAR) {
                 flaky(steps.get(index).to());
+                if (nearLethalRim(body.live(), feet)) {
+                    body.helper().drive(new Controls(0, 0, false, false, true));
+                }
                 return new Failed("off the route on " + steps.get(index) + ", " + state(player));
             }
             while (finished(steps.get(index), next(index), feet, at, player)) {
@@ -928,8 +931,27 @@ public final class PathExecutor {
             if (openDrop(live, check.x() + d[0], y, check.z() + d[1]) >= CaveSafety.SHEER_DROP) {
                 return true;
             }
+            if (openDrop(live, check.x() + d[0], y, check.z() + d[1]) >= CaveSafety.SHEER_RIM
+                && step.move() == Move.DIAGONAL) {
+                return true;
+            }
         }
         return lavaBeside(live, check.x(), y, check.z());
+    }
+
+    private static boolean nearLethalRim(BlockReader live, Pos feet) {
+        int x = feet.x();
+        int y = feet.y();
+        int z = feet.z();
+        if (openDrop(live, x, y, z) >= CaveSafety.SHEER_RIM) {
+            return true;
+        }
+        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            if (openDrop(live, x + d[0], y, z + d[1]) >= CaveSafety.SHEER_RIM) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int openDrop(BlockReader live, int x, int y, int z) {

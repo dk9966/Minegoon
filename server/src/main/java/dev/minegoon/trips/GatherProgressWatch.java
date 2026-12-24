@@ -41,10 +41,10 @@ final class GatherProgressWatch {
     }
 
     void checkpoint(int itemCount) {
-        checkpoint(itemCount, false);
+        checkpoint(itemCount, false, false);
     }
 
-    void checkpoint(int itemCount, boolean abortWalkOnStall) {
+    void checkpoint(int itemCount, boolean abortWalkOnStall, boolean mayArmProspectAfterStall) {
         noteItemCount(itemCount);
         long now = System.currentTimeMillis();
         if (!GatherTargetPolicy.stalledSince(lastProgressMs, now)) {
@@ -55,12 +55,22 @@ final class GatherProgressWatch {
                 + "inventory progress at " + activeTarget);
             lastStallLogMs = now;
         }
-        if (!abortWalkOnStall) {
-            prospectAfterStall = true;
-            return;
+        if (abortWalkOnStall) {
+            lastProgressMs = now;
+            throw new GatherStall(activeTarget);
         }
-        lastProgressMs = now;
-        throw new GatherStall(activeTarget);
+        if (mayArmProspectAfterStall) {
+            prospectAfterStall = true;
+        }
+    }
+
+    /** After moving to a new search spot, look for nearby blocks before roaming again. */
+    void resetAfterProspect(int itemCount) {
+        lastItemCount = itemCount;
+        lastProgressMs = System.currentTimeMillis();
+        lastStallLogMs = 0;
+        prospectAfterStall = false;
+        activeTarget = null;
     }
 
     boolean consumeProspectAfterStall() {

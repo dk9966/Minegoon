@@ -138,11 +138,6 @@ public final class Gatherer {
         while (count(step.item()) < target) {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
-            if (watch.consumeProspectAfterStall() && count(step.item()) < target) {
-                candidates.clear();
-                search.next(prospectCheckpoint(step));
-                continue;
-            }
             minable = body.main().call(() -> harvestTargets(step));
             if (candidates.isEmpty() || minedSinceLook == RESCAN_EVERY) {
                 candidates.clear();
@@ -191,7 +186,7 @@ public final class Gatherer {
                 if (count(step.item()) >= target) {
                     continue;
                 }
-                search.next(prospectCheckpoint(step));
+                advanceProspect(step, search, watch);
                 continue;
             }
             Pos seen = candidates.poll();
@@ -209,7 +204,6 @@ public final class Gatherer {
                 if (mover.avoidingPillars()) {
                     skipped.add(block);
                 }
-                candidates.clear();
                 continue;
             }
             int beforeMine = count(step.item());
@@ -239,10 +233,16 @@ public final class Gatherer {
     private Checkpoint gatherCheckpoint(Step.Gather step, Deque<Pos> candidates, GatherProgressWatch watch) {
         return () -> {
             ensureHarvestTool(step);
-            watch.checkpoint(count(step.item()));
+            int items = count(step.item());
+            watch.checkpoint(items, false, candidates.isEmpty());
             Set<Material> tools = body.main().call(() -> harvestTargets(step));
             retreat.guarding(neededFor(tools), () -> !candidates.isEmpty()).check();
         };
+    }
+
+    private void advanceProspect(Step.Gather step, Prospector.Search search, GatherProgressWatch watch) {
+        search.next(prospectCheckpoint(step));
+        watch.resetAfterProspect(count(step.item()));
     }
 
     /** Retreat and tools only, for long prospect walks during {@link Prospector.Search#next}. */
@@ -548,8 +548,7 @@ public final class Gatherer {
                 && (!ripe || mature(view, pos))
                 && body.policy().mayBreak(view, pos.x(), pos.y(), pos.z())
                 && !Digging.floodsIfOpened(view, pos.x(), pos.y(), pos.z())
-                && (!rejectOffshoreStone || !Digging.offshoreStone(view, pos.x(), pos.y(), pos.z()))
-                && (!rejectOffshoreStone || sunlitStone(view, pos));
+                && (!rejectOffshoreStone || !Digging.offshoreStone(view, pos.x(), pos.y(), pos.z()));
         };
     }
 
@@ -557,40 +556,37 @@ public final class Gatherer {
         {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
     };
 
-    private static boolean sunlitStone(WorldView view, Pos pos) {
-        if (view.skyLight(pos.x(), pos.y(), pos.z()) >= 12) {
-            return true;
-        }
-        for (int[] face : SKY_FACE) {
-            if (view.skyLight(pos.x() + face[0], pos.y() + face[1], pos.z() + face[2]) >= 12) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private double gatherCandidateScore(Pos block, boolean preferSunlit) {
         return body.main().call(() -> {
             BlockReader live = body.live();
             double score = block.distanceSquared(mover.feet()) + Digging.gatherSortPenalty(live, block.x(), block.y(), block.z());
-            if (preferSunlit && !sunlitAt(block)) {
-                score += 80_000;
+            if (preferSunlit) {
+                score += shallowCobbleSunlightPenalty(sunlitAt(block), skyLightAt(block));
             }
             return score;
         });
     }
 
+    static double shallowCobbleSunlightPenalty(boolean sunlit, int skyLight) {
+        if (sunlit) {
+            return 0;
+        }
+        int shade = Math.max(0, 15 - Math.min(15, skyLight));
+        return 10_000 + shade * 5_000;
+    }
+
     private boolean sunlitAt(Pos block) {
+        return skyLightAt(block) >= 12;
+    }
+
+    private int skyLightAt(Pos block) {
         var world = body.player().getWorld();
-        if (world.getBlockAt(block.x(), block.y(), block.z()).getLightFromSky() >= 12) {
-            return true;
-        }
+        int best = world.getBlockAt(block.x(), block.y(), block.z()).getLightFromSky();
         for (int[] face : SKY_FACE) {
-            if (world.getBlockAt(block.x() + face[0], block.y() + face[1], block.z() + face[2]).getLightFromSky() >= 12) {
-                return true;
-            }
+            best = Math.max(best, world.getBlockAt(block.x() + face[0], block.y() + face[1], block.z() + face[2])
+                .getLightFromSky());
         }
-        return false;
+        return best;
     }
 
     /**
