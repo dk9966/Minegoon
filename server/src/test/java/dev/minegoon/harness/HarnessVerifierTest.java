@@ -46,6 +46,22 @@ class HarnessVerifierTest {
     }
 
     @Test
+    void bridgeAcceptsDeckPastNearBank() {
+        GridProbe world = new GridProbe();
+        int ay = 67;
+        int floorY = ay - 1;
+        world.put(1, floorY, 0, Material.GRASS_BLOCK);
+        world.put(1, floorY - 1, 0, Material.DIRT);
+        world.put(2, floorY, 0, Material.STONE);
+        world.put(2, floorY - 1, 0, Material.DIRT);
+        world.put(3, floorY, 0, Material.COBBLESTONE);
+        world.put(3, floorY - 1, 0, Material.AIR);
+        world.put(4, floorY, 0, Material.COBBLESTONE);
+        world.put(4, floorY - 1, 0, Material.AIR);
+        assertTrue(HarnessVerifier.bridgeErrors(world, 0, ay, 0).isEmpty());
+    }
+
+    @Test
     void bridgeAcceptsEastSpanOverAir() {
         GridProbe world = new GridProbe();
         int ax = 0;

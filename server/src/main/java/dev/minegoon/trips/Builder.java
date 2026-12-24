@@ -15,8 +15,10 @@ import dev.minegoon.world.Goal;
 import dev.minegoon.world.PlacementStand;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -32,6 +34,7 @@ public final class Builder {
     private static final int MAX_FILL = 512;
     private static final int MAX_FILL_PASSES = 12;
     private static final long SHELTER_BUDGET_MS = 90_000;
+    private static final long SHELTER_CLEAR_BUDGET_MS = 25_000;
     private static final long BRIDGE_BUDGET_MS = 60_000;
     private static final int SHELTER_RADIUS = 3;
     private static final int SHELTER_HEIGHT = 3;
@@ -222,7 +225,7 @@ public final class Builder {
         int shellCells = layers.stream().mapToInt(List::size).sum();
         ensureBlocks(material, budget, shellCells);
         clearFootprint(base, radius, budget);
-        clearShelterInterior(base, radius, height, budget);
+        clearShelterInterior(base, radius, height, deadline, budget);
         int placed = 0;
         String lastFail = null;
         for (List<Pos> layer : layers) {
@@ -265,29 +268,84 @@ public final class Builder {
     }
 
     private Pos shelterBase(Pos feetCenter) {
-        int ground = soilSurfaceY(body.live(), feetCenter.x(), feetCenter.z(), feetCenter.y());
+        return body.main().call(() -> flattestShelterFoot(body.live(), feetCenter, 4, 2));
+    }
+
+    static Pos flattestShelterFoot(dev.minegoon.world.BlockReader live, Pos feetCenter, int searchRadius,
+                                   int boxRadius) {
+        Pos best = null;
+        int bestSpread = Integer.MAX_VALUE;
+        int feetY = feetCenter.y();
+        for (int dx = -searchRadius; dx <= searchRadius; dx++) {
+            for (int dz = -searchRadius; dz <= searchRadius; dz++) {
+                int x = feetCenter.x() + dx;
+                int z = feetCenter.z() + dz;
+                int ground = soilSurfaceY(live, x, z, feetY);
+                if (ground == Integer.MIN_VALUE) {
+                    continue;
+                }
+                int spread = soilHeightSpread(live, x, ground, z, boxRadius, feetY);
+                if (spread < bestSpread) {
+                    bestSpread = spread;
+                    best = new Pos(x, ground, z);
+                }
+            }
+        }
+        if (best != null) {
+            return best;
+        }
+        int ground = soilSurfaceY(live, feetCenter.x(), feetCenter.z(), feetY);
         if (ground == Integer.MIN_VALUE) {
             return feetCenter;
         }
         return new Pos(feetCenter.x(), ground, feetCenter.z());
     }
 
-    private void clearShelterInterior(Pos base, int radius, int height, Checkpoint checkpoint) {
+    static int soilHeightSpread(dev.minegoon.world.BlockReader live, int cx, int cy, int cz, int radius,
+                                int feetY) {
+        int min = cy;
+        int max = cy;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int y = soilSurfaceY(live, cx + dx, cz + dz, feetY);
+                if (y == Integer.MIN_VALUE) {
+                    return Integer.MAX_VALUE;
+                }
+                min = Math.min(min, y);
+                max = Math.max(max, y);
+            }
+        }
+        return max - min;
+    }
+
+    private void clearShelterInterior(Pos base, int radius, int height, long shellDeadline, Checkpoint shellBudget) {
+        long clearUntil = Math.min(System.currentTimeMillis() + SHELTER_CLEAR_BUDGET_MS, shellDeadline - 60_000);
+        if (clearUntil <= System.currentTimeMillis()) {
+            return;
+        }
+        Set<Long> giveUp = new HashSet<>();
         int cx = base.x();
         int cy = base.y();
         int cz = base.z();
         for (int dx = -radius + 1; dx < radius; dx++) {
             for (int dz = -radius + 1; dz < radius; dz++) {
-                for (int dy = 0; dy < height - 1; dy++) {
+                for (int dy = 1; dy < height - 1; dy++) {
+                    if (System.currentTimeMillis() >= clearUntil) {
+                        return;
+                    }
                     Pos cell = new Pos(cx + dx, cy + dy, cz + dz);
-                    checkpoint.check();
-                    clearInteriorCell(cell, checkpoint);
+                    shellBudget.check();
+                    clearInteriorCell(cell, giveUp, shellBudget);
                 }
             }
         }
     }
 
-    private void clearInteriorCell(Pos cell, Checkpoint checkpoint) {
+    private void clearInteriorCell(Pos cell, Set<Long> giveUp, Checkpoint checkpoint) {
+        long key = cellKey(cell);
+        if (giveUp.contains(key)) {
+            return;
+        }
         Material there = body.main().call(() -> body.live().type(cell.x(), cell.y(), cell.z()));
         if (there.isAir()) {
             return;
@@ -296,14 +354,21 @@ public final class Builder {
             return;
         }
         if (!body.main().call(() -> body.policy().mayBreak(body.live(), cell.x(), cell.y(), cell.z()))) {
+            giveUp.add(key);
             return;
         }
         if (isNaturalTerrain(there) || CropPlot.isFoliage(there) || Tag.LEAVES.isTagged(there)
             || there == Material.SHORT_GRASS || there == Material.TALL_GRASS || there == Material.VINE
             || Tag.REPLACEABLE.isTagged(there) || Blocks.passable(there)) {
             checkpoint.check();
-            miner.mine(cell);
+            if (!miner.mine(cell).confirmed()) {
+                giveUp.add(key);
+            }
         }
+    }
+
+    private static long cellKey(Pos cell) {
+        return ((long) cell.x() & 0x3fffffL) << 42 | ((long) cell.y() & 0xfffl) << 22 | ((long) cell.z() & 0x3fffffL);
     }
 
     static boolean isNaturalTerrain(Material type) {

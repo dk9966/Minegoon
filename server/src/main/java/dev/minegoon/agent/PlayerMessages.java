@@ -13,6 +13,9 @@ public final class PlayerMessages {
     private static final Pattern RETHINK = Pattern.compile("I needed to rethink more than (\\d+) times");
     private static final Pattern MINUTES = Pattern.compile("it has taken more than (\\d+) minutes");
     private static final Pattern TWICE = Pattern.compile("(.+) failed twice the same way: (.+)");
+    private static final Pattern STATUS_DUMP = Pattern.compile(
+        "(?i)(health\\s*\\d|food\\s*\\d|hunger|nearby\\s+(mob|monster|hostile)|\\d+\\s+hostile)");
+    private static final Pattern TOOL_NAME = Pattern.compile("\\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\\b");
 
     private PlayerMessages() {
     }
@@ -96,7 +99,7 @@ public final class PlayerMessages {
         if (summary == null || summary.isBlank()) {
             return summary;
         }
-        String cleaned = summary.trim()
+        String cleaned = humanizeToolNames(summary.trim())
             .replaceAll("\\(-?\\d+,\\s*-?\\d+,\\s*-?\\d+\\)", "")
             .replaceAll("\\(-?\\d+\\s+-?\\d+\\s+-?\\d+\\)", "")
             .replaceAll("\\bat\\s+-?\\d+\\s+-?\\d+\\s+-?\\d+\\b", "")
@@ -168,6 +171,9 @@ public final class PlayerMessages {
         if (looksLikeHarnessReason(reason) || reason.toLowerCase(Locale.ROOT).contains("timeout")) {
             return "this took too long";
         }
+        if (looksLikeStatusDump(reason)) {
+            return shelterOrGenericFailure(reason);
+        }
         if (looksLikeInternalError(reason)) {
             return "something went wrong on my side";
         }
@@ -194,6 +200,46 @@ public final class PlayerMessages {
             return "something broke on my side";
         }
         return polishFinish(reason);
+    }
+
+    private static boolean looksLikeStatusDump(String reason) {
+        return reason != null && STATUS_DUMP.matcher(reason).find();
+    }
+
+    private static String shelterOrGenericFailure(String reason) {
+        String lower = reason.toLowerCase(Locale.ROOT);
+        if (lower.contains("shelter") || lower.contains("hollow") || lower.contains("enclosed")) {
+            return "I couldn't get the shelter built in time";
+        }
+        return "I hit trouble and had to stop";
+    }
+
+    static String humanizeToolNames(String text) {
+        if (text == null || text.isBlank()) {
+            return text;
+        }
+        Matcher tool = TOOL_NAME.matcher(text);
+        StringBuffer out = new StringBuffer();
+        while (tool.find()) {
+            String replacement = friendlyTool(tool.group(1));
+            tool.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        tool.appendTail(out);
+        return out.toString();
+    }
+
+    private static String friendlyTool(String snake) {
+        return switch (snake.toLowerCase(Locale.ROOT)) {
+            case "bring_back" -> "delivering";
+            case "build_hollow_box" -> "building the shelter";
+            case "bridge_gap" -> "bridging";
+            case "setup_crop_plot" -> "the farm plot";
+            case "till_soil" -> "tilling";
+            case "plant_crop" -> "planting";
+            case "defend_zone" -> "holding the area";
+            case "follow_entity" -> "keeping up";
+            default -> snake.replace('_', ' ');
+        };
     }
 
     private static final Pattern MISSION_VERB = Pattern.compile(

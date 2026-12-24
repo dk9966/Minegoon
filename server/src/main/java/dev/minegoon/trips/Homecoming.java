@@ -34,6 +34,8 @@ public final class Homecoming {
     private static final double SPRINT_IF_FARTHER = 3;
     private static final double RETARGET_DRIFT = 3;
     private static final long STUCK_MS = 2000;
+    private static final long STALL_SAMPLE_MS = 5_000;
+    private static final double STALL_MIN_MOVE = 1.5;
     private static final int MAX_LEGS = 6;
     private static final int MAX_CLIMB_LEGS = 48;
     private static final int CLIMB = 32;
@@ -94,6 +96,8 @@ public final class Homecoming {
         double hold = Math.max(2, within - 2);
         long lastProgress = System.currentTimeMillis();
         Pos lastFeet = body.main().call(() -> Pos.of(body.player().getLocation()));
+        Pos stallSampleFeet = lastFeet;
+        long stallSampleAt = System.currentTimeMillis();
         while (continueWhile.getAsBoolean() && System.currentTimeMillis() < deadline) {
             checkpoint.check();
             if (Thread.currentThread().isInterrupted()) {
@@ -127,8 +131,22 @@ public final class Homecoming {
                 body.main().sleep(1);
                 continue;
             }
+            long now = System.currentTimeMillis();
+            double stallMoved = Math.sqrt(distanceSquared(feet, stallSampleFeet));
+            if (followStallDetected(stallMoved, now - stallSampleAt, separation, within)) {
+                recoverFromFollowStall(aim, within, checkpoint);
+                stallSampleFeet = mover.feet();
+                stallSampleAt = now;
+                lastProgress = now;
+                lastFeet = stallSampleFeet;
+                continue;
+            }
+            if (now - stallSampleAt >= STALL_SAMPLE_MS) {
+                stallSampleFeet = feet;
+                stallSampleAt = now;
+            }
             boolean farBehind = separation > within;
-            boolean stuck = System.currentTimeMillis() - lastProgress >= STUCK_MS;
+            boolean stuck = now - lastProgress >= STUCK_MS;
             if (farBehind || stuck || separation > SPRINT_IF_FARTHER) {
                 body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, false, true)));
                 chaseDirect(aim, goalRadius, checkpoint);
@@ -140,9 +158,9 @@ public final class Homecoming {
             if (!chaseLeg(legAim, aim, goalRadius, entityId, checkpoint)) {
                 chaseDirect(aim, goalRadius, checkpoint);
             }
-            Pos now = mover.feet();
-            if (!now.equals(lastFeet)) {
-                lastFeet = now;
+            Pos moved = mover.feet();
+            if (!moved.equals(lastFeet)) {
+                lastFeet = moved;
                 lastProgress = System.currentTimeMillis();
             }
         }
@@ -195,6 +213,23 @@ public final class Homecoming {
             }
             throw offCourse;
         }
+    }
+
+    static boolean followStallDetected(double movedBlocks, long elapsedMs, double separation, double within) {
+        return elapsedMs >= STALL_SAMPLE_MS && movedBlocks < STALL_MIN_MOVE && separation > within;
+    }
+
+    private void recoverFromFollowStall(Pos aim, double within, Checkpoint checkpoint) {
+        mover.clearRouteMemory();
+        body.main().run(() -> body.helper().drive(new FakePlayer.Controls(1, 0, true, true)));
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        Pos feet = mover.feet();
+        for (int[] d : dirs) {
+            if (mover.stepTo(feet.offset(d[0], 0, d[1]))) {
+                break;
+            }
+        }
+        chaseDirect(aim, Math.max(1.2, within - 2.5), checkpoint);
     }
 
     private void chaseDirect(Pos aim, double goalRadius, Checkpoint checkpoint) {

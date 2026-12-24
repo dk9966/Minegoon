@@ -2,6 +2,7 @@ package dev.minegoon.agent;
 
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.BridgeEvidence;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.data.type.Farmland;
@@ -9,7 +10,6 @@ import org.bukkit.block.data.type.Farmland;
 /** Read-only world checks for mission milestones; never logs harness pass lines. */
 public final class GameplayMilestones {
 
-    private static final int BRIDGE_SCAN = 6;
     private static final int CROP_HORIZ = 8;
     private static final int CROP_VERT = 4;
     private static final int MIN_FOLLOW_NEAR = 3;
@@ -19,28 +19,7 @@ public final class GameplayMilestones {
     }
 
     public static boolean bridgeSpansOpenAir(BlockReader world, int feetX, int feetY, int feetZ) {
-        int floorY = feetY - 1;
-        int best = 0;
-        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (int[] d : dirs) {
-            int over = 0;
-            for (int step = 1; step <= BRIDGE_SCAN; step++) {
-                int x = feetX + d[0] * step;
-                int z = feetZ + d[1] * step;
-                Material floor = world.type(x, floorY, z);
-                Material below = world.type(x, floorY - 1, z);
-                if (Blocks.passable(floor) || Blocks.water(floor)) {
-                    break;
-                }
-                if (Blocks.passable(below) || Blocks.water(below)) {
-                    over++;
-                } else {
-                    break;
-                }
-            }
-            best = Math.max(best, over);
-        }
-        return best >= 2;
+        return BridgeEvidence.spansOpenAirNear(world, feetX, feetY, feetZ);
     }
 
     public static boolean starterShelterAround(BlockReader world, int feetX, int feetY, int feetZ, Material ignored) {

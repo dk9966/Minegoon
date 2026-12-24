@@ -48,6 +48,12 @@ class PlayerMessagesTest {
     }
 
     @Test
+    void polishFinishHumanizesToolNames() {
+        assertFalse(PlayerMessages.polishFinish("handed them over with bring_back").contains("bring_back"));
+        assertTrue(PlayerMessages.polishFinish("handed them over with bring_back").contains("deliver"));
+    }
+
+    @Test
     void explainLimitStripsCoordinates() {
         assertFalse(PlayerMessages.explainLimit("failed at -32 67 -48").contains("-32"));
         assertFalse(PlayerMessages.workStopped("job", "blocked at (-32, 70, -48)").contains("70"));

@@ -106,7 +106,9 @@ public final class DoneWhen {
         return switch (key) {
             case "deliver_logs" -> droppedNear(home, ItemSet.of(Material.OAK_LOG)) >= 4;
             case "bridge_gap", "gap_bridge" -> progress.bridgeSpansOverAir() >= 2
-                && world != null && GameplayMilestones.bridgeSpansOpenAir(world, hx, hy, hz);
+                && world != null && (GameplayMilestones.bridgeSpansOpenAir(world, hx, hy, hz)
+                    || GameplayMilestones.bridgeSpansOpenAir(world, feet.getBlockX(), feet.getBlockY(),
+                        feet.getBlockZ()));
             case "starter_shelter" -> progress.hollowShelterBuilt()
                 && world != null && GameplayMilestones.starterShelterAround(world, hx, hy, hz, Material.OAK_PLANKS);
             case "crop_plot" -> progress.cropPlotsPlanted() >= 4

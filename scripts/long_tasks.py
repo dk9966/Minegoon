@@ -496,10 +496,16 @@ def new_chat(data: Path, offset: int, helper: str) -> list[str]:
         handle.seek(offset)
         text = handle.read().decode("utf-8", "replace")
     chat: list[str] = []
+    needle = f"<{helper}>"
     for line in text.splitlines():
-        if helper not in line:
+        if needle not in line:
             continue
         if "[harness] check:" in line or "[minegoon.harness]" in line:
+            continue
+        lower = line.lower()
+        if "failed to mine" in lower or "could not break" in lower or "mine at" in lower:
+            continue
+        if "/warn]" in lower or "/error]" in lower:
             continue
         chat.append(clean(line))
     return chat

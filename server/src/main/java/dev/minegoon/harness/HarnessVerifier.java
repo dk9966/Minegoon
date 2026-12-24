@@ -1,7 +1,9 @@
 package dev.minegoon.harness;
 
 import dev.minegoon.spawn.Helper;
+import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.BridgeEvidence;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -25,7 +27,6 @@ public final class HarnessVerifier {
 
     private static final int SHELTER_HEIGHT = 3;
     private static final int[] SHELTER_RADII = {2, 3};
-    private static final int BRIDGE_LEN = 5;
     private static final int FOLLOW_RADIUS = 12;
     private static final int DEFEND_RADIUS = 16;
     private static final double MIN_FOLLOW_PATH = 24;
@@ -175,49 +176,32 @@ public final class HarnessVerifier {
         }
     }
 
-    /** Solid blocks spanning open air along a cardinal ray from the anchor. */
-    static List<String> bridgeErrors(BlockProbe world, int ax, int ay, int az) {
-        List<String> best = null;
-        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (int floorDy = -1; floorDy <= 0; floorDy++) {
-            int floorY = ay + floorDy - 1;
-            for (int[] dir : dirs) {
-                List<String> errors = bridgeAlong(world, ax, floorY, az, dir[0], dir[1]);
-                if (errors.isEmpty()) {
-                    return List.of();
-                }
-                if (best == null || errors.size() < best.size()) {
-                    best = errors;
-                }
-            }
+    /** Solid deck blocks spanning open air near the trip anchor (any cardinal, offset lip). */
+    static List<String> bridgeErrors(BlockProbe probe, int ax, int ay, int az) {
+        int overAir = BridgeEvidence.maxDeckSpansOverAir(asReader(probe), ax, ay, az);
+        if (overAir >= 2) {
+            return List.of();
         }
-        return best == null ? List.of("no bridge candidate along cardinals") : best;
+        return List.of("bridge does not span open air (overAir=" + overAir + ")");
     }
 
-    static List<String> bridgeAlong(BlockProbe world, int ax, int floorY, int az, int dirX, int dirZ) {
-        int solid = 0;
-        int overAir = 0;
-        for (int step = 1; step <= BRIDGE_LEN; step++) {
-            int x = ax + dirX * step;
-            int z = az + dirZ * step;
-            Material floor = world.type(x, floorY, z);
-            Material below = world.type(x, floorY - 1, z);
-            if (solidDeck(floor)) {
-                solid++;
-                if (openCell(below)) {
-                    overAir++;
-                }
+    private static BlockReader asReader(BlockProbe probe) {
+        return new BlockReader() {
+            @Override
+            public String world() {
+                return "harness";
             }
-        }
-        List<String> errors = new ArrayList<>();
-        if (solid < BRIDGE_LEN - 1) {
-            errors.add("bridge blocks " + solid + " need " + (BRIDGE_LEN - 1)
-                + " along (" + dirX + "," + dirZ + ")");
-        }
-        if (overAir < 2) {
-            errors.add("bridge does not span open air (overAir=" + overAir + " along " + dirX + "," + dirZ + ")");
-        }
-        return errors;
+
+            @Override
+            public Material type(int x, int y, int z) {
+                return probe.type(x, y, z);
+            }
+
+            @Override
+            public org.bukkit.block.data.BlockData data(int x, int y, int z) {
+                return probe.data(x, y, z);
+            }
+        };
     }
 
     static List<String> cropErrors(BlockProbe world, int ax, int ay, int az) {
