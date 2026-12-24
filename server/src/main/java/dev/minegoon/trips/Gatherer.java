@@ -14,6 +14,7 @@ import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
 import dev.minegoon.jobs.Step;
 import dev.minegoon.world.BlockReader;
+import dev.minegoon.world.BuildingBlocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
@@ -56,6 +57,8 @@ public final class Gatherer {
     private static final Logger LOG = Logger.getLogger("Minegoon");
 
     private static final int MAX_CANDIDATES = 64;
+    private static final Set<Material> CAVE_BUILDING_TOPUP_BLOCKS = EnumSet.of(
+        Material.STONE, Material.DEEPSLATE, Material.TUFF, Material.COBBLED_DEEPSLATE);
     private static final int RESCAN_EVERY = 8;
     private static final double HIT_RANGE = 2.8;
     private static final int MAX_CHASES = 24;
@@ -291,6 +294,9 @@ public final class Gatherer {
     private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
                                        GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped) {
         watch.beginTarget(target, count(step.item()));
+        if (CaveBuildingBlocksPolicy.deepOreGather(step)) {
+            topUpCaveBuildingBlocks(step, outer, Set.of());
+        }
         if (tryOpenGatherMine(target, outer)) {
             return true;
         }
@@ -300,7 +306,7 @@ public final class Gatherer {
         Checkpoint guarded = WalkBudget.gatherTarget(outer, target, mover::feet);
         try {
             boolean reached = mover.walk(goal, guarded);
-            if (!reached && approachWallOreAfterWalkFail(target, outer)) {
+            if (!reached && approachWallOreAfterWalkFail(target, outer, step)) {
                 return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
             }
             if (!reached) {
@@ -308,7 +314,7 @@ public final class Gatherer {
             }
             return reached || body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
         } catch (WalkBudget.WalkStall stall) {
-            if (approachWallOreAfterWalkFail(target, outer)) {
+            if (approachWallOreAfterWalkFail(target, outer, step)) {
                 return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
             }
             failTarget(target, "stalled walk", search, skipped, outer, watch);
@@ -352,25 +358,63 @@ public final class Gatherer {
         return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
     }
 
-    private boolean approachWallOreAfterWalkFail(Pos target, Checkpoint outer) {
+    private boolean approachWallOreAfterWalkFail(Pos target, Checkpoint outer, Step.Gather step) {
+        if (CaveBuildingBlocksPolicy.deepOreGather(step)) {
+            topUpCaveBuildingBlocks(step, outer, Set.of());
+        }
         if (tryOpenGatherMine(target, outer)) {
             return true;
         }
         return tryApproachWallOre(target, outer);
     }
 
+    private void topUpCaveBuildingBlocks(Step.Gather step, Checkpoint checkpoint, Set<Pos> skipped) {
+        int held = body.main().call(() -> BuildingBlocks.countInInventory(body.player()));
+        if (!CaveBuildingBlocksPolicy.needsTopUp(step, held)) {
+            return;
+        }
+        Set<Material> mineable = body.main().call(() -> harvestTargets(step));
+        List<Pos> stones = vision.blocks(CAVE_BUILDING_TOPUP_BLOCKS, 24, takeable(skipped, step.ripe()));
+        for (Pos stone : stones) {
+            Material block = body.main().call(() -> body.live().type(stone.x(), stone.y(), stone.z()));
+            if (!mineable.contains(block)) {
+                continue;
+            }
+            checkpoint.check();
+            held = body.main().call(() -> BuildingBlocks.countInInventory(body.player()));
+            if (held >= CaveBuildingBlocksPolicy.TARGET_BLOCKS) {
+                return;
+            }
+            if (!body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), stone))) {
+                continue;
+            }
+            Receipt dug = miner.mine(stone);
+            if (!dug.confirmed()) {
+                continue;
+            }
+            vision.touched(stone);
+            body.main().sleep(10);
+            pickup.collect(stone, 4, checkpoint);
+        }
+    }
+
     private boolean tryApproachWallOre(Pos target, Checkpoint outer) {
         Pos feet = mover.feet();
-        if (feet.distanceSquared(target) > GatherMiningAccess.NEAR_ORE_STAND_RADIUS_SQ) {
+        int dist = (int) Math.round(Math.sqrt(feet.distanceSquared(target)));
+        int blocks = body.main().call(() -> BuildingBlocks.countInInventory(body.player()));
+        String log = body.main().call(() -> body.player().getName()) + " wall ore " + target + " from " + feet
+            + " (dist=" + dist + ", blocks=" + blocks + "):";
+        LOG.info(log + " start");
+        if (!WallOreApproach.withinApproachRadius(feet, target)) {
+            LOG.info(log + " too far");
             return false;
         }
         Material type = body.main().call(() -> body.live().type(target.x(), target.y(), target.z()));
-        boolean ore = type == Material.IRON_ORE || type == Material.DEEPSLATE_IRON_ORE
-            || type == Material.COAL_ORE || type == Material.DEEPSLATE_COAL_ORE;
+        boolean ore = body.main().call(() -> CaveBuildingBlocksPolicy.isOreBlock(type));
         if (!ore && !Digging.isStoneGatherBlock(type)) {
+            LOG.info(log + " skip (not ore/stone)");
             return false;
         }
-        String log = body.main().call(() -> body.player().getName()) + " wall ore " + target + ":";
         if (tryOpenGatherMine(target, outer, log)) {
             return true;
         }
@@ -389,16 +433,27 @@ public final class Gatherer {
             }
         }
         if (!tunneler.armed()) {
+            LOG.info(log + " no pickaxe");
             return false;
         }
-        int dx = Integer.signum(target.x() - feet.x());
-        int dz = Integer.signum(target.z() - feet.z());
-        if (dx == 0 && dz == 0) {
-            return false;
-        }
-        LOG.info(log + " tunnel");
-        tunneler.face(dx, dz);
-        if (!tunneler.ahead(Math.min(4, (int) Math.ceil(Math.sqrt(feet.distanceSquared(target)))), outer)) {
+        WallOreApproach.Tunnel kind = WallOreApproach.tunnelKind(feet, target);
+        int steps = WallOreApproach.tunnelSteps(feet, target);
+        LOG.info(log + " tunnel " + kind + " steps=" + steps);
+        boolean tunneled = switch (kind) {
+            case UP -> tunneler.up(target.y(), steps, outer);
+            case DOWN -> tunneler.down(target.y(), steps, outer);
+            case HORIZONTAL -> {
+                int dx = Integer.signum(target.x() - feet.x());
+                int dz = Integer.signum(target.z() - feet.z());
+                if (dx == 0 && dz == 0) {
+                    yield false;
+                }
+                tunneler.face(dx, dz);
+                yield tunneler.toward(dx, dz, steps, outer);
+            }
+        };
+        if (!tunneled) {
+            LOG.info(log + " tunnel failed");
             return false;
         }
         return tryOpenGatherMine(target, outer, log);

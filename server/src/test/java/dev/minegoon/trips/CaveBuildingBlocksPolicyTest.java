@@ -1,0 +1,41 @@
+package dev.minegoon.trips;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.minegoon.ItemSet;
+import dev.minegoon.jobs.Step;
+import java.util.Set;
+import org.bukkit.Material;
+import org.junit.jupiter.api.Test;
+
+class CaveBuildingBlocksPolicyTest {
+
+    @Test
+    void needsTopUpForIronOreGatherWithFewBlocks() {
+        Step.Gather iron = new Step.Gather(
+            ItemSet.of(Material.RAW_IRON),
+            Set.of(Material.IRON_ORE, Material.DEEPSLATE_IRON_ORE),
+            1,
+            false);
+        assertTrue(CaveBuildingBlocksPolicy.needsTopUp(iron, 0));
+        assertTrue(CaveBuildingBlocksPolicy.needsTopUp(iron, 7));
+        assertFalse(CaveBuildingBlocksPolicy.needsTopUp(iron, 8));
+    }
+
+    @Test
+    void skipsTopUpForCobbleOnSurface() {
+        Step.Gather cobble = new Step.Gather(
+            ItemSet.of(Material.COBBLESTONE),
+            Set.of(Material.STONE),
+            8,
+            false);
+        assertFalse(CaveBuildingBlocksPolicy.needsTopUp(cobble, 0));
+    }
+
+    @Test
+    void recognizesOreBlocks() {
+        assertTrue(CaveBuildingBlocksPolicy.isOreBlock(Material.DEEPSLATE_IRON_ORE));
+        assertFalse(CaveBuildingBlocksPolicy.isOreBlock(Material.STONE));
+    }
+}

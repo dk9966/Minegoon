@@ -85,7 +85,9 @@ public final class MissionRunner {
         item needs, and packs what a dangerous trip takes before it goes. Ask it for the item the player wants,
         not for the parts, with one exception: when several items need the same material from a long trip, such
         as diamonds for a set of diamond armor, first ask for all of that material in one call, so the helper
-        goes down once, then ask for each item.
+        goes down once, then ask for each item. When several stone tools and a furnace share wood and cobble
+        (such as three stone pickaxes, a stone axe, and a furnace), use one get_items that gathers every log and
+        cobble those stages need before separate craft stages — not three log hunts that repeat the same trees.
         For nether portals use build_nether_portal when carrying obsidian and flint and steel — even if short on
         obsidian, do not plan a diamond pickaxe detour; gather lava and water to make more, or use what the kit
         provides. In the Nether, blaze rods come from blazes in a fortress (use spawner_profiler to find one);

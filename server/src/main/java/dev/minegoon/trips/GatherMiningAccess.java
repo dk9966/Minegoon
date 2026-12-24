@@ -16,7 +16,7 @@ import org.bukkit.Material;
 public final class GatherMiningAccess {
 
     public static final int MAX_BLOCKERS_TO_CLEAR = 2;
-    public static final int NEAR_ORE_STAND_RADIUS_SQ = 10 * 10;
+    public static final int NEAR_ORE_STAND_RADIUS_SQ = WallOreApproach.NEAR_ORE_STAND_RADIUS_SQ;
 
     private GatherMiningAccess() {
     }

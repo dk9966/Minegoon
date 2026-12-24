@@ -176,16 +176,25 @@ public final class Prospector {
         Find find = names.isEmpty()
             ? Find.ANYWHERE
             : orders.over(lessons.apply(knowledge.canonical(names.getFirst()), knowledge.find(names)));
-        if (step instanceof Step.Gather gather && ShallowCobbleProspectPolicy.shallowCobbleGather(gather)) {
-            find = ShallowCobbleProspectPolicy.adjustFind(find);
+        boolean shallowCobble = false;
+        boolean surfaceLogs = false;
+        if (step instanceof Step.Gather gather) {
+            shallowCobble = ShallowCobbleProspectPolicy.shallowCobbleGather(gather);
+            if (shallowCobble) {
+                find = ShallowCobbleProspectPolicy.adjustFind(find);
+            }
+            surfaceLogs = SurfaceLogProspectPolicy.surfaceLogGather(gather);
+            if (surfaceLogs) {
+                find = SurfaceLogProspectPolicy.adjustFind(find);
+            }
         }
-        return new Search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), find,
-            step instanceof Step.Gather gather && ShallowCobbleProspectPolicy.shallowCobbleGather(gather));
+        return new Search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), find, shallowCobble,
+            surfaceLogs);
     }
 
     public Search search(String what, List<String> names) {
         String subject = names.isEmpty() ? what : knowledge.canonical(names.getFirst());
-        return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))), false);
+        return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))), false, false);
     }
 
     /** What the player asked for about how to search, until the task ends. */
@@ -282,6 +291,7 @@ public final class Prospector {
         private final String what;
         private final Find find;
         private final boolean shallowCobble;
+        private final boolean surfaceLogs;
         private final List<Pos> been;
         private final List<Pos> unreached = new ArrayList<>();
         private int missesHere;
@@ -293,10 +303,11 @@ public final class Prospector {
         private int movesInPocket;
         private int caveWalkFailures;
 
-        private Search(String what, Find find, boolean shallowCobble) {
+        private Search(String what, Find find, boolean shallowCobble, boolean surfaceLogs) {
             this.what = what;
             this.find = find;
             this.shallowCobble = shallowCobble;
+            this.surfaceLogs = surfaceLogs;
             this.been = visits.computeIfAbsent(what, key -> new ArrayList<>());
         }
 
@@ -367,7 +378,7 @@ public final class Prospector {
                 trackPocketMove();
                 return;
             }
-            frontier(checkpoint, deep(), waterside());
+            frontier(checkpoint, deep(), waterside(), surfaceLogs);
             log.info(who.get() + " looking for " + what + ": new ground at " + mover.feet());
             places++;
             dryPasses++;
@@ -635,14 +646,27 @@ public final class Prospector {
             }
             List<Pos> lookouts = lookouts();
             double apart = Math.pow(vision.radius() / 2.0, 2);
-            List<Pos> patches = vision.patches().stream()
-                .filter(patch -> find.biomes().contains(patch.biome()))
-                .sorted(Comparator.comparingInt(patch -> find.biomes().indexOf(patch.biome())))
-                .map(Vision.Patch::at)
-                .filter(inland())
-                .filter(at -> nearest(lookouts, at) >= apart)
-                .limit(TARGETS)
-                .toList();
+            Pos feet = mover.feet();
+            List<Pos> patches;
+            if (surfaceLogs) {
+                patches = vision.patches().stream()
+                    .filter(patch -> find.biomes().contains(patch.biome()))
+                    .map(Vision.Patch::at)
+                    .filter(inland())
+                    .filter(at -> at.distanceSquared(feet) <= SurfaceLogProspectPolicy.ROAM_RADIUS_SQ)
+                    .sorted(Comparator.comparingDouble((Pos at) -> at.distanceSquared(feet)))
+                    .limit(TARGETS)
+                    .toList();
+            } else {
+                patches = vision.patches().stream()
+                    .filter(patch -> find.biomes().contains(patch.biome()))
+                    .sorted(Comparator.comparingInt(patch -> find.biomes().indexOf(patch.biome())))
+                    .map(Vision.Patch::at)
+                    .filter(inland())
+                    .filter(at -> nearest(lookouts, at) >= apart)
+                    .limit(TARGETS)
+                    .toList();
+            }
             return walkToFirst(patches, checkpoint);
         }
 
@@ -698,7 +722,9 @@ public final class Prospector {
                     continue;
                 }
                 Pos start = mover.feet();
-                Checkpoint bounded = WalkBudget.prospect(checkpoint, target, mover::feet);
+                Checkpoint bounded = surfaceLogs
+                    ? WalkBudget.gatherTarget(checkpoint, target, mover::feet)
+                    : WalkBudget.prospect(checkpoint, target, mover::feet);
                 try {
                     if (mover.walk(Goal.near(target, 2), bounded)
                         || mover.feet().distanceSquared(target) <= CLOSE_ENOUGH * CLOSE_ENOUGH) {
@@ -720,6 +746,9 @@ public final class Prospector {
         }
 
         private boolean visited(Pos target) {
+            if (surfaceLogs && SurfaceLogProspectPolicy.mayRevisitLookout(mover.feet(), target)) {
+                return false;
+            }
             return been.stream().anyMatch(pos -> pos.distanceSquared(target) <= BEEN_THERE * BEEN_THERE);
         }
     }
@@ -736,7 +765,7 @@ public final class Prospector {
      * stay. Not {@link Dry}: the thing may be out there, the helper just cannot
      * move, and nobody's advice changes that.
      */
-    private void frontier(Checkpoint checkpoint, boolean deep, boolean waterside) {
+    private void frontier(Checkpoint checkpoint, boolean deep, boolean waterside, boolean surfaceLogs) {
         Pos feet = mover.feet();
         int surface = surface(feet);
         boolean buried = surface - feet.y() > BURIED;
@@ -760,7 +789,7 @@ public final class Prospector {
             order.add(i);
         }
         order.sort((a, b) -> Double.compare(worth[b], worth[a]));
-        int reach = far ? DEEP_FRONTIER : FRONTIER;
+        int reach = surfaceLogs ? SurfaceLogProspectPolicy.FRONTIER : (far ? DEEP_FRONTIER : FRONTIER);
         for (int direction : order) {
             int[] step = COMPASS[direction];
             int distance = step[0] != 0 && step[1] != 0 ? (int) Math.round(reach * Math.sqrt(2)) : reach;
