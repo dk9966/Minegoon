@@ -27,6 +27,14 @@ class HarnessVerifierTest {
     }
 
     @Test
+    void shelterFailurePrefersHigherStructureScoreOnErrorTie() {
+        var underground = new HarnessVerifier.ShelterScan(List.of("interior air 0 of 18 (r=2)"), 0, 0, 0);
+        var onSurface = new HarnessVerifier.ShelterScan(List.of("interior air 0 of 18 (r=2)"), 22, 25, 0);
+        assertTrue(HarnessVerifier.preferShelterScan(onSurface, underground));
+        assertFalse(HarnessVerifier.preferShelterScan(underground, onSurface));
+    }
+
+    @Test
     void shelterRejectsDirtFilledInterior() {
         GridProbe world = new GridProbe();
         int floorY = 64;

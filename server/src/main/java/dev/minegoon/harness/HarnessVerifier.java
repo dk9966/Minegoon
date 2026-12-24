@@ -78,7 +78,7 @@ public final class HarnessVerifier {
     }
 
     static List<String> shelterErrors(BlockProbe world, int ax, int ay, int az) {
-        List<String> best = null;
+        ShelterScan best = null;
         for (int baseDy = -2; baseDy <= 1; baseDy++) {
             int floorY = ay + baseDy;
             for (int shiftX = -3; shiftX <= 3; shiftX++) {
@@ -86,22 +86,47 @@ public final class HarnessVerifier {
                     int cx = ax + shiftX;
                     int cz = az + shiftZ;
                     for (int radius : SHELTER_RADII) {
-                        List<String> errors = shelterAt(world, cx, floorY, cz, radius, SHELTER_HEIGHT);
-                        if (errors.isEmpty()) {
+                        ShelterScan scan = scanShelter(world, cx, floorY, cz, radius, SHELTER_HEIGHT);
+                        if (scan.errors().isEmpty()) {
                             return List.of();
                         }
-                        if (best == null || errors.size() < best.size()) {
-                            best = errors;
+                        if (preferShelterScan(scan, best)) {
+                            best = scan;
                         }
                     }
                 }
             }
         }
-        return best == null ? List.of("no shelter candidate near anchor") : best;
+        return best == null ? List.of("no shelter candidate near anchor") : best.errors();
+    }
+
+    record ShelterScan(List<String> errors, int walls, int roof, int interiorAir) {
+        int structureScore() {
+            return walls + roof;
+        }
+    }
+
+    static boolean preferShelterScan(ShelterScan scan, ShelterScan best) {
+        if (best == null) {
+            return true;
+        }
+        if (scan.errors().size() < best.errors().size()) {
+            return true;
+        }
+        if (scan.errors().size() > best.errors().size()) {
+            return false;
+        }
+        if (scan.structureScore() != best.structureScore()) {
+            return scan.structureScore() > best.structureScore();
+        }
+        return scan.interiorAir() > best.interiorAir();
     }
 
     static List<String> shelterAt(BlockProbe world, int cx, int floorY, int cz, int radius, int height) {
-        List<String> errors = new ArrayList<>();
+        return scanShelter(world, cx, floorY, cz, radius, height).errors();
+    }
+
+    static ShelterScan scanShelter(BlockProbe world, int cx, int floorY, int cz, int radius, int height) {
         int walls = 0;
         int roof = 0;
         int interiorAir = 0;
@@ -124,6 +149,7 @@ public final class HarnessVerifier {
                 }
             }
         }
+        List<String> errors = new ArrayList<>();
         int perimeter = (radius * 2 + 1) * 4 - 4;
         int minWalls = perimeter * (height - 1) - 2;
         int inner = (radius * 2 - 1) * (radius * 2 - 1) * (height - 1);
@@ -136,7 +162,7 @@ public final class HarnessVerifier {
         if (interiorAir < inner * 0.5) {
             errors.add("interior air " + interiorAir + " of " + inner + " (r=" + radius + ")");
         }
-        return errors;
+        return new ShelterScan(errors, walls, roof, interiorAir);
     }
 
     static boolean openCell(Material type) {
