@@ -93,6 +93,14 @@ class ProspectorTest {
     }
 
     @Test
+    void abandonedProspectTargetIsRemembered() {
+        List<Pos> been = new ArrayList<>();
+        Pos stuck = new Pos(-51, -1, 43);
+        Prospector.noteAbandonedProspect(been, stuck);
+        assertTrue(been.contains(stuck));
+    }
+
+    @Test
     void aWayDownCloseByBeatsOneALittleDeeperFarOff() {
         Pos near = new Pos(20, 60, 0);
         Pos far = new Pos(200, 55, 0);

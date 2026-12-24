@@ -1,7 +1,7 @@
 package dev.minegoon.trips;
 
 import dev.minegoon.world.BlockReader;
-import dev.minegoon.world.Goal;
+import dev.minegoon.world.MiningReach;
 import dev.minegoon.world.Pos;
 
 /** When a gather step can mine without walking first. */
@@ -11,6 +11,6 @@ public final class GatherReach {
     }
 
     public static boolean canMineFromFeet(BlockReader world, Pos feet, Pos block) {
-        return Goal.reach(block).reached(world, feet);
+        return MiningReach.canMine(world, feet, block);
     }
 }

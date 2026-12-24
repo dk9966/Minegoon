@@ -110,6 +110,11 @@ public final class Prospector {
     /** The knowledge entry for ground a seed can be planted in. */
     public static final String SOIL = "soil";
 
+    /** Failed or timed-out prospect walks mark a target so {@link Search} tries the next one. */
+    static void noteAbandonedProspect(List<Pos> been, Pos target) {
+        been.add(target);
+    }
+
     private final Knowledge knowledge;
     private final Lessons lessons;
     private final Mover mover;
@@ -647,14 +652,17 @@ public final class Prospector {
                         return true;
                     }
                     log.info(who.get() + " prospect walk gave up on " + target);
+                    abandonProspectTarget(target);
                 } catch (WalkBudget.WalkStall stall) {
                     log.info(who.get() + " prospect walk stalled toward " + target + ": " + stall.getMessage());
-                    if (stall.getMessage().contains("pacing")) {
-                        been.add(target);
-                    }
+                    abandonProspectTarget(target);
                 }
             }
             return false;
+        }
+
+        private void abandonProspectTarget(Pos target) {
+            Prospector.noteAbandonedProspect(been, target);
         }
 
         private boolean visited(Pos target) {

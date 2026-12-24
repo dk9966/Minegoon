@@ -2,7 +2,8 @@ package dev.minegoon.actions;
 
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
-import dev.minegoon.world.Goal;
+import dev.minegoon.world.FallProbe;
+import dev.minegoon.world.MiningReach;
 import dev.minegoon.world.Pos;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -14,6 +15,8 @@ import org.bukkit.entity.Player;
 public final class Miner {
 
     private static final int GIVE_UP_TICKS = 20 * 60;
+    /** Same as path planning: falls longer than this are not dug into on purpose. */
+    private static final int SAFE_FALL = 3;
 
     private final Body body;
 
@@ -92,13 +95,28 @@ public final class Miner {
             String liquid = Digging.lavaBeside(live, pos.x(), pos.y(), pos.z()) ? "lava" : "water";
             throw new ActionFailed(liquid + " behind " + name + " at " + pos);
         }
-        Location center = block.getLocation().add(0.5, 0.5, 0.5);
-        if (player.getEyeLocation().distance(center) > Goal.REACH + 0.5) {
+        Pos feet = Pos.standing(player.getLocation());
+        if (!MiningReach.canMine(player, live, pos)) {
             throw new ActionFailed(name + " at " + pos + " is out of reach");
         }
+        if (digUnderfootIntoDeepDrop(live, feet, pos)) {
+            throw new ActionFailed("mining " + name + " at " + pos + " would drop into a deep hole");
+        }
         Hands.holdFastestFor(player, block.getBlockData());
-        Look.at(player, center);
+        Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
         return block.getType();
+    }
+
+    /** Breaking a floor block directly under the feet would mean falling further than a safe hop. */
+    private static boolean digUnderfootIntoDeepDrop(BlockReader live, Pos feet, Pos target) {
+        if (target.x() != feet.x() || target.z() != feet.z() || target.y() >= feet.y()) {
+            return false;
+        }
+        int landY = target.y() - 1;
+        if (!Blocks.ground(live.type(feet.x(), landY, feet.z()))) {
+            return true;
+        }
+        return FallProbe.openFallBelow(live, feet.x(), landY, feet.z()) > SAFE_FALL;
     }
 
     /** A vine: the body can be inside it, and it is not a ladder, so it can be broken. */

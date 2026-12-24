@@ -16,9 +16,6 @@ import org.bukkit.inventory.PlayerInventory;
 public final class Hands {
 
     private static final int HOTBAR = 9;
-    /** Ticks a wear-only tool counts as slower than a bare hand, so it is kept for what it is for. */
-    private static final double WEAR = 0.5;
-
     private Hands() {
     }
 
@@ -82,38 +79,87 @@ public final class Hands {
     }
 
     /**
-     * Puts whatever breaks this block fastest into the main hand: the best tool
-     * held is the one used, since time matters more than wear. A tool that would
-     * only wear out on the block, like a sword on dirt, counts as a little slower
-     * than a bare hand.
+     * Puts whatever breaks this block fastest into the main hand. Tools that would
+     * only lose durability without beating a bare hand (pickaxe on vines, leaves,
+     * dirt) are never equipped; a non-damageable stack or empty hand is used instead.
      */
     public static void holdFastestFor(Player player, BlockData block) {
         PlayerInventory inventory = player.getInventory();
         ItemStack[] storage = inventory.getStorageContents();
-        int bestSlot = inventory.getHeldItemSlot();
-        double best = breakCost(block, storage[bestSlot]);
+        int bestSlot = -1;
+        double best = Double.MAX_VALUE;
         for (int slot = 0; slot < storage.length; slot++) {
             double cost = breakCost(block, storage[slot]);
-            if (cost < best) {
+            if (cost < best || (bestSlot >= 0 && tiesPreferNonTool(block, storage[slot], storage[bestSlot], cost, best))) {
                 bestSlot = slot;
                 best = cost;
             }
         }
+        if (bestSlot < 0 || best >= Double.MAX_VALUE / 2) {
+            holdNonToolHand(player);
+            return;
+        }
         hold(player, bestSlot);
     }
 
-    /**
+    private static boolean tiesPreferNonTool(BlockData block, ItemStack candidate, ItemStack current, double cost,
+                                             double best) {
+        if (Math.abs(cost - best) > 1e-9 || current == null) {
+            return false;
+        }
+        return nonDamageable(candidate) && damagesOnBreak(block, current);
+    }
+
+  /**
      * A sword is a weapon: it loses two points a block and is what the helper
-     * fights with, so it only cuts cobwebs. Paper calls any tool preferred on a
-     * block that needs none, like leaves or dirt, so wear is judged by speed.
+     * fights with, so it only cuts cobwebs. Any other durability tool is rejected
+     * when it is not the preferred tool or does not break faster than a bare hand.
      */
     private static double breakCost(BlockData block, ItemStack stack) {
         ItemStack tool = stack == null ? ItemStack.empty() : stack;
         if (Tag.ITEMS_SWORDS.isTagged(tool.getType()) && block.getMaterial() != Material.COBWEB) {
             return Double.MAX_VALUE;
         }
-        boolean wears = tool.getType().getMaxDurability() > 0 && block.getDestroySpeed(tool, false) <= 1;
-        return Digging.ticks(block, tool) + (wears ? WEAR : 0);
+        if (damagesOnBreak(block, tool)) {
+            return Double.MAX_VALUE;
+        }
+        return Digging.ticks(block, tool);
+    }
+
+    /** True when swinging this stack would spend durability without helping on this block. */
+    static boolean damagesOnBreak(BlockData block, ItemStack tool) {
+        if (tool == null || tool.getType().isAir() || tool.getType().getMaxDurability() <= 0) {
+            return false;
+        }
+        boolean sword = Tag.ITEMS_SWORDS.isTagged(tool.getType()) && block.getMaterial() != Material.COBWEB;
+        return ToolWear.wastesDurability(true, sword, block.isPreferredTool(tool),
+            block.getDestroySpeed(tool, false));
+    }
+
+    /** @see ToolWear#wastesDurability */
+    static boolean wastesDurability(boolean hasDurability, boolean preferred, float destroySpeed) {
+        return ToolWear.wastesDurability(hasDurability, false, preferred, destroySpeed);
+    }
+
+    /** Preferred-tool and destroy-speed check shared with unit tests. */
+    static boolean wearsDurabilityOnBreak(BlockData block, ItemStack tool) {
+        return ToolWear.wastesDurability(true, false, block.isPreferredTool(tool),
+            block.getDestroySpeed(tool, false));
+    }
+
+    private static boolean nonDamageable(ItemStack stack) {
+        return stack == null || stack.getType().isAir() || stack.getType().getMaxDurability() <= 0;
+    }
+
+    private static void holdNonToolHand(Player player) {
+        PlayerInventory inventory = player.getInventory();
+        for (int slot = 0; slot < inventory.getStorageContents().length; slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            if (nonDamageable(stack)) {
+                hold(player, slot);
+                return;
+            }
+        }
     }
 
     /** Puts {@code material} in the main hand. Returns false when the helper has none. */

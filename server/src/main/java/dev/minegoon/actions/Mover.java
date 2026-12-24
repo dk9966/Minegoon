@@ -11,6 +11,7 @@ import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.BuildingBlocks;
 import dev.minegoon.world.Goal;
+import dev.minegoon.world.LedgeGuard;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.VoidEdge;
 import dev.minegoon.world.Terrain;
@@ -43,6 +44,8 @@ import org.bukkit.entity.Player;
  * of the route it was on.
  */
 public final class Mover {
+
+    private static final int SAFE_FALL = 3;
 
     private static final Logger LOG = Logger.getLogger("Minegoon");
     private static final long SEARCH_MILLIS = 500;
@@ -145,6 +148,10 @@ public final class Mover {
         long walkDeadline = System.currentTimeMillis() + WalkBudget.DEFAULT_WALK_MS;
         Pos paceCenter = settle();
         long lastPaceEscape = System.currentTimeMillis();
+        if (reached(goal, paceCenter)) {
+            ashore();
+            return true;
+        }
         while (setbacks < MAX_SETBACKS) {
             long now = System.currentTimeMillis();
             if (now > walkDeadline) {
@@ -161,9 +168,14 @@ public final class Mover {
                 ashore();
                 return reached(goal, settle());
             }
+            Pos start = settle();
+            if (reached(goal, start)) {
+                ashore();
+                return true;
+            }
             surface(checkpoint);
             checkpoint.check();
-            Pos start = settle();
+            start = settle();
             if (reached(goal, start)) {
                 ashore();
                 return true;
@@ -248,7 +260,14 @@ public final class Mover {
         Pos under = feet.offset(0, -1, 0);
         boolean diggable = body.main().call(() -> {
             BlockReader live = body.live();
-            return !has(traits(live, under), PASSABLE) && has(traits(live, feet.offset(0, -2, 0)), STANDABLE);
+            if (has(traits(live, under), PASSABLE)) {
+                return false;
+            }
+            Pos land = feet.offset(0, -2, 0);
+            if (!has(traits(live, land), STANDABLE)) {
+                return false;
+            }
+            return dev.minegoon.world.FallProbe.openFallBelow(live, land.x(), land.y(), land.z()) <= SAFE_FALL;
         });
         return diggable && follow(new Step(Move.DOWNWARD, feet, under, Costs.fall(1), false)) && settle().y() < feet.y();
     }
@@ -480,31 +499,12 @@ public final class Mover {
         if (at == Material.LAVA || under == Material.LAVA || Blocks.harmful(at) || Blocks.harmful(under)) {
             return false;
         }
-        if (steepDrop(live, feet)) {
+        if (LedgeGuard.steepDrop(live, feet)) {
             return false;
         }
         int floor = traits(live, feet.offset(0, -1, 0));
         boolean wet = has(traits(live, feet), WATER);
         return (has(floor, STANDABLE) || wet) && !has(traits(live, feet.offset(0, 1, 0)), WATER);
-    }
-
-    /** False when stepping onto {@code feet} would walk off a drop of four or more blocks. */
-    private static boolean steepDrop(BlockReader live, Pos feet) {
-        int x = feet.x();
-        int z = feet.z();
-        int y = feet.y();
-        if (!Blocks.passable(live.type(x, y, z))) {
-            return false;
-        }
-        int drop = 0;
-        for (int dy = 1; dy <= 6; dy++) {
-            Material below = live.type(x, y - dy, z);
-            if (!Blocks.passable(below) && !Blocks.water(below)) {
-                break;
-            }
-            drop++;
-        }
-        return drop >= 4;
     }
 
     private static int traits(BlockReader live, Pos cell) {

@@ -653,10 +653,16 @@ public final class Gatherer {
         if (!wantsSurfaceLogs(step)) {
             return false;
         }
-        if (body.main().call(() -> body.player().getLocation().getBlock().getLightFromSky() >= 12)) {
+        Pos feet = mover.feet();
+        boolean underground = body.main().call(() -> body.player().getLocation().getBlock().getLightFromSky() < 12);
+        if (underground && feet.y() < ShallowCobbleProspectPolicy.MIN_PROSPECT_Y && tunneler.armed()) {
+            if (tunneler.up(ShallowCobbleProspectPolicy.MIN_PROSPECT_Y + 8, 32, checkpoint)) {
+                return true;
+            }
+        }
+        if (!underground) {
             return false;
         }
-        Pos feet = mover.feet();
         List<Pos> logs = body.main().call(() -> Digging.nearbyColumnLogs(body.live(), feet.x(), feet.y(), feet.z(), 24, 20));
         for (Pos log : logs) {
             checkpoint.check();
