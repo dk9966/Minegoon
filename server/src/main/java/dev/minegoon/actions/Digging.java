@@ -339,6 +339,48 @@ public final class Digging implements Clearance {
 
     /** Stone with air on top or on a side — already dug out or at a cliff face. */
     /** Stone faces beside a block just mined, still within shallow cobble depth. */
+    /**
+     * Every exposed gather block within mining reach from a stand spot, nearest first.
+     * Used to mine contiguous stone/cobble in a burst without walking per block.
+     */
+    public static java.util.List<Pos> reachableExposedGatherBlocks(BlockReader live, Pos feet,
+                                                                   java.util.Set<Material> minable) {
+        java.util.List<Pos> blocks = new java.util.ArrayList<>();
+        int horizontal = 4;
+        for (int dx = -horizontal; dx <= horizontal; dx++) {
+            for (int dy = -3; dy <= 3; dy++) {
+                for (int dz = -horizontal; dz <= horizontal; dz++) {
+                    int x = feet.x() + dx;
+                    int y = feet.y() + dy;
+                    int z = feet.z() + dz;
+                    Material type = live.type(x, y, z);
+                    if (!minable.contains(type)) {
+                        continue;
+                    }
+                    Pos block = new Pos(x, y, z);
+                    if (!dev.minegoon.world.MiningReach.canMine(live, feet, block)) {
+                        continue;
+                    }
+                    if (!gatherBlockExposed(live, type, x, y, z) || floodsIfOpened(live, x, y, z)) {
+                        continue;
+                    }
+                    blocks.add(block);
+                }
+            }
+        }
+        blocks.sort(java.util.Comparator.comparingInt(
+            p -> (p.x() - feet.x()) * (p.x() - feet.x()) + (p.z() - feet.z()) * (p.z() - feet.z())
+                + Math.abs(p.y() - feet.y())));
+        return blocks;
+    }
+
+    private static boolean gatherBlockExposed(BlockReader live, Material type, int x, int y, int z) {
+        if (isStoneGatherBlock(type)) {
+            return cobbleExposedAt(live, x, y, z) || stoneExposedAt(live, x, y, z);
+        }
+        return dev.minegoon.world.Sight.open(live, x, y, z);
+    }
+
     public static java.util.List<Pos> adjacentExposedShallowStones(BlockReader live, Pos mined, int maxBelowMined,
                                                                   java.util.Set<Material> minable) {
         java.util.List<Pos> neighbors = new java.util.ArrayList<>();

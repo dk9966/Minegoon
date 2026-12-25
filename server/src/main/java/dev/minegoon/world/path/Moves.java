@@ -104,13 +104,16 @@ final class Moves {
         if (clear == INF) {
             return;
         }
-        int feet = traits(nx, y, nz);
-        boolean wet = wading || has(feet, WATER);
+        int destFeet = traits(nx, y, nz);
+        boolean wet = wading || has(destFeet, WATER);
         // A vine with nothing solid under it is not a floor. Walking into one climbs, and the step never finishes.
         if (standable(nx, y - 1, nz)) {
+            if (wet ? !CaveSafety.mayWadeAt(terrain, nx, y, nz) : !CaveSafety.mayStandAt(terrain, nx, y, nz)) {
+                return;
+            }
             double move = wet ? Costs.WATER : clear > 0 ? Costs.WALK : run;
             sink.offer(Move.TRAVERSE, nx, y, nz, move + clear, false);
-        } else if (has(feet, WATER)) {
+        } else if (has(destFeet, WATER) && CaveSafety.mayWadeAt(terrain, nx, y, nz)) {
             sink.offer(Move.SWIM, nx, y, nz, Costs.WATER + clear, false);
         } else if (grounded && placeable(nx, y - 1, nz)) {
             sink.offer(Move.TRAVERSE, nx, y, nz, Costs.WALK + Costs.PLACE + clear, true);
@@ -132,8 +135,12 @@ final class Moves {
             }
             place = Costs.PLACE;
         }
+        int landY = y + 1;
+        if (!CaveSafety.mayStandAt(terrain, nx, landY, nz)) {
+            return;
+        }
         double move = wading ? Costs.WATER + Costs.JUMP : Math.max(Costs.JUMP, Costs.WALK) + Costs.JUMP_PENALTY;
-        sink.offer(Move.ASCEND, nx, y + 1, nz, move + place + clear, place > 0);
+        sink.offer(Move.ASCEND, nx, landY, nz, move + place + clear, place > 0);
     }
 
     /**
@@ -209,7 +216,8 @@ final class Moves {
             int lz = z + dz * distance;
             double cost = Costs.SPRINT * distance + Costs.JUMP_PENALTY;
             if (standable(lx, y, lz)) {
-                if (gap <= 2 && clear(lx, y + 1, lz) && clear(lx, y + 2, lz)) {
+                if (gap <= 2 && clear(lx, y + 1, lz) && clear(lx, y + 2, lz)
+                    && CaveSafety.mayStandAt(terrain, lx, y + 1, lz)) {
                     sink.offer(Move.PARKOUR, lx, y + 1, lz, cost + Costs.JUMP, false);
                 }
                 return;
@@ -217,7 +225,7 @@ final class Moves {
             if (!clear(lx, y, lz) || !clear(lx, y + 1, lz) || !clear(lx, y + 2, lz)) {
                 return;
             }
-            if (standable(lx, y - 1, lz)) {
+            if (standable(lx, y - 1, lz) && CaveSafety.mayStandAt(terrain, lx, y, lz)) {
                 sink.offer(Move.PARKOUR, lx, y, lz, cost, false);
                 return;
             }
@@ -246,7 +254,8 @@ final class Moves {
             || CaveSafety.lethalRimBeside(terrain, nx, y, z)
             || CaveSafety.lethalRimBeside(terrain, x, y, nz)
             || CaveSafety.lethalShaftNear(terrain, nx, y, nz)
-            || CaveSafety.standingInWater(terrain, nx, y, nz)) {
+            || CaveSafety.standingInWater(terrain, nx, y, nz)
+            || !CaveSafety.mayStandAt(terrain, nx, y, nz)) {
             return;
         }
         sink.offer(Move.DIAGONAL, nx, y, nz, (a && b ? run : Costs.WALK) * Costs.DIAGONAL, false);
@@ -261,6 +270,13 @@ final class Moves {
         int nx = x + dx;
         int nz = z + dz;
         if (!roomy(nx, y, nz) || !standable(nx, y - 1, nz)) {
+            return INF;
+        }
+        if (has(traits(nx, y, nz), WATER)) {
+            if (!CaveSafety.mayWadeAt(terrain, nx, y, nz)) {
+                return INF;
+            }
+        } else if (!CaveSafety.mayStandAt(terrain, nx, y, nz)) {
             return INF;
         }
         if (dx == 0 || dz == 0) {
@@ -340,7 +356,7 @@ final class Moves {
             return;
         }
         double floor = open(x, y - 1, z);
-        if (floor != INF) {
+        if (floor != INF && CaveSafety.mayStandAt(terrain, x, y - 1, z)) {
             sink.offer(Move.DOWNWARD, x, y - 1, z, floor + Costs.fall(1), false);
         }
     }

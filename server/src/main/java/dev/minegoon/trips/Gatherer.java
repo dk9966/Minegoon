@@ -144,6 +144,10 @@ public final class Gatherer {
             try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
+            if (gatherBurstReachableStone(step, target, minable, skipped, checkpoint, watch, search)) {
+                minedSinceLook++;
+                continue;
+            }
             if (!toppedUpCaveBlocks && maybeTopUpCaveBuildingBlocksUnderground(step)) {
                 toppedUpCaveBlocks = true;
             }
@@ -260,6 +264,71 @@ public final class Gatherer {
     }
 
     private record MinedBlock(Material type, Material held, long mineMs, Receipt dug) {
+    }
+
+    /**
+     * Mines every exposed stone/cobble within reach from the current stand, without walking per block.
+     */
+    private boolean gatherBurstReachableStone(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
+                                              Checkpoint checkpoint, GatherProgressWatch watch,
+                                              Prospector.Search search) {
+        if (!Digging.wantsShallowCobbleGather(step.blocks())) {
+            return false;
+        }
+        List<Pos> reachable = body.main()
+            .call(() -> Digging.reachableExposedGatherBlocks(body.live(), mover.feet(), minable));
+        if (reachable.isEmpty()) {
+            return false;
+        }
+        boolean minedAny = false;
+        for (Pos block : reachable) {
+            if (count(step.item()) >= target) {
+                return minedAny;
+            }
+            if (skipped.contains(block)) {
+                continue;
+            }
+            if (mineGatherBlockInPlace(step, minable, skipped, checkpoint, watch, search, block)) {
+                minedAny = true;
+                search.found();
+            }
+        }
+        return minedAny;
+    }
+
+    private boolean mineGatherBlockInPlace(Step.Gather step, Set<Material> minable, Set<Pos> skipped,
+                                           Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
+                                           Pos block) {
+        if (!body.main().call(() -> body.policy().mayBreak(body.live(), block.x(), block.y(), block.z()))) {
+            skipped.add(block);
+            return false;
+        }
+        if (!body.main().call(() -> minable.contains(body.live().type(block.x(), block.y(), block.z())))) {
+            skipped.add(block);
+            return false;
+        }
+        ensureHarvestTool(step);
+        int before = count(step.item());
+        MinedBlock mined = mineAt(block);
+        if (!mined.dug().confirmed()) {
+            if (Digging.liquidBehindFailure(mined.dug().observed())) {
+                blacklistColumn(block, skipped);
+            } else {
+                failTarget(block, mineFailureReason(mined.dug()), search, skipped, checkpoint, watch);
+            }
+            return false;
+        }
+        skipped.add(block);
+        vision.touched(block);
+        body.main().sleep(10);
+        pickup.collect(block, 6, checkpoint, step.item());
+        watch.noteItemCount(count(step.item()));
+        if (count(step.item()) <= before) {
+            noteNonProductiveMine(block, mined.type(), mined.held(), mined.mineMs(), search, skipped, checkpoint,
+                watch);
+            return false;
+        }
+        return true;
     }
 
     private MinedBlock mineAt(Pos pos) {
@@ -993,8 +1062,7 @@ public final class Gatherer {
                 Digging.SHALLOW_STONE_MAX_BELOW_FEET, stillMinable));
             for (Pos next : vein) {
                 if (!skipped.contains(next)) {
-                    mineOneShallowStoneWork(step, target, stillMinable, skipped, checkpoint, watch, search, next,
-                        mover.feet(), true);
+                    mineGatherBlockInPlace(step, stillMinable, skipped, checkpoint, watch, search, next);
                     if (count(step.item()) >= target) {
                         break;
                     }

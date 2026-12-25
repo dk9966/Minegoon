@@ -40,6 +40,13 @@ class CaveSafetyTest {
     }
 
     @Test
+    void mayStandAtRejectsLavaAdjacent() {
+        Grid grid = new Grid().fill(0, 3, 0, 2, 6, 2, AIR).fill(0, 4, 0, 0, 4, 0, STONE)
+            .fill(1, 4, 0, 1, 4, 0, STONE | LAVA | HARMFUL);
+        assertFalse(CaveSafety.mayStandAt(grid, 0, 5, 0));
+    }
+
+    @Test
     void lavaAdjacentMakesStepImpossible() {
         Grid grid = new Grid().fill(0, 3, 0, 2, 6, 2, AIR).fill(0, 4, 0, 0, 4, 0, STONE)
             .fill(1, 4, 0, 1, 4, 0, STONE | LAVA | HARMFUL);

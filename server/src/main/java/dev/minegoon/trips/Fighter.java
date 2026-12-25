@@ -967,7 +967,7 @@ public final class Fighter {
         return true;
     }
 
-    static void lowerShield(Player self) {
+    public static void lowerShield(Player self) {
         if (self.isHandRaised()) {
             self.clearActiveItem();
         }
@@ -1007,7 +1007,7 @@ public final class Fighter {
         int x = (int) Math.floor(at.getX() + dx / length * PROBE);
         int z = (int) Math.floor(at.getZ() + dz / length * PROBE);
         int y = at.getBlockY();
-        if (Blocks.harmful(world.getType(x, y, z)) || Blocks.harmful(world.getType(x, y + 1, z))) {
+        if (CombatMoves.lavaOrHarmfulBeside(world, x, y, z)) {
             return false;
         }
         for (int down = 1; down <= FIGHT_DROP + 1; down++) {

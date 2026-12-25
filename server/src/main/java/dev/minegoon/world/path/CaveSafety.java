@@ -114,6 +114,21 @@ public final class CaveSafety {
         return false;
     }
 
+    /** True when the body may stand at these feet (firm ground, no adjacent lava or harmful rim). */
+    public static boolean mayStandAt(Terrain terrain, int x, int y, int z) {
+        return !Double.isInfinite(stepPenalty(terrain, x, y, z));
+    }
+
+    /** Swimming/wading cells: no lava pocket beside or inside the body space. */
+    public static boolean mayWadeAt(Terrain terrain, int x, int y, int z) {
+        if (lavaNear(terrain, x, y, z)) {
+            return false;
+        }
+        int feet = terrain.traits(x, y, z);
+        int head = terrain.traits(x, y + 1, z);
+        return !has(feet | head, HARMFUL | LAVA);
+    }
+
     public static double stepPenalty(Terrain terrain, int toX, int toY, int toZ) {
         double penalty = 0;
         if (!firmFeet(terrain, toX, toY, toZ)) {

@@ -1,5 +1,6 @@
 package dev.minegoon.actions;
 
+import dev.minegoon.trips.Fighter;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.FallProbe;
@@ -17,6 +18,8 @@ public final class Miner {
     private static final int GIVE_UP_TICKS = 20 * 60;
     /** Bare-hand gravel is ~18 ticks; this caps floating/refilling stalls without blocking normal breaks. */
     private static final int GRAVEL_GIVE_UP_TICKS = 60;
+    /** If destroy progress stays at zero this long, bail with a diagnostic instead of a full minute wait. */
+    static final int ZERO_PROGRESS_TICKS = 30;
     /** Same as path planning: falls longer than this are not dug into on purpose. */
     private static final int SAFE_FALL = 3;
 
@@ -62,7 +65,12 @@ public final class Miner {
                 return Receipt.refused(action, "the block changed while mining");
             }
             progress += speed;
-            if (++ticks > giveUpTicks) {
+            ticks++;
+            if (progress <= 0 && ticks >= ZERO_PROGRESS_TICKS) {
+                String why = body.main().call(() -> zeroProgressReason(pos, target));
+                return Receipt.refused(action, why);
+            }
+            if (ticks > giveUpTicks) {
                 String detail = giveUpTicks < GIVE_UP_TICKS
                     ? "gave up on " + target.getKey().value() + " without the right tool"
                     : "gave up after a minute on " + target.getKey().value();
@@ -108,12 +116,30 @@ public final class Miner {
         if (digUnderfootIntoDeepDrop(live, feet, pos)) {
             throw new ActionFailed("mining " + name + " at " + pos + " would drop into a deep hole");
         }
+        Fighter.lowerShield(player);
         Hands.holdFastestFor(player, block.getBlockData());
         if (block.getType() == Material.GRAVEL && refuseGravelAtPrepare(block.getBreakSpeed(player))) {
             throw new ActionFailed("cannot break gravel at " + pos);
         }
         Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
         return block.getType();
+    }
+
+    static String zeroProgressDiagnosis(boolean usingItem, Material held, float breakSpeed) {
+        return "mining made no progress: usingItem=" + usingItem + " held=" + held.getKey().value()
+            + " breakSpeed=" + breakSpeed;
+    }
+
+    private String zeroProgressReason(Pos pos, Material target) {
+        Player player = body.player();
+        Block block = pos.block(player.getWorld());
+        if (block.getType() != target) {
+            return "the block changed while mining";
+        }
+        boolean using = player.isHandRaised() || player.hasActiveItem();
+        Material held = player.getInventory().getItemInMainHand().getType();
+        float speed = block.getBreakSpeed(player);
+        return zeroProgressDiagnosis(using, held, speed);
     }
 
     /**
@@ -147,7 +173,7 @@ public final class Miner {
         if (block.getType() != target) {
             return -1;
         }
-        if (player.hasActiveItem()) {
+        if (player.isHandRaised() || player.hasActiveItem()) {
             return 0;
         }
         if (tick % 4 == 0) {

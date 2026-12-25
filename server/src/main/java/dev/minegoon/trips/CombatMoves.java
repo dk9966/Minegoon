@@ -31,10 +31,25 @@ public final class CombatMoves {
         int z = (int) Math.floor(at.getZ() + dz / length * PROBE);
         int y = at.getBlockY();
         World world = self.getWorld();
-        if (Blocks.harmful(world.getType(x, y, z)) || Blocks.harmful(world.getType(x, y + 1, z))) {
+        if (lavaOrHarmfulBeside(world, x, y, z)) {
             return false;
         }
         return firmLanding(world, x, y, z);
+    }
+
+    /** Combat strafe and retreat must not enter lava or stand on a block over lava. */
+    public static boolean lavaOrHarmfulBeside(World world, int x, int y, int z) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    Material type = world.getType(x + dx, y + dy, z + dz);
+                    if (type == Material.LAVA || Blocks.harmful(type)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     public static boolean firmLanding(Terrain terrain, int feetX, int feetY, int feetZ) {

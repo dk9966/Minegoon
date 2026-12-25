@@ -14,8 +14,11 @@ import dev.minegoon.agent.SkillProgress;
 import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.Clearance;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
+import dev.minegoon.world.Terrain;
+import dev.minegoon.world.path.CaveSafety;
 import org.bukkit.Tag;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -439,6 +442,9 @@ public final class Homecoming {
                 legs = Math.max(0, legs - 1);
                 continue;
             }
+            if (feet.y() < 30 && ascendAwayFromLava(aimY)) {
+                continue;
+            }
             if (feet.y() < aimY - 8 && (digTowardSurface(aimY + 2) || climbToward(Pos.of(target)))) {
                 continue;
             }
@@ -452,6 +458,20 @@ public final class Homecoming {
             return target;
         }
         throw new ActionFailed("I couldn't find a way back");
+    }
+
+    /** Safe stairs upward when lava is near or pathing would cross an open lava pocket. */
+    private boolean ascendAwayFromLava(int aimSurfaceY) {
+        Pos feet = mover.feet();
+        if (feet.y() >= 30) {
+            return false;
+        }
+        boolean lavaNear = body.main().call(() -> CaveSafety.lavaNear(
+            Terrain.of(body.live(), (world, x, y, z) -> Clearance.IMPOSSIBLE), feet.x(), feet.y(), feet.z()));
+        if (!lavaNear && feet.y() >= 8) {
+            return false;
+        }
+        return digTowardSurface(Math.max(aimSurfaceY + 2, feet.y() + 12));
     }
 
     /** Staircase dig upward when pathing failed and the helper is deep underground. */
