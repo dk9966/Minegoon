@@ -681,6 +681,8 @@ public final class Gatherer {
         if (ForageRoamGuard.breakShoreStalemate(feet, mover, checkpoint)) {
             search.found();
             guard.note(mover.feet());
+        } else {
+            guard.resetStallClock(now);
         }
     }
 

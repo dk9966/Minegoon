@@ -25,4 +25,15 @@ class ForageRoamGuardTest {
         guard.noteAt(new Pos(1, 64, 0), t + 1);
         assertFalse(guard.stalled(t + ForagePolicies.ROAM_STALL_MS, ForagePolicies.ROAM_STALL_MS));
     }
+
+    @Test
+    void failedBreakoutResetsStallClock() {
+        ForageRoamGuard guard = new ForageRoamGuard();
+        long t = 1_000_000L;
+        guard.noteAt(new Pos(110, 64, -111), t);
+        assertTrue(guard.stalled(t + ForagePolicies.ROAM_STALL_MS, ForagePolicies.ROAM_STALL_MS));
+        long afterFailedWalk = t + ForagePolicies.ROAM_STALL_MS;
+        guard.resetStallClock(afterFailedWalk);
+        assertFalse(guard.stalled(afterFailedWalk + 1, ForagePolicies.ROAM_STALL_MS));
+    }
 }

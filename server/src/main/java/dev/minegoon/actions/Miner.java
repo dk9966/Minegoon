@@ -15,7 +15,8 @@ import org.bukkit.entity.Player;
 public final class Miner {
 
     private static final int GIVE_UP_TICKS = 20 * 60;
-    private static final int GRAVEL_GIVE_UP_TICKS = 40;
+    /** Bare-hand gravel is ~18 ticks; this caps floating/refilling stalls without blocking normal breaks. */
+    private static final int GRAVEL_GIVE_UP_TICKS = 60;
     /** Same as path planning: falls longer than this are not dug into on purpose. */
     private static final int SAFE_FALL = 3;
 
@@ -108,11 +109,19 @@ public final class Miner {
             throw new ActionFailed("mining " + name + " at " + pos + " would drop into a deep hole");
         }
         Hands.holdFastestFor(player, block.getBlockData());
-        if (block.getType() == Material.GRAVEL && block.getBreakSpeed(player) < 0.15f) {
-            throw new ActionFailed("need a shovel for gravel at " + pos);
+        if (block.getType() == Material.GRAVEL && refuseGravelAtPrepare(block.getBreakSpeed(player))) {
+            throw new ActionFailed("cannot break gravel at " + pos);
         }
         Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
         return block.getType();
+    }
+
+    /**
+     * {@link Block#getBreakSpeed(Player)} is destroy progress per tick, not tool tier.
+     * Bare hand on gravel is ~{@code 1/0.6/30}; only refuse when that rate is zero.
+     */
+    static boolean refuseGravelAtPrepare(float destroyProgressPerTick) {
+        return destroyProgressPerTick <= 0f;
     }
 
     /** Breaking a floor block directly under the feet would mean falling further than a safe hop. */

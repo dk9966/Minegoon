@@ -24,6 +24,11 @@ public final class ForageRoamGuard {
         return last != null && nowMs - stillSinceMs >= maxStillMs;
     }
 
+    /** After a failed break-out walk, wait another full stall window before retrying. */
+    public void resetStallClock(long nowMs) {
+        stillSinceMs = nowMs;
+    }
+
     /** Walk onto fresh ground when a roam search has not moved for too long. */
     public static boolean breakShoreStalemate(Pos feet, dev.minegoon.actions.Mover mover,
                                             dev.minegoon.actions.Checkpoint checkpoint) {
