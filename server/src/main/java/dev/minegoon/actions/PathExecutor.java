@@ -945,7 +945,7 @@ public final class PathExecutor {
     }
 
     static boolean sneakableMove(Move move) {
-        return move == Move.TRAVERSE || move == Move.DIAGONAL || move == Move.DESCEND || move == Move.DOWNWARD;
+        return move == Move.TRAVERSE || move == Move.DIAGONAL || move == Move.DOWNWARD;
     }
 
     static boolean bridgeStep(Step step) {

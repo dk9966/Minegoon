@@ -16,7 +16,7 @@ class PathExecutorMovementSafetyTest {
         Step downward = new Step(Move.DOWNWARD, new Pos(-71, 27, 35), new Pos(-71, 26, 35), 1, false);
         Step fall = new Step(Move.FALL, new Pos(0, 8, 0), new Pos(0, 5, 0), 1, false);
         Step traverse = new Step(Move.TRAVERSE, new Pos(0, 5, 0), new Pos(1, 5, 0), 1, false);
-        assertTrue(PathExecutor.sneakHold(descend, true, true, null, false));
+        assertFalse(PathExecutor.sneakHold(descend, true, true, null, false));
         assertTrue(PathExecutor.sneakHold(downward, true, true, null, false));
         assertFalse(PathExecutor.sneakHold(fall, true, true, null, false));
         assertTrue(PathExecutor.sneakHold(traverse, true, true, null, false));
