@@ -406,7 +406,7 @@ public final class Homecoming {
                 }
             } else if (feet.y() < where.y() - 4 && climbToward(where)) {
                 continue;
-            } else if (digTowardSurface(Math.max(where.y() + 4, feet.y() + 16))) {
+            } else if (digTowardSurface(Math.max(where.y() + 4, feet.y() + 16), where)) {
                 continue;
             }
             legs++;
@@ -434,13 +434,14 @@ public final class Homecoming {
             if (feet.y() < aimY - 12) {
                 maxLegs = Math.max(maxLegs, MAX_CLIMB_LEGS);
             }
+            Pos aimHoriz = Pos.of(target);
             if (shouldAscendByDiggingFirst(feet, aimY)) {
                 int climbAim = Math.max(aimY + 2, feet.y() + 32);
-                if (digTowardSurface(climbAim) || ascendAwayFromLava(aimY)) {
+                if (digTowardSurface(climbAim, aimHoriz) || ascendAwayFromLava(aimY, aimHoriz)) {
                     continue;
                 }
             }
-            boolean walked = mover.walk(Goal.near(Pos.of(target), ARRIVED - 0.5), homeward);
+            boolean walked = mover.walk(Goal.near(aimHoriz, ARRIVED - 0.5), homeward);
             if (within(player, fallback, ARRIVED)) {
                 return target;
             }
@@ -448,13 +449,13 @@ public final class Homecoming {
                 legs = Math.max(0, legs - 1);
                 continue;
             }
-            if (feet.y() < 30 && ascendAwayFromLava(aimY)) {
+            if (feet.y() < 30 && ascendAwayFromLava(aimY, aimHoriz)) {
                 continue;
             }
-            if (feet.y() < aimY - 8 && (digTowardSurface(aimY + 2) || climbToward(Pos.of(target)))) {
+            if (feet.y() < aimY - 8 && (digTowardSurface(aimY + 2, aimHoriz) || climbToward(aimHoriz))) {
                 continue;
             }
-            if (climbToward(Pos.of(target)) || digTowardSurface(aimY + 2)) {
+            if (climbToward(aimHoriz) || digTowardSurface(aimY + 2, aimHoriz)) {
                 continue;
             }
             legs++;
@@ -481,7 +482,7 @@ public final class Homecoming {
     }
 
     /** Safe stairs upward when lava is near or pathing would cross an open lava pocket. */
-    private boolean ascendAwayFromLava(int aimSurfaceY) {
+    private boolean ascendAwayFromLava(int aimSurfaceY, Pos toward) {
         Pos feet = mover.feet();
         if (feet.y() >= 30) {
             return false;
@@ -491,11 +492,11 @@ public final class Homecoming {
         if (!lavaNear && feet.y() >= 8) {
             return false;
         }
-        return digTowardSurface(Math.max(aimSurfaceY + 2, feet.y() + 12));
+        return digTowardSurface(Math.max(aimSurfaceY + 2, feet.y() + 12), toward);
     }
 
     /** Staircase dig upward when pathing failed and the helper is deep underground. */
-    private boolean digTowardSurface(int targetY) {
+    private boolean digTowardSurface(int targetY, Pos toward) {
         if (!tunneler.armed()) {
             return false;
         }
@@ -504,7 +505,14 @@ public final class Homecoming {
             return false;
         }
         int aim = Math.min(targetY, feet.y() + 32);
-        return tunneler.up(aim, 48, homeward);
+        int[][] headings = body.main().call(() -> HomecomingAscent.orderedHeadings(body.live(), feet, toward));
+        for (int[] heading : headings) {
+            tunneler.face(heading[0], heading[1]);
+            if (tunneler.up(aim, 48, homeward)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Stairs up toward a spot higher than the helper, along whichever way it lies most. False when no higher. */

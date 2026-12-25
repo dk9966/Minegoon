@@ -21,6 +21,15 @@ class MiningReachTest {
   }
 
   @Test
+  void centerReachCapsAtFourBlocksFromEye() {
+    Pos feet = new Pos(0, 64, 0);
+    Pos near = new Pos(3, 64, 0);
+    Pos far = new Pos(5, 64, 0);
+    assertTrue(MiningReach.eyeToCenterWithinReach(feet, near));
+    assertFalse(MiningReach.eyeToCenterWithinReach(feet, far));
+  }
+
+  @Test
   void adjacentExposedStoneWithinEyeReachIsMinable() {
     MapReader world = new MapReader();
     for (int dx = -2; dx <= 0; dx++) {

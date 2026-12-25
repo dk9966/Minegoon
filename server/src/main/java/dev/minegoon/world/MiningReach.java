@@ -6,6 +6,9 @@ import org.bukkit.entity.Player;
 /** Shared reach for gather skips and mining: line-of-sight plus eye-to-block-center distance. */
 public final class MiningReach {
 
+    /** Eye-to-block-center limit aligned with survival mining (margin below pathfinder reach). */
+    public static final double CENTER_REACH = 4.0;
+
     private MiningReach() {
     }
 
@@ -40,7 +43,7 @@ public final class MiningReach {
         double dx = cx - ex;
         double dy = cy - ey;
         double dz = cz - ez;
-        double limit = Goal.REACH + 0.5;
+        double limit = CENTER_REACH;
         return dx * dx + dy * dy + dz * dz <= limit * limit;
     }
 }

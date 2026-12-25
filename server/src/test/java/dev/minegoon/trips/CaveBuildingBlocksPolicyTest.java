@@ -37,6 +37,7 @@ class CaveBuildingBlocksPolicyTest {
     void recognizesOreBlocks() {
         assertTrue(CaveBuildingBlocksPolicy.isOreBlock(Material.DEEPSLATE_IRON_ORE));
         assertFalse(CaveBuildingBlocksPolicy.isOreBlock(Material.STONE));
+        assertFalse(CaveBuildingBlocksPolicy.isOreBlock(Material.COBBLESTONE));
     }
 
     @Test

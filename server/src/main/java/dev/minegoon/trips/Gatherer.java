@@ -572,8 +572,8 @@ public final class Gatherer {
         }
         Material type = body.main().call(() -> body.live().type(target.x(), target.y(), target.z()));
         boolean ore = body.main().call(() -> CaveBuildingBlocksPolicy.isOreBlock(type));
-        if (!ore && !Digging.isStoneGatherBlock(type)) {
-            LOG.info(log + " skip (not ore/stone)");
+        if (!ore) {
+            LOG.info(log + " skip (not ore)");
             return false;
         }
         if (tryOpenGatherMine(target, outer, log)) {

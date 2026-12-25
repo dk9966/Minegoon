@@ -5,10 +5,16 @@ public final class DepthDescentPolicy {
 
     public static final int STAIR_LEG = 10;
     public static final int MAX_STAIR_LEG = 12;
+    /** Never path a cave walk to a floor more than this far straight below the feet. */
+    public static final int MAX_CAVE_WALK_DROP = 14;
     /** How many search moves may fail to deepen before a mined stair leg. */
-    public static final int CAVE_ATTEMPTS_BEFORE_STAIRS = 4;
+    public static final int CAVE_ATTEMPTS_BEFORE_STAIRS = 2;
 
     private DepthDescentPolicy() {
+    }
+
+    public static boolean caveWalkTargetAllowed(int feetY, int targetY) {
+        return feetY - targetY <= MAX_CAVE_WALK_DROP;
     }
 
     public static int stairSteps(int feetY, int targetY) {

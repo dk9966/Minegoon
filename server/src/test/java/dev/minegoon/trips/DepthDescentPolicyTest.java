@@ -1,6 +1,7 @@
 package dev.minegoon.trips;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,13 @@ class DepthDescentPolicyTest {
     }
 
     @Test
-    void cavesAttemptBeforeStairsIsBounded() {
-        assertTrue(DepthDescentPolicy.CAVE_ATTEMPTS_BEFORE_STAIRS >= 3);
+    void cavesYieldToStairsAfterTwoStalls() {
+        assertEquals(2, DepthDescentPolicy.CAVE_ATTEMPTS_BEFORE_STAIRS);
+    }
+
+    @Test
+    void caveWalkRejectsSheerChasmTargets() {
+        assertTrue(DepthDescentPolicy.caveWalkTargetAllowed(8, -6));
+        assertFalse(DepthDescentPolicy.caveWalkTargetAllowed(8, -28));
     }
 }

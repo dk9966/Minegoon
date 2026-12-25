@@ -582,7 +582,7 @@ public final class Prospector {
                 openings.removeIf(pos -> !ShallowCobbleProspectPolicy.allowCaveTarget(feet, pos));
             }
             if (controlledDescent) {
-                openings.removeIf(pos -> pos.y() < feet.y() - DepthDescentPolicy.MAX_STAIR_LEG);
+                openings.removeIf(pos -> !DepthDescentPolicy.caveWalkTargetAllowed(feet.y(), pos.y()));
             }
             Comparator<Pos> down = worthTheWalk(feet, pos -> feet.y() - pos.y());
             openings.sort(down);
@@ -667,7 +667,12 @@ public final class Prospector {
             }
             List<Pos> lookouts = lookouts();
             int high = Math.max(feet.y(), find.best() + CAVERN_ABOVE);
-            if (caveProspectWalk(vision.floors(find.low(), high, at -> nearest(lookouts, at), TARGETS), checkpoint)) {
+            List<Pos> floors = vision.floors(find.low(), high, at -> nearest(lookouts, at), TARGETS);
+            if (controlledDescent) {
+                floors = floors.stream().filter(pos -> DepthDescentPolicy.caveWalkTargetAllowed(feet.y(), pos.y()))
+                    .toList();
+            }
+            if (caveProspectWalk(floors, checkpoint)) {
                 return true;
             }
             return tunnelAfterFailedCaveWalks(checkpoint);
@@ -775,7 +780,11 @@ public final class Prospector {
         }
 
         private boolean walkToFirst(List<Pos> targets, Checkpoint checkpoint) {
+            Pos feet = mover.feet();
             for (Pos target : targets) {
+                if (controlledDescent && !DepthDescentPolicy.caveWalkTargetAllowed(feet.y(), target.y())) {
+                    continue;
+                }
                 if (visited(target)) {
                     continue;
                 }
