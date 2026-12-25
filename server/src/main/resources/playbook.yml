@@ -1,0 +1,118 @@
+# Situational survival advice for the mission planner (not executed by code).
+modules:
+  core_rules:
+    always_candidate: true
+    match_request: []
+    match_tools: []
+    text: |
+      Receipts are the truth. If a step made no progress twice, change method or place.
+      Never strip or branch mine for ore. Follow caves, cave mouths, cliffs, and mountains.
+      Do not spend gathered materials on things the goal does not need (no boat unless the route needs water).
+      Keep a spare pickaxe before going underground. Keep 3+ logs for sticks, a table, or torches.
+      Health only regenerates at food 18+. Do not sprint-jump needlessly; sprinting burns food.
+
+  early_gear:
+    match_request: [kit, pickaxe, furnace, iron, wood, stone, starter, cobble, log, diamond_kit, suite]
+    match_tools: [get_items, plan_preview, write_plan]
+    text: |
+      Punch 4-6 logs. Planks, table, sticks, wooden pickaxe. Skip wooden axe, sword, shovel unless needed.
+      Mine 3 cobble, stone pickaxe. Mine ~11 more cobble: furnace (8) + spare stone pick (3).
+      Coal from exposed stone on hillsides; charcoal from logs if needed.
+      Iron before bulk cobble: stone picks, furnace, fuel, then shallow cave iron ~Y16, dry entries only.
+      Smelt iron. Food from animals passed nearby; hunt only when short. Cook meat in furnace.
+      Shield (6 planks + iron), bucket (3 iron). Craft iron tools, shield, bucket, sword, food in one session at the table.
+
+  coal_surface:
+    match_request: [coal, charcoal, fuel, torch]
+    match_tools: [get_items, look_around]
+    text: |
+      Coal appears in exposed stone on hillsides, cliffs, and mountains (common through higher Y).
+      Walk to bare rock and high ground. Mine only visible coal. Do not tunnel into hills for it.
+
+  iron_caves:
+    match_request: [iron, raw_iron, iron_ore, smelt, ingot]
+    match_tools: [get_items, go_to_depth, plan_preview]
+    text: |
+      Dry cave mouths on hillsides and bare slopes. Avoid flooded shores.
+      Enter and follow down toward Y16. Scan walls and floors for exposed iron.
+      If the cave dead-ends above iron level, stair down to the next pocket. No long horizontal tunnels.
+      Start stairs from dry ground, never in water. Torch dark stretches. Keep the spare pickaxe.
+
+  diamond_deep:
+    match_request: [diamond, deepslate, y -5, depth -5, go_to_depth]
+    match_tools: [get_items, go_to_depth, plan_preview]
+    text: |
+      Pack: 2 iron pickaxes, sword, shield, water bucket, 6+ cooked meat, 48 cobble, 3+ logs.
+      Head to mountains. Enter large cave mouths at their base. Follow down to about Y -55 to -59.
+      Follow narrow tunnels at that depth; scan walls and floors for exposed diamond.
+      When bare, find another narrow tunnel at the same depth. Short connectors OK; no long straight tunnels.
+      Lava common at Y -54 and below: water bucket ready. Pour water on lava for obsidian or safe floor.
+      Watch pick durability on deepslate; switch to spare early. Torches on one side in; return by that route or solid staircase up, clearing headroom each jump.
+
+  cave_travel:
+    match_request: [cave, tunnel, underground, descent, climb, stair]
+    match_tools: [go_to_depth, get_items]
+    text: |
+      Torches on the right going in, left going out.
+      Do not pillar into a solid ceiling. Check headroom or staircase up.
+      Mine gravel from the side or pillar past it. Water bucket for falls, climbs, and lava.
+      Carry cobble for bridging and pillaring.
+
+  combat_survive:
+    match_request: [fight, zombie, skeleton, creeper, blaze, mob, defend]
+    match_tools: [get_items, recover]
+    text: |
+      Do not fight for its own sake. Break line of sight, block, or retreat when cheaper.
+      Skeleton: corner or 2 blocks cover, shield toward it, strafe in. Never trade arrows in the open.
+      Creeper: stay past 5 blocks; back off when it swells within 3. Shield blocks blast. Hit and back away.
+      Crowds: fight in a 1-wide gap or doorway, or pillar 2-3 blocks up.
+      Endermen: never look at their head.
+      Eat when hurt and food under 18. At 10 health or below, cover, eat, recover. At 6 or below, flee.
+      Torch work areas. Night: shelter, bed, or stay lit indoors.
+
+  nether_fortress:
+    match_request: [nether, blaze, fortress, spawner, piglin, gold, rod]
+    match_tools: [spawner_profiler, get_items, build_nether_portal]
+    text: |
+      Use spawner_profiler only: signal strength and direction, never coordinates.
+      Turn in place, walk toward strongest reading, re-scan often. No signal: travel along Nether X and scan again.
+      Confirm by sight: nether brick corridors and bridges. Blaze spawners on bridges.
+      Shield blocks blaze fireballs and arrows. Food and blocks for cover. Wither skeletons need distance.
+      Ender pearls: piglin barter with gold ingots while wearing gold armor. Endermen only as fallback.
+
+  stronghold_eyes:
+    match_request: [stronghold, ender, eye, portal, end]
+    match_tools: [follow_ender_eye, get_items, activate_end_portal]
+    text: |
+      Use follow_ender_eye. Throw, walk that direction a few hundred blocks, throw again.
+      Direction shift means stronghold is off to the side; adjust toward where lines cross.
+      Pick up each eye after it lands. Each throw may break the eye; keep spares (12 for portal plus extras).
+      When the eye flies downward, dig down carefully by staircase, watch for lava, then find the portal room.
+
+  coop_companion:
+    match_request: [follow, escort, companion, player, help me, near]
+    match_tools: [follow_entity, come_to, give, nearby_entities]
+    text: |
+      Stay 3-6 blocks from the player, to the side or behind. Never block mining, placing, or walking.
+      Do not mine or take blocks in the player's builds or within about 12 blocks of them.
+      Light their area, fight mobs attacking them, bring what they asked for.
+      Give items with give when asked. Report briefly. Follow until told to stop; no side goals while escorting.
+
+  building:
+    match_request: [shelter, house, box, bridge, build, hollow]
+    match_tools: [build_hollow_box, bridge_gap, build_nether_portal]
+    text: |
+      Clear and level the footprint first: plants, trees, bumps, and holes.
+      Gather materials before building. Starter shelter: hollow box from planks and logs already held.
+      Floor, walls, roof, then door with 2-block-high doorway.
+      Torch inside and around the build. Bridge gaps with bridge_gap, sneaking at the edge.
+
+  farming:
+    match_request: [wheat, crop, farm, till, seed, carrot, potato, bread, animal, breed]
+    match_tools: [setup_crop_plot, till_soil, plant_crop]
+    text: |
+      Till dirt or grass within 4 blocks of water. Classic 9x9 with water center (80 farmland).
+      Cover water with slab or carpet. Do not jump on farmland.
+      Crops need light 9+. Torches nearby underground or at night.
+      Harvest only mature crops; replant at once. Bone meal only if spare.
+      Fence animals; breed with their food.

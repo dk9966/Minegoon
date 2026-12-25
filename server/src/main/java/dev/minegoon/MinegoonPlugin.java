@@ -7,6 +7,7 @@ import dev.minegoon.harness.HarnessCombatListener;
 import dev.minegoon.harness.HarnessLab;
 import dev.minegoon.harness.HarnessPickupGuard;
 import dev.minegoon.knowledge.Knowledge;
+import dev.minegoon.knowledge.Playbook;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Rulings;
@@ -47,13 +48,15 @@ public final class MinegoonPlugin extends JavaPlugin {
         OpenRouter router = new OpenRouter(settings.apiKey(), settings.apiUrl(), settings.fallbackModel(),
             settings.requestTimeout());
         Knowledge knowledge = readKnowledge();
+        Playbook playbook = readPlaybook();
         RoutePlans routePlans = readRoutePlans();
         Lessons lessons = new Lessons(getDataFolder().toPath().resolve("lessons.json"));
         Rulings rulings = new Rulings(getDataFolder().toPath().resolve("rulings.json"));
-        getLogger().info("Knowledge loaded; " + lessons.size() + " lessons learned so far, "
+        getLogger().info("Knowledge loaded; " + playbook.moduleIds().size() + " playbook modules, "
+            + lessons.size() + " lessons learned so far, "
             + rulings.size() + " detours remembered, " + routePlans.all().size() + " route plans.");
-        Session.Shared shared = new Session.Shared(settings, main, router, cookbook, knowledge, routePlans, lessons,
-            rulings);
+        Session.Shared shared = new Session.Shared(settings, main, router, cookbook, knowledge, playbook, routePlans,
+            lessons, rulings);
 
         try {
             if (settings.lanes().isEmpty()) {
@@ -115,6 +118,10 @@ public final class MinegoonPlugin extends JavaPlugin {
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read knowledge.yml", e);
         }
+    }
+
+    private Playbook readPlaybook() {
+        return Playbook.read(Objects.requireNonNull(getResource("playbook.yml")));
     }
 
     private boolean loadLane(String lane) {

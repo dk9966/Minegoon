@@ -42,6 +42,7 @@ import dev.minegoon.actions.GuardingBoatwright;
 import dev.minegoon.jobs.Shipwright;
 import dev.minegoon.jobs.Tutor;
 import dev.minegoon.knowledge.Knowledge;
+import dev.minegoon.knowledge.Playbook;
 import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.knowledge.Rulings;
@@ -119,7 +120,8 @@ public final class Session {
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
-                         Knowledge knowledge, RoutePlans routePlans, Lessons lessons, Rulings rulings) {
+                         Knowledge knowledge, Playbook playbook, RoutePlans routePlans, Lessons lessons,
+                         Rulings rulings) {
     }
 
     private final Plugin plugin;
@@ -594,6 +596,7 @@ public final class Session {
         CropPlot cropPlot = new CropPlot(body, mover, miner, interactor);
         EntitySight entitySight = new EntitySight(main, helper);
         DoneWhen doneWhen = new DoneWhen(main, helper, inspector, structures, skillProgress, body::live);
+        Playbook playbook = shared.playbook();
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
                 reactions, Names::biome, notebook, worldTravel, structural, interactor, entitySight, cropPlot,
@@ -604,6 +607,15 @@ public final class Session {
             () -> {
                 mover.clearRouteMemory();
                 skillProgress.clear();
+            },
+            playbook,
+            (mission, tool) -> {
+                if (!helper.online()) {
+                    return Playbook.BodySnapshot.forTest(Playbook.BodySnapshot.Dimension.OVERWORLD, 64, 20, false,
+                        false, false, true, false);
+                }
+                return main.call(() -> Playbook.snapshot(helper.player(), crew.sleeper().night(), mission.ownerName(),
+                    16));
             });
         foreman.runMissionsWith(runner::run);
         helper.onDeath(spot -> {

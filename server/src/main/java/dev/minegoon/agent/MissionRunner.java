@@ -10,6 +10,7 @@ import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.jobs.Mission.Line;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Task;
+import dev.minegoon.knowledge.Playbook;
 import dev.minegoon.memory.Notebook;
 import dev.minegoon.models.ModelClient;
 import dev.minegoon.world.Pos;
@@ -20,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -72,14 +73,11 @@ public final class MissionRunner {
         Then if_then: what the helper does when things change along the way, at least for night, hunger, low
         health, a tool wearing out, creepers, skeletons and crowds of monsters, endermen (never look at them),
         lava and water underground, no way down found, getting lost, and dying with items on the ground.
-        Survival facts to plan with: wood, then a crafting table and wooden pickaxe; stone for stone tools and a
-        furnace; iron (best near y=16, exposed in shallow cave walls) smelted for an iron pickaxe, which diamond needs;
-        diamonds near y=-59 in small exposed ore in narrow bottom tunnels: walk toward mountains, enter a large cave
-        on their base or sides, follow it down to about y=-58, then scan those tunnels (never strip or branch mine
-        for ore); coal or wood for fuel; cooked meat for food; the helper does not dig tunnels or stairs for ore;
-        it never breaks or hunts anything in a player's base, their builds and about 12 blocks around them, so
-        plan to gather beyond it;
-        the helper runs from monsters and fights only one that keeps up, so plan around them, not to kill them.
+        Survival tactics for the current turn appear under Playbook in the briefing; use those with receipts.
+        For depth, stairs and descents through stone are fine when caves do not reach ore level; never strip or
+        branch mine. Fight monsters that threaten the helper (shield, cover, recover); do not grind unrelated kills.
+        The helper never breaks or hunts anything in a player's base, their builds and about 12 blocks around them,
+        so plan to gather beyond that.
         Last, done_when: checks the game can test once the whole request is done (the helper has N of an item,
         or is within R blocks of a player). Choose checks that all hold at the end, after anything is handed
         over. Players read the plan in chat, so write it in plain words.
@@ -147,6 +145,8 @@ public final class MissionRunner {
     private final Supervisor supervisor;
     private final Supplier<Optional<Location>> here;
     private final Runnable onMissionStart;
+    private final Playbook playbook;
+    private final BiFunction<Mission, String, Playbook.BodySnapshot> playbookBody;
 
     /**
      * {@code tools} are what the helper can do; the runner adds write_plan,
@@ -156,13 +156,22 @@ public final class MissionRunner {
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
                          LongSupplier clock, Supplier<String> helperName, ModelFires fires) {
         this(model, agent, missions, tools, state, met, say, clock, helperName, fires, null, null,
-            Optional::empty, () -> { });
+            Optional::empty, () -> { }, null, null);
     }
 
     public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
                          LongSupplier clock, Supplier<String> helperName, ModelFires fires, Notebook notebook,
                          Supervisor supervisor, Supplier<Optional<Location>> here, Runnable onMissionStart) {
+        this(model, agent, missions, tools, state, met, say, clock, helperName, fires, notebook, supervisor, here,
+            onMissionStart, null, null);
+    }
+
+    public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
+                         Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
+                         LongSupplier clock, Supplier<String> helperName, ModelFires fires, Notebook notebook,
+                         Supervisor supervisor, Supplier<Optional<Location>> here, Runnable onMissionStart,
+                         Playbook playbook, BiFunction<Mission, String, Playbook.BodySnapshot> playbookBody) {
         this.model = model;
         this.agent = agent;
         this.missions = missions;
@@ -178,6 +187,8 @@ public final class MissionRunner {
         this.supervisor = supervisor;
         this.here = here == null ? Optional::empty : here;
         this.onMissionStart = onMissionStart == null ? () -> { } : onMissionStart;
+        this.playbook = playbook;
+        this.playbookBody = playbookBody;
     }
 
     /** Runs a mission until it ends, pauses, or the worker is interrupted. */
@@ -367,6 +378,13 @@ public final class MissionRunner {
         } else if (!mission.log().isEmpty()) {
             text.append("So far:\n").append(mission.log().stream().map(Line::describe)
                 .collect(Collectors.joining("\n"))).append('\n');
+        }
+        if (playbook != null && playbookBody != null) {
+            Playbook.BodySnapshot body = playbookBody.apply(mission, upcoming);
+            String section = playbook.select(mission.describe(), upcoming, body);
+            if (!section.isBlank()) {
+                text.append(section).append('\n');
+            }
         }
         if (supervisor != null) {
             String advisories = supervisor.advisoryBlock();
