@@ -300,8 +300,9 @@ public final class Gatherer {
                 failTarget(block, "block gone or wrong tool", search, skipped, checkpoint, watch, logStuck, step);
                 continue;
             }
+            Pos moverFeet = mover.feet();
             Goal walkGoal = wantsSurfaceLogs(step)
-                ? body.main().call(() -> logGatherWalkGoal(body.live(), mover.feet(), block, seen))
+                ? body.main().call(() -> logGatherWalkGoal(body.live(), moverFeet, block, seen))
                 : Goal.reach(block);
             boolean walked = walkToGatherTarget(walkGoal, step, checkpoint, block, watch, search, skipped,
                 shallowCobbleStallWalks, logStuck);
@@ -311,42 +312,42 @@ public final class Gatherer {
                 }
                 continue;
             }
+            int beforeMine = count(step.item());
             if (wantsSurfaceLogs(step)) {
-                tryOpenGatherMine(block, checkpoint, null, true);
-                Pos chop = block;
-                Pos chopFeet = mover.feet();
-                boolean mineable = body.main().call(() -> LogGatherReachPolicy.mineableTrunkLogFromFeet(
-                    body.live(), chopFeet, chop));
-                if (!mineable) {
-                    failTarget(block, "log out of mining reach from here", search, skipped, checkpoint, watch,
-                        logStuck, step);
+                if (!chopSurfaceLogs(step, target, block, search, skipped, checkpoint, watch, logStuck)) {
                     continue;
                 }
+            } else {
+                MinedBlock mined = mineAt(block, checkpoint);
+                if (mined.dug().confirmed()) {
+                    minedSinceLook++;
+                    search.found();
+                    vision.touched(block);
+                    body.main().sleep(10);
+                    pickup.collect(block, 4, checkpoint, step.item());
+                    watch.noteItemCount(count(step.item()));
+                    if (logStuck != null) {
+                        logStuck.onProgress(count(step.item()));
+                    }
+                    if (count(step.item()) <= beforeMine) {
+                        noteNonProductiveMine(block, mined.type(), mined.held(), mined.mineMs(), search, skipped,
+                            checkpoint, watch, logStuck, step);
+                    }
+                } else if (Digging.liquidBehindFailure(mined.dug().observed())) {
+                    skipped.add(block);
+                    skipped.add(seen);
+                    search.missed(block, checkpoint);
+                    candidates.clear();
+                } else {
+                    ensureHarvestTool(step);
+                    failTarget(block, mineFailureReason(mined.dug()), search, skipped, checkpoint, watch, logStuck,
+                        step);
+                }
+                continue;
             }
-            int beforeMine = count(step.item());
-            MinedBlock mined = mineAt(block, checkpoint);
-            if (mined.dug().confirmed()) {
+            if (count(step.item()) > beforeMine) {
                 minedSinceLook++;
                 search.found();
-                vision.touched(block);
-                body.main().sleep(10);
-                pickup.collect(block, 4, checkpoint, step.item());
-                watch.noteItemCount(count(step.item()));
-                if (logStuck != null) {
-                    logStuck.onProgress(count(step.item()));
-                }
-                if (count(step.item()) <= beforeMine) {
-                    noteNonProductiveMine(block, mined.type(), mined.held(), mined.mineMs(), search, skipped,
-                        checkpoint, watch, logStuck, step);
-                }
-            } else if (Digging.liquidBehindFailure(mined.dug().observed())) {
-                skipped.add(block);
-                skipped.add(seen);
-                search.missed(block, checkpoint);
-                candidates.clear();
-            } else {
-                ensureHarvestTool(step);
-                failTarget(block, mineFailureReason(mined.dug()), search, skipped, checkpoint, watch, logStuck, step);
             }
             } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
                 // failTarget already logged from gatherCheckpoint.
@@ -1674,6 +1675,64 @@ public final class Gatherer {
         Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
         return !StonePickaxeGatherPolicy.skipCopperWhenGatheringIron(type,
             step.item().contains(Material.RAW_IRON));
+    }
+
+    private boolean chopSurfaceLogs(Step.Gather step, int target, Pos firstChop, Prospector.Search search,
+                                    Set<Pos> skipped, Checkpoint checkpoint, GatherProgressWatch watch,
+                                    LogGatherStuckPolicy.Tracker logStuck) {
+        if (!mineOneSurfaceLog(step, firstChop, search, skipped, checkpoint, watch, logStuck)) {
+            return false;
+        }
+        Pos column = firstChop;
+        for (int extra = 0; extra < 16 && count(step.item()) < target; extra++) {
+            Pos up = column.offset(0, 1, 0);
+            boolean logAbove = body.main().call(() -> Tag.LOGS.isTagged(body.live().type(up.x(), up.y(), up.z())));
+            if (!logAbove) {
+                break;
+            }
+            column = up;
+            if (!mineOneSurfaceLog(step, column, search, skipped, checkpoint, watch, logStuck)) {
+                break;
+            }
+        }
+        return true;
+    }
+
+    private boolean mineOneSurfaceLog(Step.Gather step, Pos block, Prospector.Search search, Set<Pos> skipped,
+                                      Checkpoint checkpoint, GatherProgressWatch watch,
+                                      LogGatherStuckPolicy.Tracker logStuck) {
+        tryOpenGatherMine(block, checkpoint, null, true);
+        Pos chopFeet = mover.feet();
+        boolean mineable = body.main().call(() -> LogGatherReachPolicy.mineableTrunkLogFromFeet(
+            body.live(), chopFeet, block));
+        if (!mineable) {
+            failTarget(block, "log out of mining reach from here", search, skipped, checkpoint, watch, logStuck, step);
+            return false;
+        }
+        int beforeMine = count(step.item());
+        MinedBlock mined = mineAt(block, checkpoint);
+        if (!mined.dug().confirmed()) {
+            if (Digging.liquidBehindFailure(mined.dug().observed())) {
+                skipped.add(block);
+                search.missed(block, checkpoint);
+                return false;
+            }
+            ensureHarvestTool(step);
+            failTarget(block, mineFailureReason(mined.dug()), search, skipped, checkpoint, watch, logStuck, step);
+            return false;
+        }
+        vision.touched(block);
+        body.main().sleep(10);
+        pickup.collect(block, 4, checkpoint, step.item());
+        watch.noteItemCount(count(step.item()));
+        if (logStuck != null) {
+            logStuck.onProgress(count(step.item()));
+        }
+        if (count(step.item()) <= beforeMine) {
+            noteNonProductiveMine(block, mined.type(), mined.held(), mined.mineMs(), search, skipped, checkpoint,
+                watch, logStuck, step);
+        }
+        return true;
     }
 
     private Goal logGatherWalkGoal(BlockReader live, Pos feet, Pos chop, Pos seen) {

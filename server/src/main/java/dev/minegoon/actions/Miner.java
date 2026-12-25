@@ -21,6 +21,7 @@ public final class Miner {
     private static final int GRAVEL_GIVE_UP_TICKS = 60;
     /** If destroy progress stays at zero this long, bail with a diagnostic instead of a full minute wait. */
     static final int ZERO_PROGRESS_TICKS = 30;
+    private static final int STANCE_WAIT_TICKS = 40;
     /** Same as path planning: falls longer than this are not dug into on purpose. */
     private static final int SAFE_FALL = 3;
 
@@ -60,8 +61,10 @@ public final class Miner {
             return Receipt.confirmed(action, "already clear");
         }
         int giveUpTicks = target == Material.GRAVEL ? GRAVEL_GIVE_UP_TICKS : GIVE_UP_TICKS;
+        waitForMiningStance(pos, target, checkpoint);
         double progress = 0;
         int ticks = 0;
+        int stalledTicks = 0;
         while (progress < 1) {
             checkpoint.check();
             double shown = progress;
@@ -70,12 +73,17 @@ public final class Miner {
             if (speed < 0) {
                 return Receipt.refused(action, "the block changed while mining");
             }
+            if (speed <= 0) {
+                stalledTicks++;
+                if (stalledTicks > STANCE_WAIT_TICKS) {
+                    String why = body.main().call(() -> zeroProgressReason(pos, target));
+                    return Receipt.refused(action, why);
+                }
+                continue;
+            }
+            stalledTicks = 0;
             progress += speed;
             ticks++;
-            if (progress <= 0 && ticks >= ZERO_PROGRESS_TICKS) {
-                String why = body.main().call(() -> zeroProgressReason(pos, target));
-                return Receipt.refused(action, why);
-            }
             if (ticks > giveUpTicks) {
                 String detail = giveUpTicks < GIVE_UP_TICKS
                     ? "gave up on " + target.getKey().value() + " without the right tool"
@@ -128,7 +136,8 @@ public final class Miner {
             throw new ActionFailed("needs a pickaxe to mine " + name);
         }
         Hands.holdFastestFor(player, block.getBlockData());
-        if (block.getType() == Material.GRAVEL && refuseGravelAtPrepare(block.getBreakSpeed(player))) {
+        if (block.getType() == Material.GRAVEL
+            && refuseGravelAtPrepare(MiningProgress.perTick(player, block))) {
             throw new ActionFailed("cannot break gravel at " + pos);
         }
         Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
@@ -148,8 +157,23 @@ public final class Miner {
         }
         boolean using = player.isHandRaised() || player.hasActiveItem();
         Material held = player.getInventory().getItemInMainHand().getType();
-        float speed = block.getBreakSpeed(player);
+        float speed = MiningProgress.perTick(player, block);
         return zeroProgressDiagnosis(using, held, speed);
+    }
+
+    private void waitForMiningStance(Pos pos, Material target, Checkpoint checkpoint) {
+        for (int waited = 0; waited < STANCE_WAIT_TICKS; waited++) {
+            boolean ready = body.main().call(() -> {
+                Player player = body.player();
+                Block block = pos.block(player.getWorld());
+                return block.getType() == target && MiningProgress.perTick(player, block) > 0;
+            });
+            if (ready) {
+                return;
+            }
+            checkpoint.check();
+            body.main().tick(() -> null);
+        }
     }
 
     /**
@@ -202,11 +226,9 @@ public final class Miner {
         if (player.isHandRaised() || player.hasActiveItem()) {
             return 0;
         }
-        if (tick % 4 == 0) {
-            player.swingMainHand();
-        }
+        player.swingMainHand();
         showCracks(player, block, (float) progress);
-        return block.getBreakSpeed(player);
+        return MiningProgress.perTick(player, block);
     }
 
     private boolean finish(Pos pos) {

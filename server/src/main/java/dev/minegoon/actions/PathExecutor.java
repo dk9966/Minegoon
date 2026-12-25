@@ -427,12 +427,9 @@ public final class PathExecutor {
             // A vine under the feet makes forward climb instead of walk. Break it before the step is judged,
             // but only over a floor: a body hanging on the vine would fall.
             Pos occupied = Pos.standing(at);
-            if (!climbs(step) && !climbs(next(index)) && vine(body.live(), occupied)) {
-                boolean solidBelow = has(traits(body.live(), occupied.offset(0, -1, 0)), STANDABLE)
-                    && !vine(body.live(), occupied.offset(0, -1, 0));
-                if (solidBelow || step.move().horizontal()) {
-                    return new Dig(occupied);
-                }
+            if (!climbs(step) && !climbs(next(index)) && vine(body.live(), occupied)
+                && step.move().horizontal() && solidGroundNearFeet(body.live(), occupied)) {
+                return new Dig(occupied);
             }
             Pos feet = feet(at, player);
             routeTicks++;
@@ -1134,6 +1131,16 @@ public final class PathExecutor {
     }
 
     /** Vines and the like: passable, so a route walks into them, but pressing a key climbs. Ladders are not replaceable. */
+    private static boolean solidGroundNearFeet(BlockReader live, Pos feetCell) {
+        for (int dy = 1; dy <= 2; dy++) {
+            int below = traits(live, feetCell.offset(0, -dy, 0));
+            if (has(below, STANDABLE) && !vine(below)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean vine(BlockReader live, Pos cell) {
         return vine(traits(live, cell));
     }
