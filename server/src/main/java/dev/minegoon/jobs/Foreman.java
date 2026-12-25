@@ -606,6 +606,26 @@ public final class Foreman {
     }
 
     /** What the helper would do for this request, given what it holds now. */
+    public Cookbook cookbook() {
+        return planner.cookbook();
+    }
+
+    private boolean stoneOrBetterPickHeld() {
+        return body.main().call(() -> {
+            Player player = body.player();
+            if (player == null) {
+                return false;
+            }
+            for (Material type : List.of(Material.STONE_PICKAXE, Material.COPPER_PICKAXE, Material.IRON_PICKAXE,
+                Material.DIAMOND_PICKAXE, Material.NETHERITE_PICKAXE)) {
+                if (Hands.count(player, ItemSet.of(type)) > 0) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
     public List<Step> preview(String itemWords, int count) throws Planner.Unplannable {
         ItemSet goals = ItemSet.resolve(itemWords)
             .orElseThrow(() -> Planner.Unplannable.unknown("unknown item " + itemWords));
@@ -1108,12 +1128,14 @@ public final class Foreman {
         List<String> names = new ArrayList<>();
         List<String> needs = new ArrayList<>();
         Set<Lender.Kind> gear = EnumSet.noneOf(Lender.Kind.class);
-        for (Tutor.Shortfall shortfall : tutor.missingSupplies(trip(job.step()), later, packing,
+        Tutor.Trip thisTrip = trip(job.step());
+        for (Tutor.Shortfall shortfall : tutor.missingSupplies(thisTrip, later, packing,
                 body.main().call(this::inventory))) {
             ItemSet items = ItemSet.of(shortfall.items());
-            if (TripSupplyRules.skipIronTripShortfall(task.goal(), items, shortfall,
+            if (TripSupplyRules.skipIronTripShortfall(task.goal(), thisTrip.subject(), items, shortfall,
                 inspector.have(PICKAXES),
-                inspector.have(ItemSet.of(Material.FURNACE)))) {
+                inspector.have(ItemSet.of(Material.FURNACE)),
+                stoneOrBetterPickHeld())) {
                 continue;
             }
             if (TripSupplyRules.skipEdibleGoalTripShortfall(task.goal(), items)) {

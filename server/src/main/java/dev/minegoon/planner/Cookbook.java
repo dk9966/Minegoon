@@ -88,9 +88,13 @@ public final class Cookbook {
     private final ItemSet boneMeal = ItemSet.of(Material.BONE_MEAL);
 
     private Cookbook(List<Material> tools) {
+        this(tools, ItemSet.of(Tag.ITEMS_SWORDS.getValues()), ItemSet.of(Tag.ITEMS_HOES.getValues()));
+    }
+
+    private Cookbook(List<Material> tools, ItemSet swords, ItemSet hoes) {
         this.tools = tools;
-        this.swords = ItemSet.of(Tag.ITEMS_SWORDS.getValues());
-        this.hoes = ItemSet.of(Tag.ITEMS_HOES.getValues());
+        this.swords = swords;
+        this.hoes = hoes;
     }
 
     /** Main thread: reads the server's recipe list. */
@@ -107,6 +111,41 @@ public final class Cookbook {
         }
         book.settleCosts();
         return book;
+    }
+
+    /** Unit tests: iron kit craft/smelt chain without a running server. */
+    public static Cookbook forUnitTests() {
+        Cookbook book = new Cookbook(List.of(Material.WOODEN_PICKAXE, Material.STONE_PICKAXE),
+            ItemSet.of(Material.WOODEN_SWORD), ItemSet.of(Material.WOODEN_HOE));
+        book.seedUnitTestWays();
+        book.settleCosts();
+        return book;
+    }
+
+    private void seedUnitTestWays() {
+        add(Material.COBBLESTONE, new Mine(ItemSet.of(Material.COBBLESTONE), Set.of(Material.STONE),
+            ItemSet.of(Material.WOODEN_PICKAXE), false));
+        add(Material.OAK_LOG, new Mine(ItemSet.of(Material.OAK_LOG), Set.of(Material.OAK_LOG),
+            ItemSet.of(Material.WOODEN_AXE), false));
+        add(Material.OAK_PLANKS, new Craft(ItemSet.of(Material.OAK_PLANKS),
+            List.of(new Ingredient(ItemSet.of(Material.OAK_LOG), 1)), 4, false, List.of()));
+        add(Material.STICK, new Craft(ItemSet.of(Material.STICK),
+            List.of(new Ingredient(ItemSet.of(Material.OAK_PLANKS), 2)), 4, false, List.of()));
+        add(Material.RAW_IRON, new Mine(ItemSet.of(Material.RAW_IRON), Set.of(Material.IRON_ORE),
+            ItemSet.of(Material.STONE_PICKAXE), false));
+        add(Material.IRON_INGOT, new Smelt(ItemSet.of(Material.IRON_INGOT), ItemSet.of(Material.RAW_IRON)));
+        add(Material.IRON_PICKAXE, new Craft(ItemSet.of(Material.IRON_PICKAXE), List.of(
+            new Ingredient(ItemSet.of(Material.IRON_INGOT), 3),
+            new Ingredient(ItemSet.of(Material.STICK), 2)), 1, true, List.of()));
+        add(Material.SHIELD, new Craft(ItemSet.of(Material.SHIELD), List.of(
+            new Ingredient(ItemSet.of(Material.IRON_INGOT), 1),
+            new Ingredient(ItemSet.of(Material.OAK_PLANKS), 6)), 1, true, List.of()));
+        add(Material.IRON_SWORD, new Craft(ItemSet.of(Material.IRON_SWORD), List.of(
+            new Ingredient(ItemSet.of(Material.IRON_INGOT), 2),
+            new Ingredient(ItemSet.of(Material.STICK), 1)), 1, true, List.of()));
+        add(Material.BUCKET, new Craft(ItemSet.of(Material.BUCKET),
+            List.of(new Ingredient(ItemSet.of(Material.IRON_INGOT), 3)), 1, true, List.of()));
+        add(Material.WATER_BUCKET, new Fill(ItemSet.of(Material.WATER_BUCKET), Material.BUCKET, Material.WATER));
     }
 
     /**
@@ -134,6 +173,11 @@ public final class Cookbook {
      * covers them all ("any planks from any log"), so the world decides which
      * wood is used.
      */
+    /** All ways registered for an item, for mission supply checks (ignores planner cost). */
+    public synchronized List<Way> ingredientWays(Material item) {
+        return List.copyOf(ways.getOrDefault(item, List.of()));
+    }
+
     public synchronized List<Way> ways(ItemSet items, Set<String> avoid) {
         Map<Material, List<Way>> usable = new LinkedHashMap<>();
         for (Material member : items.members()) {

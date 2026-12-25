@@ -10,15 +10,20 @@ public final class TripSupplyRules {
     }
 
     /**
-     * Raw iron / iron ingot jobs skip the generic "mine trip" shovel and second
-     * stone kit tools when the helper already carries picks and a furnace.
+     * Iron ore trips skip the generic "mine trip" kit tools when a stone+ pick is
+     * already held — including gathers for {@code raw_iron} while the task goal is
+     * something else (such as {@link Material#IRON_PICKAXE}).
      */
-    public static boolean skipIronTripShortfall(Material goal, ItemSet items, Tutor.Shortfall shortfall,
-                                                int pickaxesHeld, int furnacesHeld) {
-        if (goal != Material.IRON_INGOT && goal != Material.RAW_IRON) {
+    public static boolean skipIronTripShortfall(Material taskGoal, String tripSubject, ItemSet items,
+                                                Tutor.Shortfall shortfall, int pickaxesHeld, int furnacesHeld,
+                                                boolean stoneOrBetterPick) {
+        if (!ironOreTrip(taskGoal, tripSubject)) {
             return false;
         }
         String key = items.storageKey().toLowerCase(java.util.Locale.ROOT);
+        if (stoneOrBetterPick && (key.contains("pickaxe") || key.contains("axe") || key.contains("shovel"))) {
+            return true;
+        }
         if (shortfall.optional() && !key.contains("pickaxe")) {
             return true;
         }
@@ -32,6 +37,17 @@ public final class TripSupplyRules {
             return true;
         }
         return false;
+    }
+
+    static boolean ironOreTrip(Material taskGoal, String tripSubject) {
+        if (taskGoal == Material.IRON_INGOT || taskGoal == Material.RAW_IRON) {
+            return true;
+        }
+        if (tripSubject == null || tripSubject.isBlank()) {
+            return false;
+        }
+        String subject = tripSubject.toLowerCase(java.util.Locale.ROOT);
+        return subject.contains("iron_ore") || subject.contains("raw_iron");
     }
 
     /**

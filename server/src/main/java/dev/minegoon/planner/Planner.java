@@ -256,20 +256,26 @@ public final class Planner {
             steps.computeIfAbsent(kind + items, key -> new Pending(make)).amount += amount;
         }
 
+        private boolean sessionPlansFurnace() {
+            return steps.keySet().stream().anyMatch(key -> key.contains("FURNACE"));
+        }
+
         private void addCobbleGather(Mine mine, int amount, int next) throws Unplannable {
+            int total = CobbleGatherStaging.gatherTotalIncludingFurnace(amount, sessionPlansFurnace());
             if (!CobbleGatherStaging.isCobbleProduct(mine.output())
-                || !CobbleGatherStaging.shouldBootstrapBeforeBulk(amount, stock.count(CobbleGatherStaging.stonePick()) > 0)) {
-                add("gather", mine.output(), amount,
+                || !CobbleGatherStaging.shouldBootstrapBeforeBulk(total,
+                stock.count(CobbleGatherStaging.stonePick()) > 0)) {
+                add("gather", mine.output(), total,
                     count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
-                stock.add(mine.output(), amount);
+                stock.add(mine.output(), total);
                 return;
             }
-            int boot = CobbleGatherStaging.bootstrapCount(amount);
+            int boot = CobbleGatherStaging.bootstrapCount(total);
             add("gather:boot", mine.output(), boot,
                 count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
             stock.add(mine.output(), boot);
             ensure(CobbleGatherStaging.stonePick(), next);
-            int rest = CobbleGatherStaging.bulkAfterBootstrap(amount);
+            int rest = CobbleGatherStaging.bulkAfterBootstrap(total);
             if (rest > 0) {
                 add("gather", mine.output(), rest,
                     count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));

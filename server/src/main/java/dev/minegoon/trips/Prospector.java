@@ -188,6 +188,7 @@ public final class Prospector {
             ? Find.ANYWHERE
             : orders.over(lessons.apply(knowledge.canonical(names.getFirst()), knowledge.find(names)));
         boolean shallowCobble = false;
+        boolean shallowIron = false;
         boolean surfaceLogs = false;
         boolean diamondDepth = false;
         if (step instanceof Step.Gather gather) {
@@ -195,6 +196,7 @@ public final class Prospector {
             if (shallowCobble) {
                 find = ShallowCobbleProspectPolicy.adjustFind(find);
             }
+            shallowIron = IronOreProspectPolicy.shallowIronGather(gather);
             surfaceLogs = SurfaceLogProspectPolicy.surfaceLogGather(gather);
             if (surfaceLogs) {
                 find = SurfaceLogProspectPolicy.adjustFind(find);
@@ -206,7 +208,7 @@ public final class Prospector {
         }
         boolean animalHunt = step instanceof Step.Hunt hunt && animalHuntStep(hunt);
         return new Search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), find, shallowCobble,
-            surfaceLogs, diamondDepth, false, animalHunt);
+            shallowIron, surfaceLogs, diamondDepth, false, animalHunt);
     }
 
     private static boolean animalHuntStep(Step.Hunt hunt) {
@@ -232,13 +234,13 @@ public final class Prospector {
         Find base = orders.over(lessons.apply(knowledge.canonical("diamond"), knowledge.find(List.of("diamond"))));
         Find find = new Find(List.of(Way.CAVE, Way.CAVERN, Way.PEAK), base.low(), base.high(), base.best(),
             base.biomes(), base.visit(), base.trip());
-        return new Search("mining depth", find, false, false, false, true, false);
+        return new Search("mining depth", find, false, false, false, false, true, false);
     }
 
     public Search search(String what, List<String> names) {
         String subject = names.isEmpty() ? what : knowledge.canonical(names.getFirst());
         return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))), false, false, false, false,
-            false);
+            false, false);
     }
 
     /** What the player asked for about how to search, until the task ends. */
@@ -335,6 +337,7 @@ public final class Prospector {
         private final String what;
         private final Find find;
         private final boolean shallowCobble;
+        private final boolean shallowIron;
         private final boolean surfaceLogs;
         private final boolean diamondDepth;
         private final boolean controlledDescent;
@@ -350,11 +353,12 @@ public final class Prospector {
         private int movesInPocket;
         private int caveWalkFailures;
 
-        private Search(String what, Find find, boolean shallowCobble, boolean surfaceLogs, boolean diamondDepth,
-                       boolean controlledDescent, boolean animalHunt) {
+        private Search(String what, Find find, boolean shallowCobble, boolean shallowIron, boolean surfaceLogs,
+                       boolean diamondDepth, boolean controlledDescent, boolean animalHunt) {
             this.what = what;
             this.find = find;
             this.shallowCobble = shallowCobble;
+            this.shallowIron = shallowIron;
             this.surfaceLogs = surfaceLogs;
             this.diamondDepth = diamondDepth;
             this.controlledDescent = controlledDescent;
@@ -627,6 +631,9 @@ public final class Prospector {
             if (shallowCobble) {
                 openings.removeIf(pos -> !ShallowCobbleProspectPolicy.allowCaveTarget(feet, pos));
             }
+            if (shallowIron) {
+                openings.removeIf(pos -> !IronOreProspectPolicy.allowCaveTarget(feet, pos));
+            }
             if (controlledDescent) {
                 openings.removeIf(pos -> !descentCaveTargetAllowed(feet.y(), pos.y()));
             }
@@ -719,6 +726,9 @@ public final class Prospector {
                     Prospector.this.controlledDescentFloorY + DepthDescentPolicy.MAX_CAVE_TARGET_ABOVE_FLOOR);
             }
             List<Pos> floors = vision.floors(find.low(), high, at -> nearest(lookouts, at), TARGETS);
+            if (shallowIron) {
+                floors = floors.stream().filter(pos -> IronOreProspectPolicy.allowCaveTarget(feet, pos)).toList();
+            }
             if (controlledDescent) {
                 floors = floors.stream().filter(pos -> descentCaveTargetAllowed(feet.y(), pos.y())).toList();
             }

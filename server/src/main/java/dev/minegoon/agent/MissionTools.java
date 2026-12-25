@@ -17,6 +17,7 @@ import dev.minegoon.jobs.Task;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.knowledge.RoutePlans;
+import dev.minegoon.planner.Cookbook;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.spawn.Helper;
@@ -177,7 +178,8 @@ public final class MissionTools {
                 .map(check -> ItemSet.resolve(check.item()).orElse(null))
                 .filter(Objects::nonNull)
                 .toList();
-            if (!primary.isEmpty() && primary.stream().noneMatch(goals::intersects) && !buildingSupplyAllowed(mission, goals)) {
+            if (!primary.isEmpty() && primary.stream().noneMatch(goals::intersects) && !buildingSupplyAllowed(mission, goals)
+                && !MissionRecipeIngredients.allowed(goals, primary, foreman.cookbook())) {
                 throw new Args.Refused("the mission is for "
                     + primary.stream().map(ItemSet::name).collect(Collectors.joining(", "))
                     + ", not " + goals.name() + "; finish or amend the mission instead");

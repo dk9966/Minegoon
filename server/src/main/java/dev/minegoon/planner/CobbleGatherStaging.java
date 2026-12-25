@@ -6,6 +6,7 @@ import org.bukkit.Material;
 public final class CobbleGatherStaging {
 
     public static final int STONE_PICK_COBBLE = 3;
+    public static final int FURNACE_COBBLE = 8;
     private static final ItemSet COBBLE_PRODUCT = ItemSet.of(java.util.Set.of(Material.COBBLESTONE,
         Material.COBBLED_DEEPSLATE));
     private static final ItemSet STONE_PICK = ItemSet.of(Material.STONE_PICKAXE);
@@ -32,6 +33,10 @@ public final class CobbleGatherStaging {
 
     public static int bulkAfterBootstrap(int totalCobble) {
         return Math.max(0, totalCobble - STONE_PICK_COBBLE);
+    }
+
+    public static int gatherTotalIncludingFurnace(int cobbleNeeded, boolean plansFurnace) {
+        return cobbleNeeded + (plansFurnace ? FURNACE_COBBLE : 0);
     }
 
     public static ItemSet stonePick() {

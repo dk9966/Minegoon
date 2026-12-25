@@ -26,4 +26,10 @@ class CobbleGatherStagingTest {
     void recognizesCobbleProduct() {
         assertTrue(CobbleGatherStaging.isCobbleProduct(ItemSet.of(Material.COBBLESTONE)));
     }
+
+    @Test
+    void reservesFurnaceCobbleOnTopOfMissionTarget() {
+        assertEquals(56, CobbleGatherStaging.gatherTotalIncludingFurnace(48, true));
+        assertEquals(48, CobbleGatherStaging.gatherTotalIncludingFurnace(48, false));
+    }
 }
