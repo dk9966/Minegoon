@@ -83,6 +83,11 @@ public final class Digging implements Clearance {
         return fragilePickSkipsRouteDigName(material.name());
     }
 
+    /** Rock-like blocks that need a pickaxe; soft blocks return false. */
+    public static boolean requiresPickaxeToMine(BlockReader world, int x, int y, int z) {
+        return fragilePickSkipsRouteDig(world.type(x, y, z));
+    }
+
     static boolean fragilePickSkipsRouteDigName(String materialName) {
         if (materialName == null || materialName.isEmpty()) {
             return false;

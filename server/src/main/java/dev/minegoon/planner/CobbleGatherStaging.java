@@ -1,0 +1,40 @@
+package dev.minegoon.planner;
+
+import dev.minegoon.ItemSet;
+import org.bukkit.Material;
+/** Splits cobble gathers so a stone pick is crafted from the first 3 before bulk mining. */
+public final class CobbleGatherStaging {
+
+    public static final int STONE_PICK_COBBLE = 3;
+    private static final ItemSet COBBLE_PRODUCT = ItemSet.of(java.util.Set.of(Material.COBBLESTONE,
+        Material.COBBLED_DEEPSLATE));
+    private static final ItemSet STONE_PICK = ItemSet.of(Material.STONE_PICKAXE);
+
+    private CobbleGatherStaging() {
+    }
+
+    public static boolean isCobbleProduct(ItemSet output) {
+        return !output.members().isEmpty()
+            && output.members().stream().allMatch(CobbleGatherStaging::isCobbleMaterial);
+    }
+
+    private static boolean isCobbleMaterial(Material material) {
+        return material == Material.COBBLESTONE || material == Material.COBBLED_DEEPSLATE;
+    }
+
+    public static boolean shouldBootstrapBeforeBulk(int totalCobble, boolean stonePickInStock) {
+        return !stonePickInStock && totalCobble > STONE_PICK_COBBLE;
+    }
+
+    public static int bootstrapCount(int totalCobble) {
+        return Math.min(STONE_PICK_COBBLE, totalCobble);
+    }
+
+    public static int bulkAfterBootstrap(int totalCobble) {
+        return Math.max(0, totalCobble - STONE_PICK_COBBLE);
+    }
+
+    public static ItemSet stonePick() {
+        return STONE_PICK;
+    }
+}

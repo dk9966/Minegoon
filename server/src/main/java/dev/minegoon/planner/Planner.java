@@ -197,9 +197,7 @@ public final class Planner {
                     if (mine.tools() != null) {
                         ensure(mine.tools(), next);
                     }
-                    add("gather", mine.output(), amount,
-                        count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
-                    stock.add(mine.output(), amount);
+                    addCobbleGather(mine, amount, next);
                 }
                 case Hunt hunt -> {
                     if (Cookbook.hostile(hunt.mobs())) {
@@ -256,6 +254,27 @@ public final class Planner {
 
         private void add(String kind, ItemSet items, int amount, IntFunction<Step> make) {
             steps.computeIfAbsent(kind + items, key -> new Pending(make)).amount += amount;
+        }
+
+        private void addCobbleGather(Mine mine, int amount, int next) throws Unplannable {
+            if (!CobbleGatherStaging.isCobbleProduct(mine.output())
+                || !CobbleGatherStaging.shouldBootstrapBeforeBulk(amount, stock.count(CobbleGatherStaging.stonePick()) > 0)) {
+                add("gather", mine.output(), amount,
+                    count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+                stock.add(mine.output(), amount);
+                return;
+            }
+            int boot = CobbleGatherStaging.bootstrapCount(amount);
+            add("gather:boot", mine.output(), boot,
+                count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+            stock.add(mine.output(), boot);
+            ensure(CobbleGatherStaging.stonePick(), next);
+            int rest = CobbleGatherStaging.bulkAfterBootstrap(amount);
+            if (rest > 0) {
+                add("gather", mine.output(), rest,
+                    count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+                stock.add(mine.output(), rest);
+            }
         }
 
         List<Step> steps() {

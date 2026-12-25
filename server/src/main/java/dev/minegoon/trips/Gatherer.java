@@ -136,6 +136,7 @@ public final class Gatherer {
         Set<Material> minable = body.main().call(() -> harvestTargets(step));
         boolean toppedUpCaveBlocks = false;
         Set<UUID> failedGatherDrops = new HashSet<>();
+        int[] shallowCobbleStallWalks = {0};
         if (Digging.wantsShallowCobbleGather(step.blocks())
             && shallowSurfaceStonePass(step, target, minable, skipped, checkpoint, watch, search)) {
             minedSinceLook++;
@@ -144,6 +145,14 @@ public final class Gatherer {
             try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
+            if (ShallowCobbleGatherFallback.wantsShallowCobble(minable)
+                && ShallowCobbleGatherFallback.entryDigNow(watch.lastProgressMs(), shallowCobbleStallWalks[0],
+                System.currentTimeMillis())
+                && gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search)) {
+                shallowCobbleStallWalks[0] = 0;
+                minedSinceLook++;
+                continue;
+            }
             if (gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search)) {
                 minedSinceLook++;
                 continue;
@@ -223,7 +232,8 @@ public final class Gatherer {
                 failTarget(block, "block gone or wrong tool", search, skipped, checkpoint, watch);
                 continue;
             }
-            boolean walked = walkToGatherTarget(Goal.reach(block), step, checkpoint, block, watch, search, skipped);
+            boolean walked = walkToGatherTarget(Goal.reach(block), step, checkpoint, block, watch, search, skipped,
+                shallowCobbleStallWalks);
             if (!walked) {
                 if (mover.avoidingPillars()) {
                     skipped.add(block);
@@ -279,7 +289,7 @@ public final class Gatherer {
      */
     private boolean gatherBulkCobbleEntry(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
                                           Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search) {
-        if (!BulkCobbleEntryTunnel.applies(target, minable)) {
+        if (!ShallowCobbleGatherFallback.wantsShallowCobble(minable)) {
             return false;
         }
         boolean nearStone = body.main().call(() -> BulkCobbleEntryTunnel.stoneBesideOrUnder(body.live(),
@@ -493,6 +503,12 @@ public final class Gatherer {
 
     private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
                                        GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped) {
+        return walkToGatherTarget(goal, step, outer, target, watch, search, skipped, null);
+    }
+
+    private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
+                                       GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped,
+                                       int[] shallowStallWalks) {
         watch.beginTarget(target, count(step.item()));
         if (tryOpenGatherMine(target, outer)) {
             return true;
@@ -514,9 +530,20 @@ public final class Gatherer {
             if (approachWallOreAfterWalkFail(target, outer, step)) {
                 return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
             }
-            failTarget(target, "stalled walk", search, skipped, outer, watch);
+            noteShallowCobbleWalkStall(step, target, search, skipped, outer, watch, shallowStallWalks);
             return false;
         }
+    }
+
+    private void noteShallowCobbleWalkStall(Step.Gather step, Pos target, Prospector.Search search, Set<Pos> skipped,
+                                            Checkpoint outer, GatherProgressWatch watch, int[] shallowStallWalks) {
+        if (Digging.wantsShallowCobbleGather(step.blocks())) {
+            ShallowCobbleGatherFallback.skipCliffCluster(skipped, target);
+            if (shallowStallWalks != null) {
+                shallowStallWalks[0]++;
+            }
+        }
+        failTarget(target, "stalled walk", search, skipped, outer, watch);
     }
 
     static Goal shallowStoneGatherGoal(Pos stone) {

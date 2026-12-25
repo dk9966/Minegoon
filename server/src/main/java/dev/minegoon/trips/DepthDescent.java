@@ -34,7 +34,9 @@ public final class DepthDescent {
         int moves = 0;
         DepthDescentProgress progress = new DepthDescentProgress(mover.feet().y());
         boolean mineDescent = false;
+        try {
         while (mover.feet().y() > targetY) {
+            prospector.setControlledDescentFloorY(progress.bestY());
             outer.check();
             if (++moves > MAX_MOVES) {
                 throw new ActionFailed("could not reach y=" + targetY + " after " + MAX_MOVES + " moves at "
@@ -66,7 +68,8 @@ public final class DepthDescent {
                 continue;
             }
             int afterY = mover.feet().y();
-            if (DepthDescentPolicy.shouldLockMinedAfterCaveClimb(beforeY, afterY)) {
+            if (DepthDescentPolicy.shouldAbortCaveClimb(progress.bestY(), afterY)
+                || DepthDescentPolicy.shouldLockMinedAfterCaveClimb(beforeY, afterY)) {
                 LOG.info("depth descent: cave climbed underground from y=" + beforeY + " to y=" + afterY
                     + ", mining stairs");
                 if (!stairLeg(targetY, outer)) {
@@ -85,6 +88,9 @@ public final class DepthDescent {
                 mineDescent = true;
             }
             LOG.info("depth descent at " + mover.feet() + " toward y<=" + targetY);
+        }
+        } finally {
+            prospector.clearControlledDescentFloorY();
         }
     }
 

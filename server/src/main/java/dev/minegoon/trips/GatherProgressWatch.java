@@ -27,6 +27,10 @@ final class GatherProgressWatch {
         this.targetItemsAtStart = initialCount;
     }
 
+    long lastProgressMs() {
+        return lastProgressMs;
+    }
+
     void noteItemCount(int count) {
         if (count > lastItemCount) {
             lastItemCount = count;

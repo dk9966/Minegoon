@@ -99,6 +99,9 @@ public final class Tunneler {
         while (taken < steps && Integer.compare(y, mover.feet().y()) == rise) {
             checkpoint.check();
             if (!step(rise)) {
+                if (rise < 0 && mover.lastRouteLiquidBehind()) {
+                    turn();
+                }
                 return taken > 0;
             }
             taken++;

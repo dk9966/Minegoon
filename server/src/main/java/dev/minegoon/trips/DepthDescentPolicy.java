@@ -18,6 +18,12 @@ public final class DepthDescentPolicy {
     public static final int UNDERGROUND_MINED_Y = 30;
     /** Feet y gain from one cave move that forces mined descent when underground. */
     public static final int UNDERGROUND_CAVE_CLIMB_LIMIT = 4;
+    /** While the deepest cave floor is at or below this, upward cave routes are capped. */
+    public static final int DESCENT_UNDERGROUND_BEST_Y = 40;
+    /** Max target feet y above {@link #descentFloorY} for a controlled cave walk. */
+    public static final int MAX_CAVE_TARGET_ABOVE_FLOOR = 6;
+    /** Abort an in-progress cave walk when feet climb farther above the descent floor. */
+    public static final int MAX_CAVE_CLIMB_ABOVE_FLOOR = 8;
 
     private DepthDescentPolicy() {
     }
@@ -38,6 +44,25 @@ public final class DepthDescentPolicy {
             return true;
         }
         return feetY - targetY <= MAX_CAVE_WALK_DROP;
+    }
+
+    public static boolean caveWalkTargetAllowedForDescent(int feetY, int targetY, int descentFloorY) {
+        if (!caveWalkTargetAllowed(feetY, targetY)) {
+            return false;
+        }
+        if (descentFloorY <= DESCENT_UNDERGROUND_BEST_Y && targetY > descentFloorY + MAX_CAVE_TARGET_ABOVE_FLOOR) {
+            return false;
+        }
+        return true;
+    }
+
+    public static boolean caveClimbTooHigh(int descentFloorY, int feetY) {
+        return descentFloorY <= DESCENT_UNDERGROUND_BEST_Y
+            && feetY > descentFloorY + MAX_CAVE_CLIMB_ABOVE_FLOOR;
+    }
+
+    public static boolean shouldAbortCaveClimb(int descentFloorY, int afterFeetY) {
+        return caveClimbTooHigh(descentFloorY, afterFeetY);
     }
 
     public static int stairSteps(int feetY, int targetY) {

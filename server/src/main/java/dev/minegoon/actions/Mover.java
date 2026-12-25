@@ -421,6 +421,10 @@ public final class Mover {
         return executor.follow(new Path(step.from(), List.of(step), true), Checkpoint.NONE, null);
     }
 
+    public boolean lastRouteLiquidBehind() {
+        return executor.lastFailureLiquidBehind();
+    }
+
     private boolean reached(Goal goal, Pos feet) {
         return body.main().call(() -> goal.reached(body.live(), feet));
     }

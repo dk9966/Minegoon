@@ -153,6 +153,7 @@ public final class PathExecutor {
     private final Map<Pos, Integer> failures = new ConcurrentHashMap<>();
     private final Map<StepFault, Integer> stepFaults = new ConcurrentHashMap<>();
     private volatile boolean pillarBlockedForWalk;
+    private volatile boolean lastFailureLiquidBehind;
     /** Doors and gates opened on the way, to close once the body is through, on this route or the next. Main thread. */
     private final List<Pos> opened = new ArrayList<>();
 
@@ -209,7 +210,12 @@ public final class PathExecutor {
         legRefused.clear();
         stepFaults.clear();
         pickaxeReplenishAttempted = false;
+        lastFailureLiquidBehind = false;
         pillarBlockedForWalk = routeMemory != null && routeMemory.avoidPillar();
+    }
+
+    public boolean lastFailureLiquidBehind() {
+        return lastFailureLiquidBehind;
     }
 
     /** Persists this leg's refused cells into bound route memory. */
@@ -350,12 +356,14 @@ public final class PathExecutor {
     }
 
     private boolean gaveUp(String why) {
+        lastFailureLiquidBehind = dev.minegoon.actions.Digging.liquidBehindFailure(why);
         LOG.info(body.helper().name() + " route: " + why);
         return false;
     }
 
     private Receipt mineOnRoute(Pos cell) {
-        if (routeMemory != null && routeMemory.pickaxeMiningBlocked()) {
+        if (routeMemory != null && routeMemory.pickaxeMiningBlocked()
+            && body.main().call(() -> Digging.requiresPickaxeToMine(body.live(), cell.x(), cell.y(), cell.z()))) {
             return new Receipt("mine", false, "needs a pickaxe to mine deepslate");
         }
         Receipt receipt = miner.mine(cell);
@@ -372,10 +380,12 @@ public final class PathExecutor {
                 routeMemory.setPickaxeMiningBlocked(true);
             }
         }
-        if (routeMemory != null) {
-            routeMemory.refuse(cell);
+        if (body.main().call(() -> Digging.requiresPickaxeToMine(body.live(), cell.x(), cell.y(), cell.z()))) {
+            if (routeMemory != null) {
+                routeMemory.refuse(cell);
+            }
+            legRefused.add(cell);
         }
-        legRefused.add(cell);
         return receipt;
     }
 
