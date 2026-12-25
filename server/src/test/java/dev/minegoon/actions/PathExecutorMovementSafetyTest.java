@@ -48,4 +48,14 @@ class PathExecutorMovementSafetyTest {
         Step up = new Step(Move.SWIM, new Pos(0, 54, 0), new Pos(0, 62, 0), 1, false);
         assertTrue(PathExecutor.shouldJumpInWater(up, 54.2, true));
     }
+
+    @Test
+    void bridgeTraverseSneaksUntilFloorIsSolid() {
+        Step bridge = new Step(Move.TRAVERSE, new Pos(0, 11, 43), new Pos(0, 11, 42), 1, true);
+        assertTrue(PathExecutor.bridgeStep(bridge));
+        assertTrue(PathExecutor.sneakHold(bridge, false, true, null, false));
+        Step walk = new Step(Move.TRAVERSE, new Pos(0, 11, 43), new Pos(0, 11, 42), 1, false);
+        assertFalse(PathExecutor.bridgeStep(walk));
+    }
+
 }

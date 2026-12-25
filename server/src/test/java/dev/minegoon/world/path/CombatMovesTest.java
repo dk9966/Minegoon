@@ -10,6 +10,8 @@ import static dev.minegoon.world.Traits.LAVA;
 import static dev.minegoon.world.path.Grid.AIR;
 import static dev.minegoon.world.path.Grid.STONE;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import dev.minegoon.trips.CombatMoves;
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +27,11 @@ class CombatMovesTest {
     void firmLandingAcceptsShortStepDown() {
         Grid step = new Grid().fill(0, 5, 0, 0, 8, 0, AIR).fill(0, 4, 0, 0, 4, 0, STONE);
         assertTrue(CombatMoves.firmLanding(step, 0, 5, 0));
+    }
+
+    @Test
+    void combatRetreatMaxDropIsFourBlocks() {
+        assertEquals(4, CombatMoves.COMBAT_MAX_DROP);
     }
 
     @Test

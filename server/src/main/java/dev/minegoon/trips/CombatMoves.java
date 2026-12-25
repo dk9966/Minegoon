@@ -14,6 +14,8 @@ import org.bukkit.entity.Player;
 public final class CombatMoves {
 
     private static final double PROBE = 0.55;
+    /** Combat strafe/retreat must not back off a cave ledge taller than a safe hop. */
+    public static final int COMBAT_MAX_DROP = 4;
 
     private CombatMoves() {
     }
@@ -32,10 +34,33 @@ public final class CombatMoves {
         int z = (int) Math.floor(at.getZ() + dz / length * PROBE);
         int y = at.getBlockY();
         World world = self.getWorld();
-        if (!combatStepClearOfLava(BlockReader.live(world), at.getBlockX(), y, at.getBlockZ(), x, y, z)) {
+        BlockReader live = BlockReader.live(world);
+        if (!combatStepClearOfLava(live, at.getBlockX(), y, at.getBlockZ(), x, y, z)) {
+            return false;
+        }
+        if (!combatDropSafe(live, x, y, z)) {
             return false;
         }
         return firmLanding(world, x, y, z);
+    }
+
+    public static boolean combatDropSafe(BlockReader live, int toX, int toY, int toZ) {
+        return openDropBelow(live, toX, toY, toZ) <= COMBAT_MAX_DROP;
+    }
+
+    static int openDropBelow(BlockReader live, int x, int y, int z) {
+        int depth = 0;
+        for (int f = y - 1; f >= y - 16; f--) {
+            Material below = live.type(x, f, z);
+            if (Blocks.ground(below) || Blocks.water(below)) {
+                return depth;
+            }
+            if (!Blocks.passable(below)) {
+                return depth;
+            }
+            depth++;
+        }
+        return depth;
     }
 
     /**

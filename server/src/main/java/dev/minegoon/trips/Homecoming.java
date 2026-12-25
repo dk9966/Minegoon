@@ -434,6 +434,12 @@ public final class Homecoming {
             if (feet.y() < aimY - 12) {
                 maxLegs = Math.max(maxLegs, MAX_CLIMB_LEGS);
             }
+            if (shouldAscendByDiggingFirst(feet, aimY)) {
+                int climbAim = Math.max(aimY + 2, feet.y() + 32);
+                if (digTowardSurface(climbAim) || ascendAwayFromLava(aimY)) {
+                    continue;
+                }
+            }
             boolean walked = mover.walk(Goal.near(Pos.of(target), ARRIVED - 0.5), homeward);
             if (within(player, fallback, ARRIVED)) {
                 return target;
@@ -458,6 +464,20 @@ public final class Homecoming {
             return target;
         }
         throw new ActionFailed("I couldn't find a way back");
+    }
+
+    /**
+     * Deep underground with no sky: stair-dig toward the surface before A* tries to walk through rock.
+     */
+    static boolean shouldAscendByDiggingFirst(int feetY, int aimY, int skyLightAtFeet) {
+        return feetY < aimY - 12 && skyLightAtFeet < 12;
+    }
+
+    private boolean shouldAscendByDiggingFirst(Pos feet, int aimY) {
+        return body.main().call(() -> {
+            int sky = body.player().getLocation().getBlock().getLightFromSky();
+            return shouldAscendByDiggingFirst(feet.y(), aimY, sky);
+        });
     }
 
     /** Safe stairs upward when lava is near or pathing would cross an open lava pocket. */

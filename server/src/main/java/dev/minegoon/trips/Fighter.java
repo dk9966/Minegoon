@@ -1007,8 +1007,11 @@ public final class Fighter {
         int x = (int) Math.floor(at.getX() + dx / length * PROBE);
         int z = (int) Math.floor(at.getZ() + dz / length * PROBE);
         int y = at.getBlockY();
-        if (!CombatMoves.combatStepClearOfLava(dev.minegoon.world.BlockReader.live(world), at.getBlockX(), y,
-            at.getBlockZ(), x, y, z)) {
+        dev.minegoon.world.BlockReader live = dev.minegoon.world.BlockReader.live(world);
+        if (!CombatMoves.combatStepClearOfLava(live, at.getBlockX(), y, at.getBlockZ(), x, y, z)) {
+            return false;
+        }
+        if (!CombatMoves.combatDropSafe(live, x, y, z)) {
             return false;
         }
         for (int down = 1; down <= FIGHT_DROP + 1; down++) {

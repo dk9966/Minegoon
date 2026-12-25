@@ -529,6 +529,9 @@ public final class PathExecutor {
             if (!feet.equals(step.to()) || !settled(player)) {
                 return false;
             }
+            if (!bridgeSupportReady(body.live(), step)) {
+                return false;
+            }
             return !needsCentre(next) || offCentre(step.to(), at) <= CENTERED;
         }
 
@@ -676,7 +679,12 @@ public final class PathExecutor {
                 press = CREEP;
             }
             // Sneaking guards horizontal edges; never on DESCEND/FALL or the body won't step off the block.
-            boolean hold = sneakHold(step, ledge, grounded, player, jump);
+            boolean bridging = bridgeStep(step);
+            boolean hold = sneakHold(step, ledge || bridging, grounded, player, jump);
+            if (bridging && !bridgeSupportReady(body.live(), step)) {
+                hold = true;
+                press = Math.min(press, CREEP);
+            }
             double x = toward.x() + 0.5 - at.getX();
             double z = toward.z() + 0.5 - at.getZ();
             // Rising beside the column, the shoulder catches whatever stands next to the step. Square up to its line first.
@@ -925,11 +933,29 @@ public final class PathExecutor {
     }
 
     static boolean sneakHold(Step step, boolean ledge, boolean grounded, Player player, boolean jump) {
+        if (bridgeStep(step) && step.move() != Move.DESCEND && step.move() != Move.FALL) {
+            return true;
+        }
         if (ledge && step.move() != Move.DESCEND && step.move() != Move.FALL) {
             return true;
         }
         return !grounded && FakePlayer.climbing(player) && step.move().horizontal()
             && step.to().y() >= step.from().y() && !jump;
+    }
+
+    static boolean bridgeStep(Step step) {
+        return step.places() && (step.move() == Move.TRAVERSE || step.move() == Move.DIAGONAL);
+    }
+
+    static boolean bridgeSupportReady(BlockReader live, Step step) {
+        if (!step.places()) {
+            return true;
+        }
+        Pos floor = step.floor();
+        if (floor == null) {
+            return true;
+        }
+        return has(traits(live, floor), STANDABLE);
     }
 
     private boolean cautiousLedge(Step step, BlockReader live, Location at) {

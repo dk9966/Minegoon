@@ -1,6 +1,7 @@
 package dev.minegoon.actions;
 
 import dev.minegoon.ItemSet;
+import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Pos;
 import java.util.Iterator;
 import java.util.List;
@@ -34,12 +35,14 @@ public final class Crafter {
     private final Miner miner;
     private final Placer placer;
     private final Pickup pickup;
+    private final Mover mover;
 
-    public Crafter(Body body, Miner miner, Placer placer, Pickup pickup) {
+    public Crafter(Body body, Miner miner, Placer placer, Pickup pickup, Mover mover) {
         this.body = body;
         this.miner = miner;
         this.placer = placer;
         this.pickup = pickup;
+        this.mover = mover;
     }
 
     /**
@@ -230,6 +233,9 @@ public final class Crafter {
                 return new Station(placer.placeBeside(type), true);
             } catch (ActionFailed noRoom) {
                 lastFailure = noRoom;
+                if (seekDryGroundForStation()) {
+                    continue;
+                }
                 Pos blocking = body.main().call(placer::blockInTheWay);
                 if (blocking == null || !miner.mine(blocking).confirmed()) {
                     break;
@@ -237,6 +243,21 @@ public final class Crafter {
             }
         }
         throw lastFailure == null ? new ActionFailed("no room to place " + ItemSet.key(type)) : lastFailure;
+    }
+
+    private boolean seekDryGroundForStation() {
+        return body.main().call(() -> {
+            Player player = body.player();
+            Pos feet = Pos.of(player.getLocation());
+            BlockReader live = body.live();
+            boolean wet = StationSites.feetInWater(player, live, feet);
+            if (!wet && placer.blockInTheWay() == null) {
+                return false;
+            }
+            return StationSites.nearestDryStand(live, feet, StationSites.defaultDryScanRadius())
+                .map(dry -> mover.walk(StationSites.dryStandGoal(dry), Checkpoint.NONE))
+                .orElse(false);
+        });
     }
 
     private void packUp(Station station) {
