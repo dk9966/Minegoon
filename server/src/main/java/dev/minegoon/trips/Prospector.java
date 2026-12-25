@@ -343,6 +343,17 @@ public final class Prospector {
             next(checkpoint);
         }
 
+        /** One cave/cavern walk toward a floor still within drop policy; no roaming or surface peak. */
+        public boolean tryOneDeeperCaveMove(Checkpoint checkpoint, int targetY) {
+            if (mover.feet().y() <= targetY) {
+                return false;
+            }
+            if (cave(checkpoint)) {
+                return true;
+            }
+            return cavern(checkpoint);
+        }
+
         /** Places looked from so far. */
         public int places() {
             return places;
@@ -770,7 +781,7 @@ public final class Prospector {
             if (feet.y() > bestY + 4 && tunneler.down(Math.max(low, bestY), STAIRS, checkpoint)) {
                 return true;
             }
-            if (feet.y() < low && tunneler.up(low, STAIRS, checkpoint)) {
+            if (!controlledDescent && feet.y() < low && tunneler.up(low, STAIRS, checkpoint)) {
                 return true;
             }
             if (movesOnRung > 0) {

@@ -21,12 +21,19 @@ class MiningReachTest {
   }
 
   @Test
-  void centerReachCapsAtFourBlocksFromEye() {
+  void miningReachAllowsFiveBlockCenterDistance() {
     Pos feet = new Pos(0, 64, 0);
-    Pos near = new Pos(3, 64, 0);
-    Pos far = new Pos(5, 64, 0);
-    assertTrue(MiningReach.eyeToCenterWithinReach(feet, near));
-    assertFalse(MiningReach.eyeToCenterWithinReach(feet, far));
+    Pos within = new Pos(4, 64, 0);
+    assertTrue(MiningReach.eyeToCenterWithinReach(feet, within));
+  }
+
+  @Test
+  void gatherBurstReachTighterThanMiningReach() {
+    Pos feet = new Pos(0, 64, 0);
+    Pos edge = new Pos(3, 64, 0);
+    Pos beyond = new Pos(5, 64, 0);
+    assertTrue(MiningReach.gatherBurstReach(feet, edge));
+    assertFalse(MiningReach.gatherBurstReach(feet, beyond));
   }
 
   @Test

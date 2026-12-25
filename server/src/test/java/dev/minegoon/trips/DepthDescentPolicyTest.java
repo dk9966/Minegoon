@@ -30,4 +30,9 @@ class DepthDescentPolicyTest {
         assertTrue(DepthDescentPolicy.caveWalkTargetAllowed(8, -6));
         assertFalse(DepthDescentPolicy.caveWalkTargetAllowed(8, -28));
     }
+
+    @Test
+    void surfaceAllowsDeepCaveEntrances() {
+        assertTrue(DepthDescentPolicy.caveWalkTargetAllowed(66, 12));
+    }
 }

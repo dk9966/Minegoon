@@ -7,6 +7,7 @@ import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Look;
+import dev.minegoon.actions.Miner;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Pickup;
 import dev.minegoon.jobs.Step;
@@ -55,16 +56,18 @@ public final class Homecoming {
     private final Body body;
     private final Mover mover;
     private final Tunneler tunneler;
+    private final Miner miner;
     private final Pickup pickup;
     private final Fighter fighter;
     private final Checkpoint homeward;
     private SkillProgress skillProgress;
 
-    public Homecoming(Body body, Mover mover, Tunneler tunneler, Pickup pickup, Fighter fighter,
+    public Homecoming(Body body, Mover mover, Tunneler tunneler, Miner miner, Pickup pickup, Fighter fighter,
                       Checkpoint homeward) {
         this.body = body;
         this.mover = mover;
         this.tunneler = tunneler;
+        this.miner = miner;
         this.pickup = pickup;
         this.fighter = fighter;
         this.homeward = homeward;
@@ -495,20 +498,23 @@ public final class Homecoming {
         return digTowardSurface(Math.max(aimSurfaceY + 2, feet.y() + 12), toward);
     }
 
-    /** Staircase dig upward when pathing failed and the helper is deep underground. */
+    /** 1×1 pillar upward when pathing failed and the helper is deep underground. */
     private boolean digTowardSurface(int targetY, Pos toward) {
-        if (!tunneler.armed()) {
-            return false;
-        }
         Pos feet = mover.feet();
         if (feet.y() >= targetY - 2) {
             return false;
         }
         int aim = Math.min(targetY, feet.y() + 32);
+        if (VerticalPillarAscent.climb(mover, miner, pickup, body, aim, toward, homeward)) {
+            return true;
+        }
+        if (!tunneler.armed()) {
+            return false;
+        }
         int[][] headings = body.main().call(() -> HomecomingAscent.orderedHeadings(body.live(), feet, toward));
         for (int[] heading : headings) {
             tunneler.face(heading[0], heading[1]);
-            if (tunneler.up(aim, 48, homeward)) {
+            if (tunneler.up(aim, 16, homeward)) {
                 return true;
             }
         }

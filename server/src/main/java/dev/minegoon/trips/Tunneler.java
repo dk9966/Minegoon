@@ -81,6 +81,9 @@ public final class Tunneler {
     }
 
     private boolean stairs(int rise, int y, int steps, Checkpoint checkpoint) {
+        if (!ensurePickaxe()) {
+            return false;
+        }
         int taken = 0;
         while (taken < steps && Integer.compare(y, mover.feet().y()) == rise) {
             checkpoint.check();
@@ -90,6 +93,18 @@ public final class Tunneler {
             taken++;
         }
         return true;
+    }
+
+    private boolean ensurePickaxe() {
+        return body.main().call(() -> {
+            for (var stack : body.player().getInventory().getStorageContents()) {
+                if (stack != null && Tag.ITEMS_PICKAXES.isTagged(stack.getType())) {
+                    dev.minegoon.actions.Hands.hold(body.player(), stack.getType());
+                    return true;
+                }
+            }
+            return false;
+        });
     }
 
     /**

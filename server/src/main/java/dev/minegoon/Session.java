@@ -537,7 +537,7 @@ public final class Session {
         Crafter crafter = new Crafter(body, miner, placer, pickup, mover);
         mover.craftBoatsWith(new Shipwright(body, new Planner(shared.cookbook()), crafter));
         SkillProgress skillProgress = new SkillProgress();
-        Homecoming homecoming = new Homecoming(body, mover, tunneler, pickup, fighter, retreat.homeward());
+        Homecoming homecoming = new Homecoming(body, mover, tunneler, miner, pickup, fighter, retreat.homeward());
         homecoming.attachSkillProgress(skillProgress);
         Foreman.Crew crew = new Foreman.Crew(
             gatherer,

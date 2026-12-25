@@ -11,6 +11,7 @@ import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 
 /** Breaks one block the way a player does: in reach, with the best tool, taking the real time. */
 public final class Miner {
@@ -117,6 +118,10 @@ public final class Miner {
             throw new ActionFailed("mining " + name + " at " + pos + " would drop into a deep hole");
         }
         Fighter.lowerShield(player);
+        stopUsingItem(player);
+        if (Tag.MINEABLE_PICKAXE.isTagged(block.getType()) && !holdsPickaxe(player)) {
+            throw new ActionFailed("needs a pickaxe to mine " + name);
+        }
         Hands.holdFastestFor(player, block.getBlockData());
         if (block.getType() == Material.GRAVEL && refuseGravelAtPrepare(block.getBreakSpeed(player))) {
             throw new ActionFailed("cannot break gravel at " + pos);
@@ -167,12 +172,28 @@ public final class Miner {
         return Tag.CLIMBABLE.isTagged(type) && Tag.REPLACEABLE.isTagged(type);
     }
 
+    private static void stopUsingItem(Player player) {
+        if (player.isHandRaised() || player.hasActiveItem()) {
+            player.clearActiveItem();
+        }
+    }
+
+    private static boolean holdsPickaxe(Player player) {
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack != null && Tag.ITEMS_PICKAXES.isTagged(stack.getType())) {
+                return true;
+            }
+        }
+        return Tag.ITEMS_PICKAXES.isTagged(player.getInventory().getItemInMainHand().getType());
+    }
+
     private float hit(Pos pos, Material target, double progress, int tick) {
         Player player = body.player();
         Block block = pos.block(player.getWorld());
         if (block.getType() != target) {
             return -1;
         }
+        stopUsingItem(player);
         if (player.isHandRaised() || player.hasActiveItem()) {
             return 0;
         }

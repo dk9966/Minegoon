@@ -6,8 +6,8 @@ import org.bukkit.entity.Player;
 /** Shared reach for gather skips and mining: line-of-sight plus eye-to-block-center distance. */
 public final class MiningReach {
 
-    /** Eye-to-block-center limit aligned with survival mining (margin below pathfinder reach). */
-    public static final double CENTER_REACH = 4.0;
+    /** Burst-gather pre-filter: only blocks guaranteed inside survival mining distance. */
+    public static final double GATHER_BURST_CENTER_REACH = 4.0;
 
     private MiningReach() {
     }
@@ -33,17 +33,31 @@ public final class MiningReach {
         double ex = feet.x() + 0.5;
         double ey = feet.y() + Goal.EYE_HEIGHT;
         double ez = feet.z() + 0.5;
-        return centerWithinReach(ex, ey, ez, block);
+        return centerWithinReach(ex, ey, ez, block, miningCenterReach());
+    }
+
+    public static boolean gatherBurstReach(Pos feet, Pos block) {
+        double ex = feet.x() + 0.5;
+        double ey = feet.y() + Goal.EYE_HEIGHT;
+        double ez = feet.z() + 0.5;
+        return centerWithinReach(ex, ey, ez, block, GATHER_BURST_CENTER_REACH);
+    }
+
+    static double miningCenterReach() {
+        return Goal.REACH + 0.5;
     }
 
     static boolean centerWithinReach(double ex, double ey, double ez, Pos block) {
+        return centerWithinReach(ex, ey, ez, block, miningCenterReach());
+    }
+
+    static boolean centerWithinReach(double ex, double ey, double ez, Pos block, double limit) {
         double cx = block.x() + 0.5;
         double cy = block.y() + 0.5;
         double cz = block.z() + 0.5;
         double dx = cx - ex;
         double dy = cy - ey;
         double dz = cz - ez;
-        double limit = CENTER_REACH;
         return dx * dx + dy * dy + dz * dz <= limit * limit;
     }
 }

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import org.bukkit.Material;
 import org.bukkit.Tag;
@@ -366,7 +367,8 @@ public final class Digging implements Clearance {
                         continue;
                     }
                     Pos block = new Pos(x, y, z);
-                    if (!dev.minegoon.world.MiningReach.canMine(live, feet, block)) {
+                    if (!dev.minegoon.world.MiningReach.gatherBurstReach(feet, block)
+                        || !Goal.reach(block).reached(live, feet)) {
                         continue;
                     }
                     if (!gatherBlockExposed(live, type, x, y, z) || floodsIfOpened(live, x, y, z)) {

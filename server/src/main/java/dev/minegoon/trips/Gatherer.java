@@ -144,6 +144,10 @@ public final class Gatherer {
             try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
+            if (gatherHorizontalStonePocket(step, target, minable, skipped, checkpoint, watch, search)) {
+                minedSinceLook++;
+                continue;
+            }
             if (gatherBurstReachableStone(step, target, minable, skipped, checkpoint, watch, search)) {
                 minedSinceLook++;
                 continue;
@@ -269,6 +273,46 @@ public final class Gatherer {
     /**
      * Mines every exposed stone/cobble within reach from the current stand, without walking per block.
      */
+    private boolean gatherHorizontalStonePocket(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
+                                                Checkpoint checkpoint, GatherProgressWatch watch,
+                                                Prospector.Search search) {
+        if (!Digging.wantsShallowCobbleGather(step.blocks())) {
+            return false;
+        }
+        int[] heading = body.main().call(() -> SurfaceStonePocket.tunnelHeading(body.live(), mover.feet(), minable));
+        if (heading == null) {
+            return false;
+        }
+        int dirX = heading[0];
+        int dirZ = heading[1];
+        boolean minedAny = false;
+        for (int slice = 0; slice < SurfaceStonePocket.DEFAULT_LENGTH && count(step.item()) < target; slice++) {
+            checkpoint.check();
+            List<Pos> faces = body.main()
+                .call(() -> SurfaceStonePocket.forwardFaces(body.live(), mover.feet(), dirX, dirZ, minable));
+            for (Pos block : faces) {
+                if (count(step.item()) >= target) {
+                    return minedAny;
+                }
+                if (skipped.contains(block)) {
+                    continue;
+                }
+                if (mineGatherBlockInPlace(step, minable, skipped, checkpoint, watch, search, block)) {
+                    minedAny = true;
+                    search.found();
+                }
+            }
+            if (count(step.item()) >= target) {
+                return true;
+            }
+            Pos next = mover.feet().offset(dirX, 0, dirZ);
+            if (!mover.stepTo(next)) {
+                break;
+            }
+        }
+        return minedAny;
+    }
+
     private boolean gatherBurstReachableStone(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
                                               Checkpoint checkpoint, GatherProgressWatch watch,
                                               Prospector.Search search) {

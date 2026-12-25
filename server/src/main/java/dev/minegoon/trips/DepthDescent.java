@@ -29,11 +29,12 @@ public final class DepthDescent {
         if (mover.feet().y() <= targetY) {
             return;
         }
-        prospector.orders(new SearchOrders(List.of(Way.CAVE, Way.CAVERN, Way.PEAK), List.of()));
+        prospector.orders(new SearchOrders(List.of(Way.CAVE, Way.CAVERN), List.of()));
         Prospector.Search search = prospector.depthSearch();
         int moves = 0;
         int withoutProgress = 0;
         int lastY = mover.feet().y();
+        boolean mineDescent = false;
         while (mover.feet().y() > targetY) {
             outer.check();
             if (++moves > MAX_MOVES) {
@@ -41,6 +42,13 @@ public final class DepthDescent {
                     + mover.feet());
             }
             int beforeY = mover.feet().y();
+            if (mineDescent) {
+                if (!committedDescentStep(search, targetY, outer)) {
+                    throw new ActionFailed("blocked descending toward y=" + targetY + " at " + mover.feet());
+                }
+                LOG.info("depth descent (mined) at " + mover.feet() + " toward y<=" + targetY);
+                continue;
+            }
             try {
                 search.nextDepth(outer, targetY);
             } catch (Prospector.Dry dry) {
@@ -49,6 +57,7 @@ public final class DepthDescent {
                 }
                 withoutProgress = 0;
                 lastY = mover.feet().y();
+                mineDescent = true;
                 LOG.info("depth descent stair after dry search at " + mover.feet());
                 continue;
             }
@@ -65,9 +74,18 @@ public final class DepthDescent {
                 }
                 withoutProgress = 0;
                 lastY = mover.feet().y();
+                mineDescent = true;
             }
             LOG.info("depth descent at " + mover.feet() + " toward y<=" + targetY);
         }
+    }
+
+    private boolean committedDescentStep(Prospector.Search search, int targetY, Checkpoint outer) {
+        int before = mover.feet().y();
+        if (search.tryOneDeeperCaveMove(outer, targetY) && mover.feet().y() < before) {
+            return true;
+        }
+        return stairLeg(targetY, outer);
     }
 
     private boolean stairLeg(int targetY, Checkpoint checkpoint) {
