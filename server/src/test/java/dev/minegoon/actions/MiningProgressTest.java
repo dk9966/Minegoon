@@ -15,7 +15,25 @@ class MiningProgressTest {
     void groundedReturnsExactlyVanillaBreakSpeed() {
         Block block = blockSpeed(0.08888889f);
         Player player = mock(Player.class);
-        assertEquals(0.08888889f, MiningProgress.perTick(true, false, player, block), 0.000001f);
+        assertEquals(0.08888889f, MiningProgress.perTick(player, block), 0.000001f);
+    }
+
+    @Test
+    void climbingReturnsVanillaBreakSpeedSoVinesCanBeBroken() {
+        Block block = blockSpeed(0.12f);
+        Player player = mock(Player.class);
+        assertEquals(0.12f, MiningProgress.perTick(false, true, player, block), 1e-6f);
+        assertEquals(0.12f, MiningProgress.perTick(true, true, player, block), 1e-6f);
+        assertTrue(MiningProgress.perTick(true, true, player, block) > 0f);
+    }
+
+    @Test
+    void airborneReturnsVanillaPenalizedSpeedNotZero() {
+        float penalized = 0.017777778f;
+        Block block = blockSpeed(penalized);
+        Player player = mock(Player.class);
+        assertEquals(penalized, MiningProgress.perTick(false, false, player, block), 1e-6f);
+        assertTrue(penalized > 0f);
     }
 
     @Test
@@ -23,23 +41,7 @@ class MiningProgressTest {
         float submerged = 0.017777778f;
         Block block = blockSpeed(submerged);
         Player player = mock(Player.class);
-        assertEquals(submerged, MiningProgress.perTick(true, false, player, block), 0.000001f);
-        assertTrue(submerged < 0.08888889f);
-    }
-
-    @Test
-    void airborneReturnsZeroNotPenalizedVanillaSpeed() {
-        Block block = blockSpeed(0.017777778f);
-        Player player = mock(Player.class);
-        assertEquals(0f, MiningProgress.perTick(false, false, player, block));
-    }
-
-    @Test
-    void climbingReturnsZero() {
-        Block block = blockSpeed(0.12f);
-        Player player = mock(Player.class);
-        assertEquals(0f, MiningProgress.perTick(true, true, player, block));
-        assertEquals(0f, MiningProgress.perTick(false, true, player, block));
+        assertEquals(submerged, MiningProgress.perTick(player, block), 0.000001f);
     }
 
     @Test
@@ -51,11 +53,7 @@ class MiningProgressTest {
             for (boolean climbing : new boolean[] {true, false}) {
                 float rate = MiningProgress.perTick(grounded, climbing, player, block);
                 assertTrue(rate <= vanilla + 1e-6f, "grounded=" + grounded + " climbing=" + climbing);
-                if (!grounded || climbing) {
-                    assertEquals(0f, rate);
-                } else {
-                    assertEquals(vanilla, rate, 1e-6f);
-                }
+                assertEquals(vanilla, rate, 1e-6f);
             }
         }
     }

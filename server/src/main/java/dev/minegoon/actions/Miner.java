@@ -1,5 +1,6 @@
 package dev.minegoon.actions;
 
+import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.trips.Fighter;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
@@ -21,7 +22,8 @@ public final class Miner {
     private static final int GRAVEL_GIVE_UP_TICKS = 60;
     /** If destroy progress stays at zero this long, bail with a diagnostic instead of a full minute wait. */
     static final int ZERO_PROGRESS_TICKS = 30;
-    private static final int STANCE_WAIT_TICKS = 40;
+    /** Brief wait while falling or jumping before stone-like breaks; not used on vines or leaves. */
+    static final int LANDING_WAIT_TICKS = 12;
     /** Same as path planning: falls longer than this are not dug into on purpose. */
     private static final int SAFE_FALL = 3;
 
@@ -75,7 +77,7 @@ public final class Miner {
             }
             if (speed <= 0) {
                 stalledTicks++;
-                if (stalledTicks > STANCE_WAIT_TICKS) {
+                if (stalledTicks > ZERO_PROGRESS_TICKS) {
                     String why = body.main().call(() -> zeroProgressReason(pos, target));
                     return Receipt.refused(action, why);
                 }
@@ -162,18 +164,28 @@ public final class Miner {
     }
 
     private void waitForMiningStance(Pos pos, Material target, Checkpoint checkpoint) {
-        for (int waited = 0; waited < STANCE_WAIT_TICKS; waited++) {
-            boolean ready = body.main().call(() -> {
+        if (skipsLandingWait(target)) {
+            return;
+        }
+        for (int waited = 0; waited < LANDING_WAIT_TICKS; waited++) {
+            boolean landed = body.main().call(() -> {
                 Player player = body.player();
-                Block block = pos.block(player.getWorld());
-                return block.getType() == target && MiningProgress.perTick(player, block) > 0;
+                return FakePlayer.grounded(player) || FakePlayer.climbing(player);
             });
-            if (ready) {
+            if (landed) {
                 return;
             }
             checkpoint.check();
             body.main().tick(() -> null);
         }
+    }
+
+    /** Vines and leaves must break while climbing; no landing wait. */
+    static boolean skipsLandingWait(Material target) {
+        if (Tag.LEAVES.isTagged(target)) {
+            return true;
+        }
+        return clinging(target);
     }
 
     /**
