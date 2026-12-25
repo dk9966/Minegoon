@@ -160,8 +160,9 @@ public final class Gatherer {
                     continue;
                 }
                 Set<Material> bulkMinable = minable;
+                Pos bulkFeet = mover.feet();
                 boolean nearStone = body.main().call(() -> BulkCobbleEntryTunnel.stoneBesideOrUnder(body.live(),
-                    mover.feet(), bulkMinable));
+                    bulkFeet, bulkMinable));
                 if (nearStone
                     && gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search,
                         failedGatherDrops)) {

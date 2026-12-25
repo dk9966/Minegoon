@@ -1,8 +1,10 @@
 package dev.minegoon.trips;
 
 import dev.minegoon.actions.ActionFailed;
+import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Mover;
+import dev.minegoon.actions.StationSites;
 import dev.minegoon.actions.WalkBudget;
 import dev.minegoon.jobs.Step;
 import dev.minegoon.knowledge.Knowledge;
@@ -605,6 +607,9 @@ public final class Prospector {
             if (steps <= 0) {
                 return false;
             }
+            if (!ensureDryGroundForShallowIronStairs(checkpoint)) {
+                return false;
+            }
             if (tunneler.down(floor, steps, checkpoint)) {
                 places++;
                 dryPasses = 0;
@@ -613,6 +618,23 @@ public final class Prospector {
                 return true;
             }
             return false;
+        }
+
+        private boolean ensureDryGroundForShallowIronStairs(Checkpoint checkpoint) {
+            Body body = tunneler.body();
+            Pos feet = mover.feet();
+            boolean unsafe = body.main().call(() -> ShallowIronStairDryGroundPolicy.unsafeToMineStairs(
+                body.player(), body.live(), feet));
+            if (!unsafe) {
+                return true;
+            }
+            Pos stand = body.main().call(() -> ShallowIronStairDryGroundPolicy.nearestDryMineStand(body.live(), feet)
+                .orElse(null));
+            if (stand == null) {
+                return false;
+            }
+            log.info(who.get() + " leaving wet shore from " + feet + " toward dry stand " + stand + " before iron stairs");
+            return mover.walk(StationSites.dryStandGoal(stand), checkpoint);
         }
 
         /** Never surface mouths or upward cave targets while hunting shallow iron. */

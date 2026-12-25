@@ -68,4 +68,8 @@ public final class StationSites {
     public static int defaultDryScanRadius() {
         return DRY_SCAN_RADIUS;
     }
+
+    public static java.util.List<Pos> dryStandsNear(BlockReader live, Pos feet, int radius) {
+        return scanDryStands(live, feet, radius);
+    }
 }

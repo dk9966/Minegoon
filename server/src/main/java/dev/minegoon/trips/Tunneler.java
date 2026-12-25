@@ -62,11 +62,14 @@ public final class Tunneler {
     /** Stairs down toward {@code y}, at most {@code steps} steps. False when every way down is blocked. */
     public boolean down(int y, int steps, Checkpoint checkpoint) {
         lastStairFailure = null;
-        if (stairs(-1, y, steps, checkpoint)) {
+        int startY = mover.feet().y();
+        stairs(-1, y, steps, checkpoint);
+        int endY = mover.feet().y();
+        if (TunnelerStairProgressPolicy.madeDescentProgress(startY, endY)) {
             return true;
         }
         if (lastStairFailure == null) {
-            lastStairFailure = "stair down made no progress toward y=" + y;
+            lastStairFailure = "stair down made no y descent from y=" + startY + " to y=" + endY + " toward " + y;
         }
         return false;
     }
@@ -74,11 +77,14 @@ public final class Tunneler {
     /** Stairs up toward {@code y}, at most {@code steps} steps. False when every way up is blocked. */
     public boolean up(int y, int steps, Checkpoint checkpoint) {
         lastStairFailure = null;
-        if (stairs(1, y, steps, checkpoint)) {
+        int startY = mover.feet().y();
+        stairs(1, y, steps, checkpoint);
+        int endY = mover.feet().y();
+        if (TunnelerStairProgressPolicy.madeAscentProgress(startY, endY)) {
             return true;
         }
         if (lastStairFailure == null) {
-            lastStairFailure = "stair up made no progress toward y=" + y;
+            lastStairFailure = "stair up made no y ascent from y=" + startY + " to y=" + endY + " toward " + y;
         }
         return false;
     }
@@ -178,6 +184,13 @@ public final class Tunneler {
     private boolean stairStep(int rise) {
         int[] direction = HEADINGS[heading];
         Pos next = mover.feet().offset(direction[0], rise, direction[1]);
+        if (rise < 0) {
+            Pos target = next;
+            boolean blocked = body.main().call(() -> TunnelerStairLiquidPolicy.blocksStairDescend(body.live(), target));
+            if (blocked) {
+                return false;
+            }
+        }
         if (mover.stepTo(next)) {
             vision.touched(next);
             return true;
