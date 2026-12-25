@@ -107,7 +107,7 @@ final class Moves {
         int destFeet = traits(nx, y, nz);
         boolean wet = wading || has(destFeet, WATER);
         // A vine with nothing solid under it is not a floor. Walking into one climbs, and the step never finishes.
-        if (standable(nx, y - 1, nz)) {
+        if (firmWalkFloor(nx, y - 1, nz)) {
             if (wet ? !CaveSafety.mayWadeAt(terrain, nx, y, nz) : !CaveSafety.mayStandAt(terrain, nx, y, nz)) {
                 return;
             }
@@ -115,7 +115,7 @@ final class Moves {
             sink.offer(Move.TRAVERSE, nx, y, nz, move + clear, false);
         } else if (has(destFeet, WATER) && CaveSafety.mayWadeAt(terrain, nx, y, nz)) {
             sink.offer(Move.SWIM, nx, y, nz, Costs.WATER + clear, false);
-        } else if (grounded && placeable(nx, y - 1, nz)) {
+        } else if (grounded && placeable(nx, y - 1, nz) && !climbableWithoutSolidGround(nx, y - 1, nz)) {
             sink.offer(Move.TRAVERSE, nx, y, nz, Costs.WALK + Costs.PLACE + clear, true);
         }
     }
@@ -129,8 +129,8 @@ final class Moves {
             return;
         }
         double place = 0;
-        if (!standable(nx, y, nz)) {
-            if (!grounded || !placeable(nx, y, nz) || !standable(nx, y - 1, nz)) {
+        if (!firmWalkFloor(nx, y, nz)) {
+            if (!grounded || !placeable(nx, y, nz) || !firmWalkFloor(nx, y - 1, nz)) {
                 return;
             }
             place = Costs.PLACE;
@@ -239,7 +239,7 @@ final class Moves {
     private void diagonal(int x, int y, int z, int dx, int dz, Sink sink) {
         int nx = x + dx;
         int nz = z + dz;
-        if (!clear(nx, y, nz) || !clear(nx, y + 1, nz) || !standable(nx, y - 1, nz)) {
+        if (!clear(nx, y, nz) || !clear(nx, y + 1, nz) || !firmWalkFloor(nx, y - 1, nz)) {
             return;
         }
         boolean a = clear(nx, y, z) && clear(nx, y + 1, z);
@@ -269,7 +269,7 @@ final class Moves {
     double flat(int x, int y, int z, int dx, int dz) {
         int nx = x + dx;
         int nz = z + dz;
-        if (!roomy(nx, y, nz) || !standable(nx, y - 1, nz)) {
+        if (!roomy(nx, y, nz) || !firmWalkFloor(nx, y - 1, nz)) {
             return INF;
         }
         if (has(traits(nx, y, nz), WATER)) {
@@ -491,6 +491,31 @@ final class Moves {
 
     private boolean standable(int x, int y, int z) {
         return has(traits(x, y, z), STANDABLE);
+    }
+
+    /** Feet land on solid ground, not a vine column with no real floor beneath. */
+    private boolean firmWalkFloor(int x, int footY, int z) {
+        if (!standable(x, footY, z)) {
+            return false;
+        }
+        return !climbableWithoutSolidGround(x, footY, z);
+    }
+
+    private boolean climbableWithoutSolidGround(int x, int y, int z) {
+        int cell = traits(x, y, z);
+        if (!has(cell, CLIMBABLE)) {
+            return false;
+        }
+        for (int scan = 1; scan <= 6; scan++) {
+            int below = traits(x, y - scan, z);
+            if (has(below, STANDABLE) && !has(below, CLIMBABLE)) {
+                return false;
+            }
+            if (!has(below, PASSABLE) && !has(below, CLIMBABLE)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean placeable(int x, int y, int z) {

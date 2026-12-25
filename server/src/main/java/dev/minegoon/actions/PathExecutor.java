@@ -427,9 +427,12 @@ public final class PathExecutor {
             // A vine under the feet makes forward climb instead of walk. Break it before the step is judged,
             // but only over a floor: a body hanging on the vine would fall.
             Pos occupied = Pos.standing(at);
-            if (!climbs(step) && !climbs(next(index)) && vine(body.live(), occupied)
-                && has(traits(body.live(), occupied.offset(0, -1, 0)), STANDABLE)) {
-                return new Dig(occupied);
+            if (!climbs(step) && !climbs(next(index)) && vine(body.live(), occupied)) {
+                boolean solidBelow = has(traits(body.live(), occupied.offset(0, -1, 0)), STANDABLE)
+                    && !vine(body.live(), occupied.offset(0, -1, 0));
+                if (solidBelow || step.move().horizontal()) {
+                    return new Dig(occupied);
+                }
             }
             Pos feet = feet(at, player);
             routeTicks++;

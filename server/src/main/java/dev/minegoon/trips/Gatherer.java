@@ -148,6 +148,7 @@ public final class Gatherer {
         Set<UUID> failedGatherDrops = new HashSet<>();
         int[] shallowCobbleStallWalks = {0};
         boolean bulkCobble = BulkCobbleEntryTunnel.applies(target, step.blocks());
+        boolean chainedCobble = ChainedSurfaceCobblePolicy.applies(target, step.blocks());
         boolean cobbleTunnelMode = bulkCobble;
         if (bulkCobble) {
             ensureHarvestTool(step);
@@ -160,6 +161,17 @@ public final class Gatherer {
             try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
+            if (chainedCobble && !bulkCobble) {
+                ensureHarvestTool(step);
+                if (gatherBurstReachableStone(step, target, minable, skipped, checkpoint, watch, search)) {
+                    minedSinceLook++;
+                    continue;
+                }
+                if (gatherHorizontalStonePocket(step, target, minable, skipped, checkpoint, watch, search)) {
+                    minedSinceLook++;
+                    continue;
+                }
+            }
             if (bulkCobble) {
                 ensureHarvestTool(step);
                 if (tryCobbleTunnelMining(step, target, minable, skipped, checkpoint, watch, search,
@@ -228,7 +240,7 @@ public final class Gatherer {
                         .and(this::ironOreHeightOk).and(candidate -> shallowStoneFor(step, candidate))
                         .and(candidate -> wantedBlockForGather(step, candidate))
                         .and(candidate -> logGatherCandidateOk(step, candidate)));
-                found.sort(Comparator.comparingDouble(p -> gatherCandidateScore(p, shallowCobble)));
+                found.sort(Comparator.comparingDouble(p -> gatherCandidateScore(step, p, shallowCobble)));
                 candidates.addAll(found);
                 minedSinceLook = 0;
                 Pos side = sideOre(step.blocks(), skipped);
@@ -288,7 +300,10 @@ public final class Gatherer {
                 failTarget(block, "block gone or wrong tool", search, skipped, checkpoint, watch, logStuck, step);
                 continue;
             }
-            boolean walked = walkToGatherTarget(Goal.reach(block), step, checkpoint, block, watch, search, skipped,
+            Goal walkGoal = wantsSurfaceLogs(step)
+                ? body.main().call(() -> logGatherWalkGoal(body.live(), mover.feet(), block, seen))
+                : Goal.reach(block);
+            boolean walked = walkToGatherTarget(walkGoal, step, checkpoint, block, watch, search, skipped,
                 shallowCobbleStallWalks, logStuck);
             if (!walked) {
                 if (mover.avoidingPillars()) {
@@ -401,7 +416,8 @@ public final class Gatherer {
         long now = System.currentTimeMillis();
         boolean stalled = GatherTargetPolicy.stalledSince(watch.lastProgressMs(), now)
             || ShallowCobbleGatherFallback.entryDigNow(watch.lastProgressMs(), shallowStallWalks[0], now);
-        boolean bulk = BulkCobbleEntryTunnel.applies(target, step.blocks());
+        boolean bulk = BulkCobbleEntryTunnel.applies(target, step.blocks())
+            || ChainedSurfaceCobblePolicy.applies(target, step.blocks());
         if (!inTunnel && !stalled && !bulk) {
             return false;
         }
@@ -1360,12 +1376,15 @@ public final class Gatherer {
         {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
     };
 
-    private double gatherCandidateScore(Pos block, boolean preferSunlit) {
+    private double gatherCandidateScore(Step.Gather step, Pos block, boolean preferSunlit) {
         return body.main().call(() -> {
             BlockReader live = body.live();
             double score = block.distanceSquared(mover.feet()) + Digging.gatherSortPenalty(live, block.x(), block.y(), block.z());
             if (preferSunlit) {
                 score += shallowCobbleSunlightPenalty(sunlitAt(block), skyLightAt(block));
+            }
+            if (wantsSurfaceLogs(step)) {
+                score += LogGatherReachPolicy.vineWalkPenalty(live, block);
             }
             return score;
         });
@@ -1655,6 +1674,16 @@ public final class Gatherer {
         Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
         return !StonePickaxeGatherPolicy.skipCopperWhenGatheringIron(type,
             step.item().contains(Material.RAW_IRON));
+    }
+
+    private Goal logGatherWalkGoal(BlockReader live, Pos feet, Pos chop, Pos seen) {
+        if (LogGatherReachPolicy.mineableTrunkLogFromFeet(live, feet, chop)) {
+            return Goal.reach(chop);
+        }
+        if (!chop.equals(seen) && LogGatherReachPolicy.mineableTrunkLogFromFeet(live, feet, seen)) {
+            return Goal.reach(seen);
+        }
+        return Goal.reach(chop);
     }
 
     private boolean logGatherCandidateOk(Step.Gather step, Vision.Candidate candidate) {

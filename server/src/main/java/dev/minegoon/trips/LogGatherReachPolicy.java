@@ -96,6 +96,42 @@ public final class LogGatherReachPolicy {
         return foot;
     }
 
+    /** Prefer trunks away from vine curtains so routes avoid jungle climb traps. */
+    public static double vineWalkPenalty(BlockReader live, Pos seenLog) {
+        Pos trunkFoot = lowestLogTrunk(live, seenLog);
+        int top = Math.max(trunkFoot.y(), seenLog.y()) + 1;
+        double penalty = 0;
+        for (int y = trunkFoot.y(); y <= top; y++) {
+            if (foliageBlock(live.type(trunkFoot.x(), y, trunkFoot.z()))) {
+                penalty += 4_000;
+            }
+            for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                Material side = live.type(trunkFoot.x() + d[0], y, trunkFoot.z() + d[1]);
+                if (side != null && "VINE".equals(side.name())) {
+                    penalty += 6_000;
+                }
+            }
+        }
+        if (!trunkOnCleanGround(live, trunkFoot)) {
+            penalty += 10_000;
+        }
+        return penalty;
+    }
+
+    private static boolean trunkOnCleanGround(BlockReader live, Pos trunkFoot) {
+        for (int y = trunkFoot.y() - 1; y >= trunkFoot.y() - 4; y--) {
+            Material below = live.type(trunkFoot.x(), y, trunkFoot.z());
+            if (isLogMaterial(below)) {
+                continue;
+            }
+            if (isAirMaterial(below) || foliageBlock(below)) {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
     static boolean trunkHasGroundSupport(BlockReader live, Pos trunkFoot) {
         for (int y = trunkFoot.y() - 1; y >= trunkFoot.y() - GROUND_SCAN_BELOW_FOOT; y--) {
             Material below = live.type(trunkFoot.x(), y, trunkFoot.z());
