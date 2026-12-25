@@ -437,6 +437,25 @@ public final class Prospector {
                 dryPasses = 0;
                 throw new Dry("I found no " + what + " after looking from " + places + " places");
             }
+            if (shallowIron && IronOreProspectPolicy.highBandDescendFeet(mover.feet().y())) {
+                if (cave(checkpoint) || cavern(checkpoint)) {
+                    places++;
+                    dryPasses = 0;
+                    trackPocketMove();
+                    return;
+                }
+                if (tunneler.armed()) {
+                    int feetY = mover.feet().y();
+                    int floor = Math.max(IronOreProspectPolicy.IRON_PEAK_HIGH,
+                        feetY - IronOreProspectPolicy.SHORT_STAIR_LEG);
+                    if (tunneler.down(floor, IronOreProspectPolicy.SHORT_STAIR_LEG, checkpoint)) {
+                        places++;
+                        dryPasses = 0;
+                        trackPocketMove();
+                        return;
+                    }
+                }
+            }
             if (CavePocketPolicy.exhausted(movesInPocket)) {
                 exhaustPocket(checkpoint);
                 return;

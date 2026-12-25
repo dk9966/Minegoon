@@ -947,6 +947,13 @@ public final class Fighter {
         if (inventory.getItemInOffHand().getType() == Material.SHIELD) {
             return;
         }
+        if (Tag.ITEMS_PICKAXES.isTagged(inventory.getItemInOffHand().getType())) {
+            int empty = inventory.firstEmpty();
+            if (empty >= 0) {
+                inventory.setItem(empty, inventory.getItemInOffHand());
+                inventory.setItemInOffHand(null);
+            }
+        }
         int slot = inventory.first(Material.SHIELD);
         if (slot >= 0) {
             ItemStack shield = inventory.getItem(slot);

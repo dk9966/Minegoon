@@ -131,10 +131,14 @@ def route_state_to_setup(state: dict[str, Any], *, lane_dimension: str) -> dict[
             damage = 0  # full durability; plugin treats missing as fresh
         if slot_key in HOTBAR or slot_key in INV:
             idx = HOTBAR.get(slot_key, INV.get(slot_key))
-            row: dict[str, Any] = {"index": idx, "item": item_id, "count": count}
-            if damage is not None:
-                row["damage"] = damage
-            inventory["slots"].append(row)
+            for offset in range(count):
+                slot_idx = idx + offset
+                if slot_idx > 35:
+                    break
+                row: dict[str, Any] = {"index": slot_idx, "item": item_id, "count": 1}
+                if damage is not None:
+                    row["damage"] = damage
+                inventory["slots"].append(row)
         elif slot_key in ARMOR:
             armor[ARMOR[slot_key]] = item_id if count == 1 else {"item": item_id, "count": count}
         else:

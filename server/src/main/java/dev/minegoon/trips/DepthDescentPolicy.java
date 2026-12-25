@@ -13,15 +13,15 @@ public final class DepthDescentPolicy {
     public static final int CAVE_ATTEMPTS_BEFORE_STAIRS = 2;
     /** Prefer extra cave walks while still high before locking mined stairs. */
     public static final int SHALLOW_CAVE_PREFER_Y = 35;
-    public static final int SHALLOW_CAVE_ATTEMPTS_BEFORE_STAIRS = 5;
+    public static final int SHALLOW_CAVE_ATTEMPTS_BEFORE_STAIRS = 8;
     /** Below this feet y, an upward cave walk locks straight into mined stairs. */
     public static final int UNDERGROUND_MINED_Y = 30;
     /** Feet y gain from one cave move that forces mined descent when underground. */
     public static final int UNDERGROUND_CAVE_CLIMB_LIMIT = 4;
     /** While the deepest cave floor is at or below this, upward cave routes are capped. */
     public static final int DESCENT_UNDERGROUND_BEST_Y = 40;
-    /** Apply upward cave caps whenever feet are at or below this (cave mid-levels). */
-    public static final int CAVE_UPWARD_CAP_FEET_Y = 55;
+    /** Apply upward cave caps when feet are at or below this (underground mid-levels). */
+    public static final int CAVE_UPWARD_CAP_FEET_Y = 40;
     /** Max target feet y above {@link #descentFloorY} for a controlled cave walk. */
     public static final int MAX_CAVE_TARGET_ABOVE_FLOOR = 6;
     /** Abort an in-progress cave walk when feet climb farther above the descent floor. */
@@ -62,6 +62,9 @@ public final class DepthDescentPolicy {
 
     public static boolean caveWalkTargetAllowedForDescent(int feetY, int targetY, int descentFloorY) {
         if (!caveWalkTargetAllowed(feetY, targetY)) {
+            return false;
+        }
+        if (feetY > SHALLOW_CAVE_PREFER_Y && targetY > feetY) {
             return false;
         }
         int floor = effectiveDescentFloor(descentFloorY, feetY);

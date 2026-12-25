@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.minegoon.MainThread;
 import dev.minegoon.ItemSet;
+import dev.minegoon.actions.InventoryStacks;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.spawn.Helper;
 import dev.minegoon.trips.Prospector;
@@ -301,7 +302,16 @@ public final class TripSetup {
         }
         ItemStack stack = stackFrom(slot, errors, "slot " + index);
         if (stack != null) {
-            inv.setItem(index, stack);
+            if (stack.getAmount() > stack.getMaxStackSize()) {
+                int placed = InventoryStacks.placeUnitsSpreading(inv, index, stack.getType(), stack.getAmount(),
+                    stack.getItemMeta() instanceof Damageable damageable ? damageable.getDamage() : 0);
+                if (placed < stack.getAmount()) {
+                    errors.add("slot " + index + ": only placed " + placed + " of " + stack.getAmount() + " "
+                        + stack.getType().getKey().value());
+                }
+            } else {
+                InventoryStacks.placeSpreading(inv, index, stack);
+            }
         }
         return errors;
     }

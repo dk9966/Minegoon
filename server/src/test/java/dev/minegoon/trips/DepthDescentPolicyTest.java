@@ -27,6 +27,7 @@ class DepthDescentPolicyTest {
 
     @Test
     void shallowFeetGetsMoreCaveAttemptsBeforeStairs() {
+        assertEquals(8, DepthDescentPolicy.SHALLOW_CAVE_ATTEMPTS_BEFORE_STAIRS);
         assertEquals(DepthDescentPolicy.SHALLOW_CAVE_ATTEMPTS_BEFORE_STAIRS,
             DepthDescentPolicy.caveAttemptsBeforeStairs(DepthDescentPolicy.SHALLOW_CAVE_PREFER_Y + 1));
         assertEquals(DepthDescentPolicy.CAVE_ATTEMPTS_BEFORE_STAIRS,
@@ -61,6 +62,8 @@ class DepthDescentPolicyTest {
     void midCaveFeetRejectClimbFromFortyThreeToFiftySix() {
         assertFalse(DepthDescentPolicy.caveWalkTargetAllowedForDescent(43, 56, 43));
         assertTrue(DepthDescentPolicy.appliesUpwardCaveCap(13, 43));
+        assertFalse(DepthDescentPolicy.appliesUpwardCaveCap(43, 43));
+        assertTrue(DepthDescentPolicy.caveWalkTargetAllowedForDescent(43, 30, 43));
     }
 
     @Test
