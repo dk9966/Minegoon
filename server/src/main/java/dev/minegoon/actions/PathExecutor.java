@@ -17,6 +17,7 @@ import dev.minegoon.spawn.FakePlayer.Controls;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Clearance;
 import dev.minegoon.world.Goal;
+import dev.minegoon.world.PillarHeadroom;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Terrain;
 import dev.minegoon.world.Traits;
@@ -636,7 +637,10 @@ public final class PathExecutor {
                     }
                 }
             }
-            for (Pos cell : step.clears()) {
+            List<Pos> toClear = step.move() == Move.PILLAR
+                ? PillarHeadroom.cellsToClear(live, step.from())
+                : step.clears();
+            for (Pos cell : toClear) {
                 int traits = traits(live, cell);
                 if (has(traits, PASSABLE)) {
                     continue;
@@ -672,6 +676,11 @@ public final class PathExecutor {
                     blockPillarsNow();
                     return new Failed("pillar needs solid ground underfoot at " + underfoot + " ("
                         + name(live, underfoot) + "), not air for " + step);
+                }
+                String headroom = PillarHeadroom.blockReason(live, step.from());
+                if (headroom != null && PillarHeadroom.cellsToClear(live, step.from()).isEmpty()) {
+                    blockPillarsNow();
+                    return new Failed("pillar " + headroom + " at " + step.from() + " for " + step);
                 }
             }
             if (atStart && floor != null && step.move() != Move.PILLAR && missingFloor(live, step, floor)) {
@@ -735,7 +744,8 @@ public final class PathExecutor {
                     press = grounded && distance > CENTERED ? CREEP : 0;
                     jump |= press == 0 && grounded;
                     Pos cell = step.from();
-                    if (!grounded && at.getY() >= cell.y() + PILLAR_PLACE && has(traits(body.live(), cell), REPLACEABLE)) {
+                    if (!grounded && at.getY() >= cell.y() + PILLAR_PLACE && has(traits(body.live(), cell), REPLACEABLE)
+                        && PillarHeadroom.canPlaceAfterClear(body.live(), step.from())) {
                         placer.placeAt(cell);
                     }
                 }

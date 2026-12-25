@@ -10,14 +10,14 @@ import org.junit.jupiter.api.Test;
 class ChainedSurfaceCobblePolicyTest {
 
     @Test
-    void chainsSurfaceMiningFromSixCobble() {
+    void chainsSurfaceMiningFromThreeCobble() {
+        assertTrue(ChainedSurfaceCobblePolicy.applies(3, Set.of(Material.STONE)));
         assertTrue(ChainedSurfaceCobblePolicy.applies(6, Set.of(Material.STONE)));
         assertTrue(ChainedSurfaceCobblePolicy.applies(11, Set.of(Material.COBBLESTONE)));
     }
 
     @Test
-    void smallBootstrapGathersStayScattered() {
-        assertFalse(ChainedSurfaceCobblePolicy.applies(3, Set.of(Material.STONE)));
-        assertFalse(ChainedSurfaceCobblePolicy.applies(5, Set.of(Material.STONE)));
+    void twoCobbleStaysScattered() {
+        assertFalse(ChainedSurfaceCobblePolicy.applies(2, Set.of(Material.STONE)));
     }
 }

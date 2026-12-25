@@ -7,7 +7,7 @@ import org.bukkit.Material;
 /** Chain burst/pocket shallow stone mining for medium cobble gathers, not only bulk missions. */
 public final class ChainedSurfaceCobblePolicy {
 
-    public static final int MIN_GATHER_TARGET = 6;
+    public static final int MIN_GATHER_TARGET = 3;
 
     private ChainedSurfaceCobblePolicy() {
     }

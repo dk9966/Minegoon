@@ -47,7 +47,8 @@ public record Step(Move move, Pos from, Pos to, double cost, boolean places) {
             case ASCEND -> List.of(from.offset(0, 2, 0), to.offset(0, 1, 0), to);
             case DESCEND -> List.of(high, level, to);
             case FALL -> List.of(high, level);
-            case PILLAR, CLIMB_UP -> List.of(to.offset(0, 1, 0));
+            case PILLAR -> List.of(from.offset(0, 2, 0), from.offset(0, 1, 0));
+            case CLIMB_UP -> List.of(to.offset(0, 1, 0));
             case DOWNWARD -> List.of(to);
             case DIAGONAL, PARKOUR, CLIMB_DOWN, DIVE, ROW -> List.of();
         };

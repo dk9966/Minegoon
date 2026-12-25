@@ -3,6 +3,8 @@ package dev.minegoon.trips;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Placer;
+import org.bukkit.block.Block;
+import org.bukkit.event.entity.EntityDamageEvent;
 import dev.minegoon.actions.Surfacing;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.spawn.FakePlayer.Controls;
@@ -106,6 +108,9 @@ public final class Reflexes {
             return;
         }
         if (breathe(player)) {
+            return;
+        }
+        if (relieveSuffocation(player)) {
             return;
         }
         noteHostileHit(player);
@@ -297,6 +302,32 @@ public final class Reflexes {
      * that leaves it, so this is for when the swim goes wrong. Back up, it treads water until
      * its air is full again. True while it has the body.
      */
+    private boolean relieveSuffocation(Player player) {
+        if (fighting.getAsBoolean() || running.getAsBoolean()) {
+            return false;
+        }
+        var cause = player.getLastDamageCause();
+        boolean choking = cause != null && cause.getCause() == EntityDamageEvent.DamageCause.SUFFOCATION;
+        Block head = player.getEyeLocation().getBlock();
+        Block body = player.getLocation().getBlock();
+        boolean embedded = SuffocationReflexPolicy.embedded(head.getType(), body.getType());
+        if (!choking && !embedded) {
+            return false;
+        }
+        Block target = !Blocks.passable(head.getType()) ? head : body;
+        Look.at(player, target.getLocation().add(0.5, 0.5, 0.5));
+        player.swingMainHand();
+        if (player.breakBlock(target)) {
+            helper.override(new Controls(0, 0, false, false));
+            return true;
+        }
+        if (!Blocks.passable(head.getType()) && head != target && player.breakBlock(head)) {
+            helper.override(new Controls(0, 0, false, false));
+            return true;
+        }
+        return false;
+    }
+
     private boolean breathe(Player player) {
         if (!player.isUnderWater()) {
             winded &= player.isInWater() && !FakePlayer.grounded(player)

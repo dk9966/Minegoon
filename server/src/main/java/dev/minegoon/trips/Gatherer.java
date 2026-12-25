@@ -164,6 +164,17 @@ public final class Gatherer {
             try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
+            long gatherNow = System.currentTimeMillis();
+            if (ShallowIronGatherStallPolicy.shouldForceProspect(step, mover.feet().y(), watch.lastProgressMs(),
+                gatherNow)) {
+                Pos stuck = candidates.peekFirst();
+                if (stuck != null) {
+                    failTarget(stuck, "high iron stall, prospecting deeper", search, skipped, checkpoint, watch);
+                }
+                candidates.clear();
+                advanceProspect(step, search, watch);
+                continue;
+            }
             if (chainedCobble && !bulkCobble) {
                 ensureHarvestTool(step);
                 if (gatherBurstReachableStone(step, target, minable, skipped, checkpoint, watch, search)) {
@@ -1794,6 +1805,9 @@ public final class Gatherer {
             return false;
         }
         int feet = mover.feet().y();
+        if (feet >= IronOreProspectPolicy.HIGH_BAND_DESCEND_Y && candidate.pos().y() > feet + 2) {
+            return false;
+        }
         if (feet <= 32) {
             return true;
         }
