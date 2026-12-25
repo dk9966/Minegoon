@@ -137,7 +137,7 @@ public final class Miner {
         }
         Hands.holdFastestFor(player, block.getBlockData());
         if (block.getType() == Material.GRAVEL
-            && refuseGravelAtPrepare(MiningProgress.perTick(player, block))) {
+            && refuseGravelAtPrepare(MiningProgress.vanillaPerTick(player, block))) {
             throw new ActionFailed("cannot break gravel at " + pos);
         }
         Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
