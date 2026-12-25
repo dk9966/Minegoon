@@ -14,18 +14,18 @@ public final class TripSupplyRules {
      * stone kit tools when the helper already carries picks and a furnace.
      */
     public static boolean skipIronTripShortfall(Material goal, ItemSet items, Tutor.Shortfall shortfall,
-                                                int stonePickaxesHeld, int furnacesHeld) {
+                                                int pickaxesHeld, int furnacesHeld) {
         if (goal != Material.IRON_INGOT && goal != Material.RAW_IRON) {
             return false;
         }
-        if (shortfall.optional() && !items.storageKey().contains("pickaxe")) {
+        String key = items.storageKey().toLowerCase(java.util.Locale.ROOT);
+        if (shortfall.optional() && !key.contains("pickaxe")) {
             return true;
         }
-        String key = items.storageKey().toLowerCase(java.util.Locale.ROOT);
         if (key.contains("shovel") || key.contains("stone_axe") || key.contains("wooden_axe")) {
             return true;
         }
-        if (key.contains("stone_pickaxe") && stonePickaxesHeld >= 1) {
+        if (key.contains("pickaxe") && pickaxesHeld >= 1) {
             return true;
         }
         if (key.contains("furnace") && furnacesHeld >= 1) {

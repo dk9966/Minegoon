@@ -23,7 +23,8 @@ class DepthDescentProgressTest {
         progress.noteCaveMove(43);
         assertEquals(11, progress.bestY());
         assertEquals(2, progress.withoutProgress());
-        assertTrue(progress.shouldLockMinedDescent());
+        assertTrue(progress.shouldLockMinedDescent(20));
+        assertFalse(progress.shouldLockMinedDescent(50));
     }
 
     @Test
@@ -37,6 +38,6 @@ class DepthDescentProgressTest {
         progress.noteCaveMove(44);
         assertEquals(44, progress.bestY());
         assertEquals(0, progress.withoutProgress());
-        assertFalse(progress.shouldLockMinedDescent());
+        assertFalse(progress.shouldLockMinedDescent(50));
     }
 }

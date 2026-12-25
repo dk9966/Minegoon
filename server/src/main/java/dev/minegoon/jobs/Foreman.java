@@ -123,6 +123,7 @@ public final class Foreman {
         Material.NETHERITE_SWORD, Material.DIAMOND_SWORD);
     /** A sword or an axe: the fighter swings either. */
     private static final ItemSet AXES = ItemSet.of(Tag.ITEMS_AXES.getValues());
+    private static final ItemSet PICKAXES = ItemSet.of(Tag.ITEMS_PICKAXES.getValues());
     private static final ItemSet WEAPONS = ItemSet.of(Tag.ITEMS_SWORDS.getValues()).union(AXES);
     /** Logs enough that making an axe first saves time over chopping them all by hand. */
     private static final int AXE_WORTH = 16;
@@ -1111,7 +1112,7 @@ public final class Foreman {
                 body.main().call(this::inventory))) {
             ItemSet items = ItemSet.of(shortfall.items());
             if (TripSupplyRules.skipIronTripShortfall(task.goal(), items, shortfall,
-                inspector.have(ItemSet.of(Material.STONE_PICKAXE)),
+                inspector.have(PICKAXES),
                 inspector.have(ItemSet.of(Material.FURNACE)))) {
                 continue;
             }

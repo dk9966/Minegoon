@@ -344,7 +344,8 @@ final class Moves {
 
     /** Down a ladder, or digging out the block underfoot onto the one below it. Never through a block the route put down. */
     private void down(int x, int y, int z, int here, boolean grounded, Sink sink) {
-        if (has(traits(x, y - 1, z), CLIMBABLE)) {
+        int climbBelow = traits(x, y - 1, z);
+        if (has(climbBelow, CLIMBABLE) && !has(climbBelow, REPLACEABLE)) {
             sink.offer(Move.CLIMB_DOWN, x, y - 1, z, Costs.LADDER_DOWN, false);
             return;
         }

@@ -119,17 +119,18 @@ public final class Tunneler {
      * from there.
      */
     private boolean step(int rise) {
-        do {
-            for (int turns = 0; turns < HEADINGS.length; turns++) {
-                int[] direction = HEADINGS[heading];
-                Pos next = mover.feet().offset(direction[0], rise, direction[1]);
-                if (mover.stepTo(next)) {
-                    vision.touched(next);
-                    return true;
-                }
-                heading = (heading + 1) % HEADINGS.length;
+        for (int turns = 0; turns < HEADINGS.length; turns++) {
+            int[] direction = HEADINGS[heading];
+            Pos next = mover.feet().offset(direction[0], rise, direction[1]);
+            if (mover.stepTo(next)) {
+                vision.touched(next);
+                return true;
             }
-        } while (rise <= 0 && mover.digDown());
+            heading = (heading + 1) % HEADINGS.length;
+        }
+        if (rise <= 0 && mover.digDown()) {
+            return step(rise);
+        }
         return false;
     }
 }

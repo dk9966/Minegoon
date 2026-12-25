@@ -39,7 +39,7 @@ final class DepthDescentProgress {
         withoutProgress = 0;
     }
 
-    boolean shouldLockMinedDescent() {
-        return withoutProgress >= DepthDescentPolicy.CAVE_ATTEMPTS_BEFORE_STAIRS;
+    boolean shouldLockMinedDescent(int feetY) {
+        return withoutProgress >= DepthDescentPolicy.caveAttemptsBeforeStairs(feetY);
     }
 }

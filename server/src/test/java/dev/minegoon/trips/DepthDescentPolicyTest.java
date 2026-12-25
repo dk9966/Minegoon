@@ -26,6 +26,14 @@ class DepthDescentPolicyTest {
     }
 
     @Test
+    void shallowFeetGetsMoreCaveAttemptsBeforeStairs() {
+        assertEquals(DepthDescentPolicy.SHALLOW_CAVE_ATTEMPTS_BEFORE_STAIRS,
+            DepthDescentPolicy.caveAttemptsBeforeStairs(DepthDescentPolicy.SHALLOW_CAVE_PREFER_Y + 1));
+        assertEquals(DepthDescentPolicy.CAVE_ATTEMPTS_BEFORE_STAIRS,
+            DepthDescentPolicy.caveAttemptsBeforeStairs(DepthDescentPolicy.SHALLOW_CAVE_PREFER_Y));
+    }
+
+    @Test
     void undergroundCaveClimbLocksMinedDescent() {
         assertTrue(DepthDescentPolicy.shouldLockMinedAfterCaveClimb(25, 30));
         assertFalse(DepthDescentPolicy.shouldLockMinedAfterCaveClimb(25, 28));

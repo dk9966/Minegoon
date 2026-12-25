@@ -41,7 +41,13 @@ public final class DepthDescent {
                     + mover.feet());
             }
             if (mineDescent) {
+                if (!tunneler.armed()) {
+                    throw new ActionFailed("no pickaxe to mine deeper at " + mover.feet());
+                }
                 if (!stairLeg(targetY, outer)) {
+                    if (!tunneler.armed()) {
+                        throw new ActionFailed("no pickaxe to mine deeper at " + mover.feet());
+                    }
                     throw new ActionFailed("blocked descending toward y=" + targetY + " at " + mover.feet());
                 }
                 LOG.info("depth descent (mined) at " + mover.feet() + " toward y<=" + targetY);
@@ -71,7 +77,7 @@ public final class DepthDescent {
                 continue;
             }
             progress.noteCaveMove(afterY);
-            if (progress.shouldLockMinedDescent()) {
+            if (progress.shouldLockMinedDescent(mover.feet().y())) {
                 if (!stairLeg(targetY, outer)) {
                     throw new ActionFailed("blocked descending toward y=" + targetY + " at " + mover.feet());
                 }

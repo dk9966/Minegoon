@@ -247,10 +247,17 @@ public final class PathExecutor {
         if (routeMemory != null) {
             routeMemory.refuse(step.to());
         }
+        if ("vine".equals(kind)) {
+            legRefused.add(step.from());
+            if (routeMemory != null) {
+                routeMemory.refuse(step.from());
+            }
+        }
         if (step.move() == Move.PILLAR || "pillar".equals(kind)) {
             blockPillarsNow();
         }
-        return tripCircuit(stepFaults, key, STEP_FAULT_LIMIT);
+        int limit = "vine".equals(kind) ? 1 : STEP_FAULT_LIMIT;
+        return tripCircuit(stepFaults, key, limit);
     }
 
     private Order failStep(Step step, String kind, String message) {
@@ -300,6 +307,11 @@ public final class PathExecutor {
                         if (routeMemory != null) {
                             routeMemory.refuse(dig.cell());
                         }
+                        if (PickaxeReplenish.needsPickaxeFailure(receipt.observed())
+                            && (routeMemory != null && routeMemory.pickaxeMiningBlocked()
+                            || !PickaxeReplenish.canReplenish(body, crafter))) {
+                            return gaveUp("no pickaxe to mine");
+                        }
                         if (dev.minegoon.actions.Digging.liquidBehindFailure(receipt.observed())) {
                             return gaveUp(receipt.toString());
                         }
@@ -343,6 +355,9 @@ public final class PathExecutor {
     }
 
     private Receipt mineOnRoute(Pos cell) {
+        if (routeMemory != null && routeMemory.pickaxeMiningBlocked()) {
+            return new Receipt("mine", false, "needs a pickaxe to mine deepslate");
+        }
         Receipt receipt = miner.mine(cell);
         if (receipt.confirmed() || !PickaxeReplenish.needsPickaxeFailure(receipt.observed())) {
             return receipt;
@@ -352,6 +367,11 @@ public final class PathExecutor {
             return miner.mine(cell);
         }
         pickaxeReplenishAttempted = true;
+        if (!PickaxeReplenish.canReplenish(body, crafter)) {
+            if (routeMemory != null) {
+                routeMemory.setPickaxeMiningBlocked(true);
+            }
+        }
         if (routeMemory != null) {
             routeMemory.refuse(cell);
         }
@@ -431,10 +451,13 @@ public final class PathExecutor {
             int slack = switch (step.move()) {
                 case PILLAR -> PILLAR_STEP_SLACK;
                 case DOWNWARD, DESCEND -> 22;
+                case CLIMB_DOWN -> 28;
                 default -> 40;
             };
             if (++stepTicks > steps.get(furthest).cost() + slack) {
-                return failStep(step, "stuck", "too long on " + step + ", " + state(player));
+                BlockReader live = body.live();
+                String kind = step.move() == Move.CLIMB_DOWN && vineOnStep(live, step) ? "vine" : "stuck";
+                return failStep(step, kind, "too long on " + step + ", " + state(player));
             }
             Order prepared = prepare(step, feet, at, player);
             if (prepared != null) {
@@ -586,6 +609,13 @@ public final class PathExecutor {
                 }
                 return new Failed("nothing to climb at " + step.to() + " for " + step);
             }
+            if (step.move() == Move.CLIMB_DOWN) {
+                for (Pos cell : List.of(step.from().offset(0, 1, 0), step.from(), step.to())) {
+                    if (vine(live, cell) && inReach(player, cell)) {
+                        return new Dig(cell);
+                    }
+                }
+            }
             if (step.move().horizontal() && !climbs(next(index))) {
                 for (Pos cell : List.of(step.to(), step.to().offset(0, 1, 0))) {
                     // A long fall's landing can be a vine far below. Digging it from up
@@ -697,8 +727,16 @@ public final class PathExecutor {
                     press = distance > CENTERED ? CREEP : 0;
                     jump = true;
                 }
-                // On a ladder or vine, pressing into anything climbs up instead.
-                case CLIMB_DOWN, DOWNWARD -> press = distance > CENTERED && !FakePlayer.climbing(player) ? CREEP : 0;
+                case CLIMB_DOWN -> {
+                    BlockReader live = body.live();
+                    if (vine(live, step.to()) || vine(live, step.from())) {
+                        press = 0;
+                        jump = false;
+                    } else {
+                        press = distance > CENTERED && !FakePlayer.climbing(player) ? CREEP : 0;
+                    }
+                }
+                case DOWNWARD -> press = distance > CENTERED && !FakePlayer.climbing(player) ? CREEP : 0;
             }
             if (ledge && press > 0) {
                 press = CREEP;
@@ -1083,6 +1121,10 @@ public final class PathExecutor {
 
     private static boolean vine(int traits) {
         return has(traits, CLIMBABLE) && has(traits, REPLACEABLE);
+    }
+
+    private static boolean vineOnStep(BlockReader live, Step step) {
+        return vine(live, step.from()) || vine(live, step.to()) || vine(live, step.from().offset(0, 1, 0));
     }
 
     private static boolean inReach(Player player, Pos cell) {

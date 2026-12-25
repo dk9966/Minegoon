@@ -32,4 +32,12 @@ class ForemanSupplyTest {
         Shortfall need = new Shortfall(shovel.members(), 1, false);
         assertFalse(TripSupplyRules.skipIronTripShortfall(Material.STONE_PICKAXE, shovel, need, 0, 0));
     }
+
+    @Test
+    void rawIronSkipsExtraTripPickaxesWhenOneHeld() {
+        ItemSet anyPick = ItemSet.of(java.util.Set.of(Material.IRON_PICKAXE, Material.STONE_PICKAXE));
+        Shortfall need = new Shortfall(anyPick.members(), 2, true);
+        assertTrue(TripSupplyRules.skipIronTripShortfall(Material.RAW_IRON, anyPick, need, 1, 1));
+        assertFalse(TripSupplyRules.skipIronTripShortfall(Material.RAW_IRON, anyPick, need, 0, 1));
+    }
 }

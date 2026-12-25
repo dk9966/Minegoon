@@ -22,6 +22,17 @@ public final class PickaxeReplenish {
         return observed != null && observed.contains("needs a pickaxe");
     }
 
+    /** Whether mining can continue: a held pickaxe or enough mats to craft stone. */
+    public static boolean canReplenish(Body body, Crafter crafter) {
+        if (body.main().call(() -> holdBestPickaxe(body.player()))) {
+            return true;
+        }
+        if (crafter == null) {
+            return false;
+        }
+        return body.main().call(() -> canCraftStonePickaxe(body.player()));
+    }
+
     /**
      * Ensures a pickaxe is in hand: holds an existing one or crafts stone from
      * cobble/cobbled deepslate and sticks. Worker thread; crafts on the main thread.
