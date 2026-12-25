@@ -165,10 +165,23 @@ public final class Gatherer {
                     minedSinceLook++;
                     continue;
                 }
+                if (gatherBurstReachableStone(step, target, minable, skipped, checkpoint, watch, search)) {
+                    minedSinceLook++;
+                    continue;
+                }
+                if (gatherHorizontalStonePocket(step, target, minable, skipped, checkpoint, watch, search)) {
+                    minedSinceLook++;
+                    continue;
+                }
                 Set<Material> bulkMinable = minable;
                 Pos bulkFeet = mover.feet();
                 boolean nearStone = body.main().call(() -> BulkCobbleEntryTunnel.stoneBesideOrUnder(body.live(),
                     bulkFeet, bulkMinable));
+                if (!nearStone) {
+                    tryDryBulkCobbleTunnel(step, target, minable, skipped, checkpoint, watch, search, failedGatherDrops);
+                    nearStone = body.main().call(() -> BulkCobbleEntryTunnel.stoneBesideOrUnder(body.live(),
+                        mover.feet(), bulkMinable));
+                }
                 if (nearStone
                     && gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search,
                         failedGatherDrops)) {
@@ -180,7 +193,6 @@ public final class Gatherer {
                     if (count(step.item()) < target) {
                         collectLooseGatherDrops(step, failedGatherDrops, checkpoint);
                     }
-                    tryDryBulkCobbleTunnel(step, target, minable, skipped, checkpoint, watch, search, failedGatherDrops);
                     glance.run();
                     if (count(step.item()) >= target) {
                         continue;
@@ -209,7 +221,8 @@ public final class Gatherer {
                 List<Pos> found = vision.blocks(minable, MAX_CANDIDATES,
                     takeable(skipped, step.ripe(), shallowCobble).and(candidate -> search.reachable(candidate.pos()))
                         .and(this::ironOreHeightOk).and(candidate -> shallowStoneFor(step, candidate))
-                        .and(candidate -> wantedBlockForGather(step, candidate)));
+                        .and(candidate -> wantedBlockForGather(step, candidate))
+                        .and(candidate -> logGatherCandidateOk(step, candidate)));
                 found.sort(Comparator.comparingDouble(p -> gatherCandidateScore(p, shallowCobble)));
                 candidates.addAll(found);
                 minedSinceLook = 0;
@@ -434,7 +447,7 @@ public final class Gatherer {
                     continue;
                 }
                 boolean mined = bulkFast
-                    ? mineBulkTunnelBlock(step, minable, skipped, watch, search, block)
+                    ? mineBulkTunnelBlock(step, minable, skipped, checkpoint, search, block)
                     : mineGatherBlockInPlace(step, minable, skipped, checkpoint, watch, search, block);
                 if (mined) {
                     minedAny = true;
@@ -473,7 +486,7 @@ public final class Gatherer {
 
     /** Bulk tunnel: mine ahead without per-block pickup or sleeps; caller sweeps drops each slice. */
     private boolean mineBulkTunnelBlock(Step.Gather step, Set<Material> minable, Set<Pos> skipped,
-                                        GatherProgressWatch watch, Prospector.Search search, Pos block) {
+                                        Checkpoint checkpoint, Prospector.Search search, Pos block) {
         if (!body.main().call(() -> body.policy().mayBreak(body.live(), block.x(), block.y(), block.z()))) {
             skipped.add(block);
             return false;
@@ -488,7 +501,7 @@ public final class Gatherer {
             return false;
         }
         ensureHarvestTool(step);
-        Receipt dug = miner.mine(block);
+        Receipt dug = miner.mine(block, false, false, checkpoint);
         if (!dug.confirmed()) {
             skipped.add(block);
             return false;
@@ -718,7 +731,12 @@ public final class Gatherer {
     private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
                                        GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped,
                                        int[] shallowStallWalks) {
-        watch.beginTarget(target, count(step.item()));
+        if (wantsSurfaceLogs(step)) {
+            watch.beginTarget(target, count(step.item()), LogGatherReachPolicy.MAX_TARGET_ATTEMPT_MS,
+                LogGatherReachPolicy.STALL_LOG_MS);
+        } else {
+            watch.beginTarget(target, count(step.item()));
+        }
         if (tryOpenGatherMine(target, outer)) {
             return true;
         }
@@ -1592,6 +1610,15 @@ public final class Gatherer {
         Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
         return !StonePickaxeGatherPolicy.skipCopperWhenGatheringIron(type,
             step.item().contains(Material.RAW_IRON));
+    }
+
+    private boolean logGatherCandidateOk(Step.Gather step, Vision.Candidate candidate) {
+        if (!wantsSurfaceLogs(step)) {
+            return true;
+        }
+        Pos log = candidate.pos();
+        Pos feet = mover.feet();
+        return body.main().call(() -> LogGatherReachPolicy.reachableTrunkLog(body.live(), feet, log));
     }
 
     private void maybeReplenishStonePickForIron(Step.Gather step, int gatherTarget) {

@@ -109,6 +109,13 @@ public final class JobBoard {
         return insert(taskId, position - 1, step);
     }
 
+    /** Runs {@code jobId} before every other unfinished job on the task. */
+    public synchronized void promoteToFront(long taskId, long jobId) {
+        int front = db.first("SELECT COALESCE(MIN(position), 1) AS first FROM jobs WHERE task_id = ? AND " + UNFINISHED,
+            row -> row.getInt("first"), taskId).orElse(1);
+        db.update("UPDATE jobs SET position = ? WHERE id = ? AND task_id = ?", front - 1, jobId, taskId);
+    }
+
     /** Starts the clock on a job: remembers how much of its item there was before it began. */
     public Job activate(Job job, int baseline) {
         db.update("UPDATE jobs SET status = 'ACTIVE', baseline = ? WHERE id = ?", baseline, job.id());

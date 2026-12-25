@@ -15,7 +15,9 @@ import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Notices;
 import dev.minegoon.agent.PlayerMessages;
 import dev.minegoon.models.Advisor;
+import dev.minegoon.planner.CobbleGatherStaging;
 import dev.minegoon.planner.Cookbook;
+import dev.minegoon.planner.IronBeforeBulkCobblePolicy;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.safety.Zones;
 import dev.minegoon.trips.Bestiary;
@@ -43,6 +45,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -693,6 +696,9 @@ public final class Foreman {
         if (deferBeefUntilMiningReady(task, job)) {
             return true;
         }
+        if (deferBulkCobbleForIron(task, job)) {
+            return true;
+        }
         List<Step> pending = board.jobs(task.id()).stream()
             .filter(j -> j.status() != Job.Status.DONE)
             .map(Job::step)
@@ -1274,6 +1280,48 @@ public final class Foreman {
         }
         db.log(proposal.task().id(), "decided", proposal.situation() + " -> " + option.label());
         return option.id();
+    }
+
+    /**
+     * Iron gear before bulk surface cobble when both are queued — iron trips
+     * produce cobble while descending.
+     */
+    private boolean deferBulkCobbleForIron(Task task, Job job) {
+        if (!(job.step() instanceof Step.Gather gather)) {
+            return false;
+        }
+        if (!IronBeforeBulkCobblePolicy.isBulkMissionCobbleGather(job.step(), gather.count())) {
+            return false;
+        }
+        if (!ironPrepReadyForSmelt(task)) {
+            return false;
+        }
+        Optional<Job> ironJob = board.jobs(task.id()).stream()
+            .filter(j -> j.status() != Job.Status.DONE && j.status() != Job.Status.BLOCKED)
+            .filter(j -> IronBeforeBulkCobblePolicy.isIronPipelineStep(j.step()))
+            .min(Comparator.comparingInt(Job::position));
+        if (ironJob.isEmpty() || ironJob.get().position() >= job.position()) {
+            return false;
+        }
+        board.promoteToFront(task.id(), ironJob.get().id());
+        say("I'll gather iron before more surface cobble — mining iron yields cobble underground.");
+        return true;
+    }
+
+    private boolean ironPrepReadyForSmelt(Task task) {
+        boolean stoneOrIronPick = inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1
+            || inspector.have(ItemSet.of(Material.IRON_PICKAXE)) >= 1;
+        if (!stoneOrIronPick && inspector.have(ItemSet.of(Material.COBBLESTONE)) < CobbleGatherStaging.STONE_PICK_COBBLE) {
+            return false;
+        }
+        boolean needsFurnaceCobble = board.jobs(task.id()).stream()
+            .filter(j -> j.status() != Job.Status.DONE)
+            .anyMatch(j -> j.step() instanceof Step.Craft craft && craft.output().contains(Material.FURNACE));
+        if (needsFurnaceCobble
+            && inspector.have(ItemSet.of(Material.COBBLESTONE)) < CobbleGatherStaging.FURNACE_COBBLE) {
+            return false;
+        }
+        return true;
     }
 
     /**

@@ -122,6 +122,9 @@ public final class Planner {
         private final Map<String, Pending> steps = new LinkedHashMap<>();
         private Stock stock;
         private int tries;
+        private boolean planningIronGear;
+        private Mine deferredBulkMine;
+        private int deferredBulkAmount;
 
         Session(Map<Material, Integer> inventory, Set<String> avoid) {
             this.stock = new Stock(inventory);
@@ -132,6 +135,9 @@ public final class Planner {
         }
 
         void need(ItemSet items, int amount, int depth) throws Unplannable {
+            if (IronBeforeBulkCobblePolicy.itemSetPlansIronGear(items)) {
+                planningIronGear = true;
+            }
             int missing = amount - stock.take(items, amount);
             if (missing > 0) {
                 produce(items, missing, depth);
@@ -277,14 +283,32 @@ public final class Planner {
             ensure(CobbleGatherStaging.stonePick(), next);
             int rest = CobbleGatherStaging.bulkAfterBootstrap(amount, sessionPlansFurnace());
             if (rest > 0) {
-                add("gather", mine.output(), rest,
-                    count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
-                stock.add(mine.output(), rest);
+                if (IronBeforeBulkCobblePolicy.deferMissionBulkToAfterIron(planningIronGear, amount)) {
+                    int furnacePart = IronBeforeBulkCobblePolicy.cobbleForFurnaceBeforeIron(sessionPlansFurnace());
+                    if (furnacePart > 0) {
+                        add("gather:furnace-cobble", mine.output(), furnacePart,
+                            count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+                        stock.add(mine.output(), furnacePart);
+                    }
+                    deferredBulkMine = mine;
+                    deferredBulkAmount = amount;
+                    stock.add(mine.output(), amount);
+                } else {
+                    add("gather", mine.output(), rest,
+                        count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+                    stock.add(mine.output(), rest);
+                }
             }
         }
 
         List<Step> steps() {
-            return steps.values().stream().map(Pending::build).toList();
+            List<Step> built = new ArrayList<>(steps.values().stream().map(Pending::build).toList());
+            if (deferredBulkAmount > 0 && deferredBulkMine != null) {
+                Mine mine = deferredBulkMine;
+                int count = deferredBulkAmount;
+                built.add(new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+            }
+            return built;
         }
 
         /**

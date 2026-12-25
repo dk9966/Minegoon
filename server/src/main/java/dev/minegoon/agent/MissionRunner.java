@@ -91,9 +91,11 @@ public final class MissionRunner {
         goes down once, then ask for each item. When several stone tools and a furnace share wood and cobble
         (such as three stone pickaxes, a stone axe, and a furnace), use one get_items that gathers every log and
         cobble those stages need before separate craft stages — not three log hunts that repeat the same trees.
-        For a starter kit with wood tools, furnace, iron, and cooked beef: plan get_items so bulk cobblestone, stone
-        tools, and iron are gathered and smelted before any hunt for beef; hunt animals only on the way when nearby,
-        never as the first long roam before mining is ready.
+        For a starter kit with wood tools, furnace, iron, and cooked beef: gather only the cobblestone needed for stone
+        picks and a furnace first, then raw iron and smelting (underground iron mining yields cobble as a side product),
+        then top up any remaining cobblestone — not dozens of surface cobble blocks before descending for iron. Plan stone
+        tools and iron before any hunt for beef; hunt animals only on the way when nearby, never as the first long roam
+        before mining is ready.
         For nether portals use build_nether_portal when carrying obsidian and flint and steel — even if short on
         obsidian, do not plan a diamond pickaxe detour; gather lava and water to make more, or use what the kit
         provides. In the Nether, blaze rods come from blazes in a fortress (use spawner_profiler to find one);

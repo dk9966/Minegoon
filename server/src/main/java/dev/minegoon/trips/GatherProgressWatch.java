@@ -20,6 +20,8 @@ final class GatherProgressWatch {
     private Pos activeTarget;
     private long targetAttemptMs;
     private int targetItemsAtStart;
+    private long targetMaxAttemptMs = GatherTargetPolicy.MAX_TARGET_ATTEMPT_MS;
+    private long stallLogIntervalMs = GatherTargetPolicy.STALL_WITHOUT_PROGRESS_MS;
 
     GatherProgressWatch(String who, int initialCount) {
         this.who = who;
@@ -43,9 +45,16 @@ final class GatherProgressWatch {
     }
 
     void beginTarget(Pos target, int stepItemCount) {
+        beginTarget(target, stepItemCount, GatherTargetPolicy.MAX_TARGET_ATTEMPT_MS,
+            GatherTargetPolicy.STALL_WITHOUT_PROGRESS_MS);
+    }
+
+    void beginTarget(Pos target, int stepItemCount, long maxAttemptMs, long stallLogMs) {
         activeTarget = target;
         targetItemsAtStart = stepItemCount;
         targetAttemptMs = System.currentTimeMillis();
+        targetMaxAttemptMs = maxAttemptMs;
+        stallLogIntervalMs = stallLogMs;
     }
 
     int recordTargetFailure(Pos target) {
@@ -61,7 +70,7 @@ final class GatherProgressWatch {
         noteItemCount(itemCount);
         long now = System.currentTimeMillis();
         if (activeTarget != null && itemCount <= targetItemsAtStart
-            && now - targetAttemptMs >= GatherTargetPolicy.MAX_TARGET_ATTEMPT_MS) {
+            && now - targetAttemptMs >= targetMaxAttemptMs) {
             Pos timedOut = activeTarget;
             clearActiveTarget();
             throw new GatherTargetTimedOut(timedOut);
@@ -69,7 +78,7 @@ final class GatherProgressWatch {
         if (!GatherTargetPolicy.stalledSince(lastProgressMs, now)) {
             return;
         }
-        if (now - lastStallLogMs >= GatherTargetPolicy.STALL_WITHOUT_PROGRESS_MS) {
+        if (now - lastStallLogMs >= stallLogIntervalMs) {
             LOG.info(who + " gather stalled " + ((now - lastProgressMs) / 1000) + "s without "
                 + "inventory progress at " + activeTarget);
             lastStallLogMs = now;
