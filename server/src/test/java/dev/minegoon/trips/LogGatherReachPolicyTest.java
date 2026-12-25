@@ -36,19 +36,35 @@ class LogGatherReachPolicyTest {
     }
 
     @Test
-    void trunkBuriedInLeavesColumnRejected() {
+    void trunkWithLeavesInColumnStillAccepted() {
         Map<Pos, Material> cells = new HashMap<>();
         cells.put(new Pos(4, 70, 0), Material.STONE);
         cells.put(new Pos(4, 71, 0), Material.OAK_LOG);
         cells.put(new Pos(4, 72, 0), Material.OAK_LEAVES);
         cells.put(new Pos(4, 73, 0), Material.OAK_LOG);
-        assertFalse(LogGatherReachPolicy.acceptableLogGatherCandidate(reader(cells), new Pos(4, 73, 0)));
+        assertTrue(LogGatherReachPolicy.acceptableLogGatherCandidate(reader(cells), new Pos(4, 73, 0)));
     }
 
     @Test
-    void logTargetsTimeOutFasterThanGenericGather() {
-        assertTrue(LogGatherReachPolicy.MAX_TARGET_ATTEMPT_MS < 20_000);
-        assertEquals(12_000, LogGatherReachPolicy.MAX_TARGET_ATTEMPT_MS);
+    void jungleStyleTrunkWithVinesAcceptedAsCandidate() {
+        Map<Pos, Material> cells = jungleTrunkAt(-29, 72, -50);
+        assertTrue(LogGatherReachPolicy.acceptableLogGatherCandidate(reader(cells), new Pos(-29, 72, -50)));
+        assertTrue(LogGatherReachPolicy.acceptableLogGatherCandidate(reader(cells), new Pos(-29, 73, -50)));
+    }
+
+    @Test
+    void jungleTrunkNearbyWithVinesIsMineableFromFeet() {
+        Map<Pos, Material> cells = jungleTrunkAt(-29, 72, -50);
+        cells.put(new Pos(-28, 72, -49), Material.VINE);
+        BlockReader world = reader(cells);
+        Pos feet = new Pos(-28, 72, -48);
+        assertTrue(LogGatherReachPolicy.mineableTrunkLogFromFeet(world, feet, new Pos(-29, 72, -50)));
+    }
+
+    @Test
+    void logTargetTimeoutAllowsJungleWalk() {
+        assertTrue(LogGatherReachPolicy.MAX_TARGET_ATTEMPT_MS >= 25_000);
+        assertEquals(28_000, LogGatherReachPolicy.MAX_TARGET_ATTEMPT_MS);
     }
 
     private static Map<Pos, Material> hillTrunk(int x, int trunkFootY, int logHeight) {
@@ -57,6 +73,16 @@ class LogGatherReachPolicyTest {
         for (int dy = 0; dy < logHeight; dy++) {
             cells.put(new Pos(x, trunkFootY + dy, 0), Material.OAK_LOG);
         }
+        return cells;
+    }
+
+    private static Map<Pos, Material> jungleTrunkAt(int x, int trunkFootY, int z) {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(x, trunkFootY - 1, z), Material.GRASS_BLOCK);
+        cells.put(new Pos(x, trunkFootY, z), Material.JUNGLE_LOG);
+        cells.put(new Pos(x, trunkFootY + 1, z), Material.JUNGLE_LOG);
+        cells.put(new Pos(x + 1, trunkFootY, z), Material.VINE);
+        cells.put(new Pos(x, trunkFootY, z - 1), Material.JUNGLE_LEAVES);
         return cells;
     }
 

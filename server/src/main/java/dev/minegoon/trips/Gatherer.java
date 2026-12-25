@@ -136,7 +136,11 @@ public final class Gatherer {
         Set<Pos> skipped = new HashSet<>();
         GatherProgressWatch watch = new GatherProgressWatch(
             body.main().call(() -> body.player().getName()), count(step.item()));
-        Checkpoint checkpoint = gatherCheckpoint(step, candidates, watch, search, skipped);
+        LogGatherStuckPolicy.Tracker logStuck = wantsSurfaceLogs(step) ? new LogGatherStuckPolicy.Tracker() : null;
+        if (logStuck != null) {
+            logStuck.onProgress(count(step.item()));
+        }
+        Checkpoint checkpoint = gatherCheckpoint(step, candidates, watch, search, skipped, logStuck);
         Set<UUID> chased = new HashSet<>();
         int minedSinceLook = 0;
         Set<Material> minable = body.main().call(() -> harvestTargets(step));
@@ -281,11 +285,11 @@ public final class Gatherer {
             Set<Material> canMine = minable;
             boolean still = body.main().call(() -> canMine.contains(body.live().type(block.x(), block.y(), block.z())));
             if (!still) {
-                failTarget(block, "block gone or wrong tool", search, skipped, checkpoint, watch);
+                failTarget(block, "block gone or wrong tool", search, skipped, checkpoint, watch, logStuck, step);
                 continue;
             }
             boolean walked = walkToGatherTarget(Goal.reach(block), step, checkpoint, block, watch, search, skipped,
-                shallowCobbleStallWalks);
+                shallowCobbleStallWalks, logStuck);
             if (!walked) {
                 if (mover.avoidingPillars()) {
                     skipped.add(block);
@@ -293,12 +297,14 @@ public final class Gatherer {
                 continue;
             }
             if (wantsSurfaceLogs(step)) {
+                tryOpenGatherMine(block, checkpoint);
                 Pos chop = block;
                 Pos chopFeet = mover.feet();
                 boolean mineable = body.main().call(() -> LogGatherReachPolicy.mineableTrunkLogFromFeet(
                     body.live(), chopFeet, chop));
                 if (!mineable) {
-                    failTarget(block, "log out of mining reach from here", search, skipped, checkpoint, watch);
+                    failTarget(block, "log out of mining reach from here", search, skipped, checkpoint, watch,
+                        logStuck, step);
                     continue;
                 }
             }
@@ -311,6 +317,9 @@ public final class Gatherer {
                 body.main().sleep(10);
                 pickup.collect(block, 4, checkpoint, step.item());
                 watch.noteItemCount(count(step.item()));
+                if (logStuck != null) {
+                    logStuck.onProgress(count(step.item()));
+                }
                 if (count(step.item()) <= beforeMine) {
                     noteNonProductiveMine(block, mined.type(), mined.held(), mined.mineMs(), search, skipped,
                         checkpoint, watch);
@@ -693,7 +702,8 @@ public final class Gatherer {
     }
 
     private Checkpoint gatherCheckpoint(Step.Gather step, Deque<Pos> candidates, GatherProgressWatch watch,
-                                        Prospector.Search search, Set<Pos> skipped) {
+                                        Prospector.Search search, Set<Pos> skipped,
+                                        LogGatherStuckPolicy.Tracker logStuck) {
         return () -> {
             ensureHarvestTool(step);
             int items = count(step.item());
@@ -701,7 +711,8 @@ public final class Gatherer {
             try {
                 watch.checkpoint(items);
             } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
-                failTarget(timedOut.target(), "timed out on target", search, skipped, Checkpoint.NONE, watch);
+                failTarget(timedOut.target(), "timed out on target", search, skipped, Checkpoint.NONE, watch,
+                    logStuck, step);
                 throw timedOut;
             }
             Set<Material> tools = body.main().call(() -> harvestTargets(step));
@@ -725,6 +736,11 @@ public final class Gatherer {
 
     private void failTarget(Pos block, String reason, Prospector.Search search, Set<Pos> skipped, Checkpoint checkpoint,
                             GatherProgressWatch watch) {
+        failTarget(block, reason, search, skipped, checkpoint, watch, null, null);
+    }
+
+    private void failTarget(Pos block, String reason, Prospector.Search search, Set<Pos> skipped, Checkpoint checkpoint,
+                            GatherProgressWatch watch, LogGatherStuckPolicy.Tracker logStuck, Step.Gather step) {
         int attempts = watch.recordTargetFailure(block);
         LOG.info(body.main().call(() -> body.player().getName()) + " gather skip " + block + " (" + reason + ", try "
             + attempts + ")");
@@ -732,16 +748,19 @@ public final class Gatherer {
         if (GatherTargetPolicy.exhaustedTargetAttempts(attempts)) {
             search.missed(block, checkpoint);
         }
+        if (logStuck != null && step != null) {
+            logStuck.onSkip(mover.feet(), count(step.item()), () -> advanceProspect(step, search, watch));
+        }
     }
 
     private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
                                        GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped) {
-        return walkToGatherTarget(goal, step, outer, target, watch, search, skipped, null);
+        return walkToGatherTarget(goal, step, outer, target, watch, search, skipped, null, null);
     }
 
     private boolean walkToGatherTarget(Goal goal, Step.Gather step, Checkpoint outer, Pos target,
                                        GatherProgressWatch watch, Prospector.Search search, Set<Pos> skipped,
-                                       int[] shallowStallWalks) {
+                                       int[] shallowStallWalks, LogGatherStuckPolicy.Tracker logStuck) {
         if (wantsSurfaceLogs(step)) {
             watch.beginTarget(target, count(step.item()), LogGatherReachPolicy.MAX_TARGET_ATTEMPT_MS,
                 LogGatherReachPolicy.STALL_LOG_MS);
@@ -761,27 +780,28 @@ public final class Gatherer {
                 return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
             }
             if (!reached) {
-                failTarget(target, "walk failed", search, skipped, outer, watch);
+                failTarget(target, "walk failed", search, skipped, outer, watch, logStuck, step);
             }
             return reached || body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
         } catch (WalkBudget.WalkStall stall) {
             if (approachWallOreAfterWalkFail(target, outer, step)) {
                 return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target));
             }
-            noteShallowCobbleWalkStall(step, target, search, skipped, outer, watch, shallowStallWalks);
+            noteShallowCobbleWalkStall(step, target, search, skipped, outer, watch, shallowStallWalks, logStuck);
             return false;
         }
     }
 
     private void noteShallowCobbleWalkStall(Step.Gather step, Pos target, Prospector.Search search, Set<Pos> skipped,
-                                            Checkpoint outer, GatherProgressWatch watch, int[] shallowStallWalks) {
+                                            Checkpoint outer, GatherProgressWatch watch, int[] shallowStallWalks,
+                                            LogGatherStuckPolicy.Tracker logStuck) {
         if (Digging.wantsShallowCobbleGather(step.blocks())) {
             ShallowCobbleGatherFallback.skipCliffCluster(skipped, target);
             if (shallowStallWalks != null) {
                 shallowStallWalks[0]++;
             }
         }
-        failTarget(target, "stalled walk", search, skipped, outer, watch);
+        failTarget(target, "stalled walk", search, skipped, outer, watch, logStuck, step);
     }
 
     static Goal shallowStoneGatherGoal(Pos stone) {
