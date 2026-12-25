@@ -713,7 +713,8 @@ public final class Prospector {
             }
             List<Pos> lookouts = lookouts();
             int high = Math.max(feet.y(), find.best() + CAVERN_ABOVE);
-            if (controlledDescent) {
+            if (controlledDescent
+                && Prospector.this.controlledDescentFloorY <= DepthDescentPolicy.DESCENT_UNDERGROUND_BEST_Y) {
                 high = Math.min(high,
                     Prospector.this.controlledDescentFloorY + DepthDescentPolicy.MAX_CAVE_TARGET_ABOVE_FLOOR);
             }

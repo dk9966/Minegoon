@@ -34,12 +34,18 @@ public final class WalkBudget {
     /** Controlled depth descent: abort cave walks that climb far above the deepest floor reached. */
     public static Checkpoint controlledDescentProspect(Checkpoint outer, Pos target, Supplier<Pos> feet,
                                                        int descentFloorY) {
+        return controlledDescentProspect(outer, target, feet, descentFloorY,
+            WalkProgressGuard.prospect(feet.get(), target));
+    }
+
+    static Checkpoint controlledDescentProspect(Checkpoint outer, Pos target, Supplier<Pos> feet, int descentFloorY,
+                                                WalkProgressGuard guard) {
         return () -> {
             outer.check();
             if (dev.minegoon.trips.DepthDescentPolicy.caveClimbTooHigh(descentFloorY, feet.get().y())) {
                 throw new WalkStall("cave climb above descent floor");
             }
-            WalkProgressGuard.prospect(feet.get(), target).check(feet.get(), target);
+            guard.check(feet.get(), target);
         };
     }
 
