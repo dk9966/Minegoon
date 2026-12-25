@@ -66,6 +66,8 @@ public final class Reflexes {
      * from a little before that.
      */
     private static final double SWELLS_AT = 4.5;
+    /** Back away from any creeper this close while mining or walking (not only when hissing). */
+    private static final double CREEPER_BACK_AWAY = 5.0;
 
     private final Helper helper;
     private final BooleanSupplier fighting;
@@ -185,10 +187,13 @@ public final class Reflexes {
         org.bukkit.World world = feet.getWorld();
         Creeper creeper = player.getNearbyEntities(BLAST_RANGE, BLAST_RANGE, BLAST_RANGE).stream()
             .filter(entity -> entity.getWorld().equals(world))
-            .filter(entity -> entity instanceof Creeper lit && !lit.isDead() && (lit.getFuseTicks() > 0
-                || stalking(player, lit)
-                && dev.minegoon.world.WorldLocations.distanceOrInfinite(lit.getLocation(), feet) < SWELLS_AT))
+            .filter(entity -> entity instanceof Creeper lit && !lit.isDead())
             .map(Creeper.class::cast)
+            .filter(lit -> {
+                double dist = dev.minegoon.world.WorldLocations.distanceOrInfinite(lit.getLocation(), feet);
+                return dist <= CREEPER_BACK_AWAY || lit.getFuseTicks() > 0
+                    || stalking(player, lit) && dist < SWELLS_AT;
+            })
             .filter(player::hasLineOfSight)
             .min(Comparator.comparingDouble(lit -> dev.minegoon.world.WorldLocations
                 .distanceOrInfinite(lit.getLocation(), player.getLocation())))
@@ -206,12 +211,14 @@ public final class Reflexes {
         if (distance == null) {
             return false;
         }
-        if (distance < BLAST_CLOSE) {
-            Look.at(player, creeper.getLocation().add(0, 0.9, 0));
-            if (Fighter.raiseShield(player)) {
-                helper.override(CombatMoves.guard(player, new Controls(-1, 0, false, false)));
-                return true;
-            }
+        Look.at(player, creeper.getLocation().add(0, 0.9, 0));
+        if (distance <= CREEPER_BACK_AWAY && Fighter.raiseShield(player)) {
+            helper.override(CombatMoves.guard(player, new Controls(-1, 0, false, false)));
+            return true;
+        }
+        if (distance < BLAST_CLOSE && Fighter.raiseShield(player)) {
+            helper.override(CombatMoves.guard(player, new Controls(-1, 0, false, false)));
+            return true;
         }
         Fighter.lowerShield(player);
         Location at = player.getLocation();

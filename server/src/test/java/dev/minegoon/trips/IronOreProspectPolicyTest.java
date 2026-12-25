@@ -25,4 +25,10 @@ class IronOreProspectPolicyTest {
         Pos feet = new Pos(0, 63, 0);
         assertTrue(IronOreProspectPolicy.allowCaveTarget(feet, new Pos(0, 28, 0)));
     }
+
+    @Test
+    void highBandFeetTriggerDescendPolicy() {
+        assertTrue(IronOreProspectPolicy.highBandDescendFeet(62));
+        assertFalse(IronOreProspectPolicy.highBandDescendFeet(30));
+    }
 }

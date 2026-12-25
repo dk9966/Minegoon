@@ -91,6 +91,15 @@ public final class Tunneler {
         heading = (heading + (ThreadLocalRandom.current().nextBoolean() ? 1 : 3)) % HEADINGS.length;
     }
 
+    /** Next cardinal heading for mined stairs (tries all four before giving up). */
+    void turnClockwise() {
+        heading = nextStairHeading(heading);
+    }
+
+    static int nextStairHeading(int heading) {
+        return (heading + 1) % HEADINGS.length;
+    }
+
     private boolean stairs(int rise, int y, int steps, Checkpoint checkpoint) {
         if (!ensurePickaxe()) {
             return false;
@@ -104,11 +113,7 @@ public final class Tunneler {
                 failedTurns = 0;
                 continue;
             }
-            if (rise < 0 && mover.lastRouteLiquidBehind()) {
-                turn();
-            } else {
-                turn();
-            }
+            turnClockwise();
             if (++failedTurns >= HEADINGS.length) {
                 return taken > 0;
             }

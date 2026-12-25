@@ -20,6 +20,8 @@ public final class DepthDescentPolicy {
     public static final int UNDERGROUND_CAVE_CLIMB_LIMIT = 4;
     /** While the deepest cave floor is at or below this, upward cave routes are capped. */
     public static final int DESCENT_UNDERGROUND_BEST_Y = 40;
+    /** Apply upward cave caps whenever feet are at or below this (cave mid-levels). */
+    public static final int CAVE_UPWARD_CAP_FEET_Y = 55;
     /** Max target feet y above {@link #descentFloorY} for a controlled cave walk. */
     public static final int MAX_CAVE_TARGET_ABOVE_FLOOR = 6;
     /** Abort an in-progress cave walk when feet climb farther above the descent floor. */
@@ -33,6 +35,11 @@ public final class DepthDescentPolicy {
     /** Deepest y reached for cap checks: never treat a shallow floor as current depth. */
     public static int effectiveDescentFloor(int descentFloorY, int feetY) {
         return Math.min(descentFloorY, feetY);
+    }
+
+    public static boolean appliesUpwardCaveCap(int descentFloorY, int feetY) {
+        int floor = effectiveDescentFloor(descentFloorY, feetY);
+        return floor <= DESCENT_UNDERGROUND_BEST_Y || feetY <= CAVE_UPWARD_CAP_FEET_Y;
     }
 
     public static boolean shouldLockMinedAfterCaveClimb(int beforeFeetY, int afterFeetY) {
@@ -58,7 +65,7 @@ public final class DepthDescentPolicy {
             return false;
         }
         int floor = effectiveDescentFloor(descentFloorY, feetY);
-        if (floor <= DESCENT_UNDERGROUND_BEST_Y && targetY > floor + MAX_CAVE_TARGET_ABOVE_FLOOR) {
+        if (appliesUpwardCaveCap(descentFloorY, feetY) && targetY > floor + MAX_CAVE_TARGET_ABOVE_FLOOR) {
             return false;
         }
         return true;
@@ -66,7 +73,7 @@ public final class DepthDescentPolicy {
 
     public static boolean caveClimbTooHigh(int descentFloorY, int feetY) {
         int floor = effectiveDescentFloor(descentFloorY, feetY);
-        return floor <= DESCENT_UNDERGROUND_BEST_Y
+        return appliesUpwardCaveCap(descentFloorY, feetY)
             && feetY > floor + MAX_CAVE_CLIMB_ABOVE_FLOOR;
     }
 

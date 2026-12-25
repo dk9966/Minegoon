@@ -471,6 +471,31 @@ public final class Prospector {
                 }
                 return;
             }
+            if (shallowIron && IronOreProspectPolicy.highBandDescendFeet(mover.feet().y())) {
+                rung = 0;
+                movesOnRung = 0;
+                if (cave(checkpoint) || cavern(checkpoint)) {
+                    places++;
+                    dryPasses = 0;
+                    trackPocketMove();
+                    return;
+                }
+                if (tunneler.armed()) {
+                    int feetY = mover.feet().y();
+                    int floor = Math.max(IronOreProspectPolicy.IRON_PEAK_HIGH, feetY - IronOreProspectPolicy.SHORT_STAIR_LEG);
+                    if (tunneler.down(floor, IronOreProspectPolicy.SHORT_STAIR_LEG, checkpoint)) {
+                        places++;
+                        dryPasses = 0;
+                        trackPocketMove();
+                        return;
+                    }
+                }
+                dryPasses++;
+                if (dryPasses >= DepthDescentPolicy.SHALLOW_CAVE_ATTEMPTS_BEFORE_STAIRS) {
+                    throw new Dry("no deeper route toward iron from " + mover.feet());
+                }
+                return;
+            }
             frontier(checkpoint, deep(), waterside(), surfaceLogs);
             log.info(who.get() + " looking for " + what + ": new ground at " + mover.feet());
             places++;

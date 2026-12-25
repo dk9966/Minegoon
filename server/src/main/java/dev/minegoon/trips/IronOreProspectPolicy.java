@@ -10,6 +10,9 @@ public final class IronOreProspectPolicy {
     public static final int SURFACE_BAND_LOW = 50;
     public static final int SURFACE_BAND_HIGH = 75;
     public static final int IRON_PEAK_HIGH = 32;
+    /** Above this feet y, iron search should descend — not roam horizontally at y ~62. */
+    public static final int HIGH_BAND_DESCEND_Y = 45;
+    public static final int SHORT_STAIR_LEG = 8;
 
     private IronOreProspectPolicy() {
     }
@@ -35,5 +38,9 @@ public final class IronOreProspectPolicy {
             return true;
         }
         return targetY <= feetY - 4;
+    }
+
+    public static boolean highBandDescendFeet(int feetY) {
+        return feetY >= HIGH_BAND_DESCEND_Y;
     }
 }

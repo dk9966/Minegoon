@@ -15,6 +15,10 @@ public final class SurfaceStonePocket {
     private SurfaceStonePocket() {
     }
 
+    public static int pocketLength(int gatherTarget) {
+        return gatherTarget >= ShallowCobbleGatherFallback.bootstrapCobbleCount() + 9 ? 32 : DEFAULT_LENGTH;
+    }
+
     /** Compass step into adjacent minable stone, or null if none. */
     public static int[] tunnelHeading(BlockReader live, Pos feet, Set<Material> minable) {
         int bestScore = Integer.MIN_VALUE;

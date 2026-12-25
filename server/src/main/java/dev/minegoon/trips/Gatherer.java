@@ -137,6 +137,7 @@ public final class Gatherer {
         boolean toppedUpCaveBlocks = false;
         Set<UUID> failedGatherDrops = new HashSet<>();
         int[] shallowCobbleStallWalks = {0};
+        boolean cobbleTunnelMode = false;
         if (Digging.wantsShallowCobbleGather(step.blocks())
             && shallowSurfaceStonePass(step, target, minable, skipped, checkpoint, watch, search)) {
             minedSinceLook++;
@@ -145,23 +146,10 @@ public final class Gatherer {
             try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
-            if (ShallowCobbleGatherFallback.wantsShallowCobble(minable)
-                && ShallowCobbleGatherFallback.entryDigNow(watch.lastProgressMs(), shallowCobbleStallWalks[0],
-                System.currentTimeMillis())
-                && gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search)) {
+            if (tryCobbleTunnelMining(step, target, minable, skipped, checkpoint, watch, search, shallowCobbleStallWalks,
+                cobbleTunnelMode)) {
+                cobbleTunnelMode = true;
                 shallowCobbleStallWalks[0] = 0;
-                minedSinceLook++;
-                continue;
-            }
-            if (gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search)) {
-                minedSinceLook++;
-                continue;
-            }
-            if (gatherHorizontalStonePocket(step, target, minable, skipped, checkpoint, watch, search)) {
-                minedSinceLook++;
-                continue;
-            }
-            if (gatherBurstReachableStone(step, target, minable, skipped, checkpoint, watch, search)) {
                 minedSinceLook++;
                 continue;
             }
@@ -206,6 +194,12 @@ public final class Gatherer {
                 }
             }
             if (candidates.isEmpty()) {
+                if (tryCobbleTunnelMining(step, target, minable, skipped, checkpoint, watch, search,
+                    shallowCobbleStallWalks, true)) {
+                    cobbleTunnelMode = true;
+                    minedSinceLook++;
+                    continue;
+                }
                 if (Digging.wantsShallowCobbleGather(step.blocks())
                     && shallowSurfaceStonePass(step, target, minable, skipped, checkpoint, watch, search)) {
                     minedSinceLook++;
@@ -287,6 +281,27 @@ public final class Gatherer {
     /**
      * Mines every exposed stone/cobble within reach from the current stand, without walking per block.
      */
+    private boolean tryCobbleTunnelMining(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
+                                          Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
+                                          int[] shallowStallWalks, boolean inTunnel) {
+        if (!ShallowCobbleGatherFallback.wantsShallowCobble(minable)) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        boolean stalled = GatherTargetPolicy.stalledSince(watch.lastProgressMs(), now)
+            || ShallowCobbleGatherFallback.entryDigNow(watch.lastProgressMs(), shallowStallWalks[0], now);
+        if (!inTunnel && !stalled && !BulkCobbleEntryTunnel.applies(target, step.blocks())) {
+            return false;
+        }
+        if (gatherBurstReachableStone(step, target, minable, skipped, checkpoint, watch, search)) {
+            return true;
+        }
+        if (gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search)) {
+            return true;
+        }
+        return gatherHorizontalStonePocket(step, target, minable, skipped, checkpoint, watch, search);
+    }
+
     private boolean gatherBulkCobbleEntry(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
                                           Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search) {
         if (!ShallowCobbleGatherFallback.wantsShallowCobble(minable)) {
@@ -315,7 +330,8 @@ public final class Gatherer {
         }
         int dirX = heading[0];
         int dirZ = heading[1];
-        for (int slice = 0; slice < BulkCobbleEntryTunnel.DEFAULT_SLICES && count(step.item()) < target; slice++) {
+        int slices = target >= BulkCobbleEntryTunnel.BULK_TARGET ? 32 : BulkCobbleEntryTunnel.DEFAULT_SLICES;
+        for (int slice = 0; slice < slices && count(step.item()) < target; slice++) {
             checkpoint.check();
             List<Pos> faces = body.main().call(() -> BulkCobbleEntryTunnel.forwardSlice(body.live(),
                 Pos.standing(body.player().getLocation()), dirX, dirZ, minable));
@@ -351,7 +367,8 @@ public final class Gatherer {
         int dirX = heading[0];
         int dirZ = heading[1];
         boolean minedAny = false;
-        for (int slice = 0; slice < SurfaceStonePocket.DEFAULT_LENGTH && count(step.item()) < target; slice++) {
+        int length = SurfaceStonePocket.pocketLength(target);
+        for (int slice = 0; slice < length && count(step.item()) < target; slice++) {
             checkpoint.check();
             List<Pos> faces = body.main().call(() -> {
                 Pos feet = Pos.standing(body.player().getLocation());

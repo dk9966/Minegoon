@@ -58,6 +58,12 @@ class DepthDescentPolicyTest {
     }
 
     @Test
+    void midCaveFeetRejectClimbFromFortyThreeToFiftySix() {
+        assertFalse(DepthDescentPolicy.caveWalkTargetAllowedForDescent(43, 56, 43));
+        assertTrue(DepthDescentPolicy.appliesUpwardCaveCap(13, 43));
+    }
+
+    @Test
     void deepFeetRejectUpwardTargetsEvenWithShallowRecordedFloor() {
         assertFalse(DepthDescentPolicy.caveWalkTargetAllowedForDescent(-33, 13, 13));
         assertFalse(DepthDescentPolicy.caveWalkTargetAllowedForDescent(-33, 25, 13));

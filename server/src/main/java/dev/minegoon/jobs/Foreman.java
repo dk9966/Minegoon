@@ -844,6 +844,13 @@ public final class Foreman {
         if (!inTheWorld(job.step())) {
             return false;
         }
+        Mission.Plan missionPlan = task.missionId() == null ? null
+            : missions.mission(task.missionId()).map(Mission::plan).orElse(null);
+        boolean stoneOrIronPick = inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1
+            || inspector.have(ItemSet.of(Material.IRON_PICKAXE)) >= 1;
+        if (ForemanKitPolicy.skipStoneAxeKit(!crew.sleeper().night(), missionPlan, job.step(), stoneOrIronPick)) {
+            return false;
+        }
         if (task.goal() == Material.ENDER_PEARL || task.goal() == Material.BLAZE_ROD
             || task.goal() == Material.STONE_PICKAXE) {
             return false;
@@ -1280,8 +1287,10 @@ public final class Foreman {
 
     private List<Step> provision(ItemSet items, int count) {
         try {
-            List<Step> steps = new ArrayList<>(planner.plan(items, count, body.main().call(this::inventory), Set.of()));
+            Map<Material, Integer> held = body.main().call(this::inventory);
+            List<Step> steps = new ArrayList<>(planner.plan(items, count, held, Set.of()));
             steps.removeIf(step -> step instanceof Step.Deliver);
+            steps.removeIf(step -> ForemanKitPolicy.redundantProvisionStep(step, held));
             return steps.isEmpty() ? null : steps;
         } catch (Planner.Unplannable e) {
             return null;
