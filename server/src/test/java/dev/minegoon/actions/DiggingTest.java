@@ -99,6 +99,13 @@ class DiggingTest {
     }
 
     @Test
+    void underFeetColumnSkipsSupportBlocksAtOrBelowFeetY() {
+        assertTrue(Digging.isUnderFeetColumn(0, 64, 0, 0, 63, 0));
+        assertTrue(Digging.isUnderFeetColumn(0, 64, 0, 0, 64, 0));
+        assertFalse(Digging.isUnderFeetColumn(0, 64, 0, 0, 65, 0));
+    }
+
+    @Test
     void shallowStoneCapsDepthBelowFeet() {
         Map<Pos, Material> cells = new HashMap<>();
         cells.put(new Pos(0, 60, 0), Material.STONE);
@@ -213,7 +220,8 @@ class DiggingTest {
         cells.put(new Pos(1, 66, 0), Material.AIR);
         BlockReader world = reader(cells);
         Set<Material> minable = EnumSet.of(Material.STONE);
-        var neighbors = Digging.adjacentExposedShallowStones(world, new Pos(2, 65, 0), 3, minable);
+        var neighbors = Digging.adjacentExposedShallowStones(world, new Pos(2, 65, 0), 3, minable,
+            new Pos(0, 66, 0));
         assertFalse(neighbors.isEmpty());
         assertTrue(neighbors.stream().anyMatch(p -> p.x() == 1));
     }

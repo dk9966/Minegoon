@@ -210,6 +210,11 @@ public final class Digging implements Clearance {
         return feetX == columnX && feetZ == columnZ;
     }
 
+    /** Floor support and anything below it in the feet column — must not be mined from above. */
+    public static boolean isUnderFeetColumn(int feetX, int feetY, int feetZ, int blockX, int blockY, int blockZ) {
+        return feetX == blockX && feetZ == blockZ && blockY <= feetY;
+    }
+
     /** Cover blocks above stone, highest Y first, for top-down mining. */
     public static java.util.List<Pos> soilCoversTopDown(BlockReader live, Pos stone, int searchTop) {
         java.util.List<Pos> covers = new java.util.ArrayList<>();
@@ -357,6 +362,9 @@ public final class Digging implements Clearance {
                     if (!minable.contains(type)) {
                         continue;
                     }
+                    if (isUnderFeetColumn(feet.x(), feet.y(), feet.z(), x, y, z)) {
+                        continue;
+                    }
                     Pos block = new Pos(x, y, z);
                     if (!dev.minegoon.world.MiningReach.canMine(live, feet, block)) {
                         continue;
@@ -382,7 +390,7 @@ public final class Digging implements Clearance {
     }
 
     public static java.util.List<Pos> adjacentExposedShallowStones(BlockReader live, Pos mined, int maxBelowMined,
-                                                                  java.util.Set<Material> minable) {
+                                                                  java.util.Set<Material> minable, Pos feet) {
         java.util.List<Pos> neighbors = new java.util.ArrayList<>();
         for (int[] d : new int[][] {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}}) {
             int x = mined.x() + d[0];
@@ -393,6 +401,9 @@ public final class Digging implements Clearance {
             }
             Material type = live.type(x, y, z);
             if (!minable.contains(type) || !SHALLOW_STONE.contains(type)) {
+                continue;
+            }
+            if (isUnderFeetColumn(feet.x(), feet.y(), feet.z(), x, y, z)) {
                 continue;
             }
             if (!stoneExposedAt(live, x, y, z) || floodsIfOpened(live, x, y, z)) {

@@ -1058,9 +1058,13 @@ public final class Gatherer {
         boolean gained = true;
         if (count(step.item()) < target) {
             Set<Material> stillMinable = body.main().call(() -> harvestTargets(step));
+            Pos stand = mover.feet();
             List<Pos> vein = body.main().call(() -> Digging.adjacentExposedShallowStones(body.live(), stone,
-                Digging.SHALLOW_STONE_MAX_BELOW_FEET, stillMinable));
+                Digging.SHALLOW_STONE_MAX_BELOW_FEET, stillMinable, stand));
             for (Pos next : vein) {
+                if (Digging.isUnderFeetColumn(stand.x(), stand.y(), stand.z(), next.x(), next.y(), next.z())) {
+                    continue;
+                }
                 if (!skipped.contains(next)) {
                     mineGatherBlockInPlace(step, stillMinable, skipped, checkpoint, watch, search, next);
                     if (count(step.item()) >= target) {

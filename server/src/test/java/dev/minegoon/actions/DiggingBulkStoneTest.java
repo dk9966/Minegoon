@@ -1,6 +1,7 @@
 package dev.minegoon.actions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.minegoon.world.BlockReader;
@@ -13,6 +14,15 @@ import org.junit.jupiter.api.Test;
 class DiggingBulkStoneTest {
 
     @Test
+    void reachableExposedSkipsFloorUnderFeet() {
+        BlockReader world = flatStoneFloor();
+        Pos feet = new Pos(0, 64, 0);
+        Set<Material> minable = EnumSet.of(Material.STONE);
+        var blocks = Digging.reachableExposedGatherBlocks(world, feet, minable);
+        assertFalse(blocks.stream().anyMatch(p -> p.x() == 0 && p.y() == 63 && p.z() == 0));
+    }
+
+    @Test
     void reachableExposedListsContiguousStoneInReach() {
         BlockReader world = stubWorld();
         Pos feet = new Pos(0, 64, 0);
@@ -21,6 +31,28 @@ class DiggingBulkStoneTest {
         assertEquals(2, blocks.size());
         assertTrue(blocks.stream().anyMatch(p -> p.x() == 1 && p.y() == 64 && p.z() == 0));
         assertTrue(blocks.stream().anyMatch(p -> p.x() == 2 && p.y() == 64 && p.z() == 0));
+    }
+
+    private static BlockReader flatStoneFloor() {
+        return new BlockReader() {
+            @Override
+            public String world() {
+                return "test";
+            }
+
+            @Override
+            public Material type(int x, int y, int z) {
+                if (y == 63 && Math.abs(x) <= 3 && Math.abs(z) <= 3) {
+                    return Material.STONE;
+                }
+                return Material.AIR;
+            }
+
+            @Override
+            public org.bukkit.block.data.BlockData data(int x, int y, int z) {
+                return type(x, y, z).createBlockData();
+            }
+        };
     }
 
     private static BlockReader stubWorld() {

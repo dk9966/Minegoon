@@ -1,6 +1,7 @@
 package dev.minegoon.trips;
 
 import dev.minegoon.spawn.FakePlayer;
+import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.Terrain;
 import dev.minegoon.world.path.CaveSafety;
@@ -31,10 +32,49 @@ public final class CombatMoves {
         int z = (int) Math.floor(at.getZ() + dz / length * PROBE);
         int y = at.getBlockY();
         World world = self.getWorld();
-        if (lavaOrHarmfulBeside(world, x, y, z)) {
+        if (!combatStepClearOfLava(BlockReader.live(world), at.getBlockX(), y, at.getBlockZ(), x, y, z)) {
             return false;
         }
         return firmLanding(world, x, y, z);
+    }
+
+    /**
+     * Combat steps may stay in or move to cells at least as far from lava as now,
+     * but never into lava or closer to it.
+     */
+    public static boolean combatStepClearOfLava(BlockReader live, int fromX, int fromY, int fromZ, int toX, int toY,
+                                               int toZ) {
+        Material feet = live.type(toX, toY, toZ);
+        Material head = live.type(toX, toY + 1, toZ);
+        if (feet == Material.LAVA || head == Material.LAVA || Blocks.harmful(feet) || Blocks.harmful(head)) {
+            return false;
+        }
+        if (fromX == toX && fromY == toY && fromZ == toZ) {
+            return true;
+        }
+        double from = nearestLavaDistance(live, fromX, fromY, fromZ);
+        double to = nearestLavaDistance(live, toX, toY, toZ);
+        if (from == Double.POSITIVE_INFINITY) {
+            return true;
+        }
+        return to >= from;
+    }
+
+    static double nearestLavaDistance(BlockReader live, int x, int y, int z) {
+        double best = Double.POSITIVE_INFINITY;
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    Material type = live.type(x + dx, y + dy, z + dz);
+                    if (type != Material.LAVA) {
+                        continue;
+                    }
+                    double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    best = Math.min(best, dist);
+                }
+            }
+        }
+        return best;
     }
 
     /** Combat strafe and retreat must not enter lava or stand on a block over lava. */
