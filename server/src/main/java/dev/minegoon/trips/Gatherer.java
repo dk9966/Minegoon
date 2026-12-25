@@ -1627,9 +1627,11 @@ public final class Gatherer {
         if (!wantsSurfaceLogs(step)) {
             return true;
         }
-        Pos log = candidate.pos();
-        Pos feet = mover.feet();
-        return body.main().call(() -> LogGatherReachPolicy.acceptableLogGatherCandidate(body.live(), feet, log));
+        return body.main().call(() -> {
+            Pos seen = candidate.pos();
+            Pos trunkFoot = foot(seen);
+            return LogGatherReachPolicy.acceptableLogGatherCandidate(body.live(), seen, trunkFoot);
+        });
     }
 
     private void maybeReplenishStonePickForIron(Step.Gather step, int gatherTarget) {
