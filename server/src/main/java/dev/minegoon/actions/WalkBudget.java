@@ -16,6 +16,8 @@ public final class WalkBudget {
     public static final long GATHER_STAND_POCKET_STALL_MS = 8_000;
     public static final long FORAGE_CHASE_WALK_MS = 12_000;
     public static final long FORAGE_CHASE_POCKET_STALL_MS = 8_000;
+    public static final long HUNT_ROAM_WALK_MS = 20_000;
+    public static final long HUNT_ROAM_POCKET_STALL_MS = 12_000;
     public static final long PICKUP_WALK_MS = 12_000;
     public static final long PICKUP_POCKET_STALL_MS = 10_000;
     public static final int POCKET_RADIUS_SQ = 8 * 8;
@@ -42,6 +44,11 @@ public final class WalkBudget {
     /** Hunting chase during {@link dev.minegoon.trips.Gatherer#forage}. */
     public static Checkpoint forageChase(Checkpoint outer, Pos target, Supplier<Pos> feet) {
         return toward(outer, target, feet, WalkProgressGuard.forageChase(feet.get(), target));
+    }
+
+    /** Animal roam moves during {@link dev.minegoon.trips.Gatherer#hunt}. */
+    public static Checkpoint huntRoam(Checkpoint outer, Pos anchor, Supplier<Pos> feet) {
+        return toward(outer, anchor, feet, WalkProgressGuard.huntRoam(feet.get(), anchor));
     }
 
     /** Chasing a drop on the ground; abandon unreachable items quickly. */

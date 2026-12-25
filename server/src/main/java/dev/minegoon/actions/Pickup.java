@@ -53,6 +53,13 @@ public final class Pickup {
         return collect(center, radius, checkpoint, null);
     }
 
+    /**
+     * Picks up drops near a block just mined without widening search to {@link #MIN_HORIZONTAL_RADIUS}.
+     */
+    public int collectNear(Pos center, double radius, Checkpoint checkpoint) {
+        return collect(center, radius, checkpoint, null, new HashSet<>(), DROP_ABOVE, DROP_BELOW, radius);
+    }
+
     public int collect(Pos center, double radius, Checkpoint checkpoint, ItemSet prefer) {
         return collect(center, radius, checkpoint, prefer, new HashSet<>(), DROP_ABOVE, DROP_BELOW,
             MIN_HORIZONTAL_RADIUS);

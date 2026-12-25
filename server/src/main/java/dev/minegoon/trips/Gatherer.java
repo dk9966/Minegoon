@@ -144,6 +144,10 @@ public final class Gatherer {
             try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
+            if (gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search)) {
+                minedSinceLook++;
+                continue;
+            }
             if (gatherHorizontalStonePocket(step, target, minable, skipped, checkpoint, watch, search)) {
                 minedSinceLook++;
                 continue;
@@ -273,6 +277,50 @@ public final class Gatherer {
     /**
      * Mines every exposed stone/cobble within reach from the current stand, without walking per block.
      */
+    private boolean gatherBulkCobbleEntry(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
+                                          Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search) {
+        if (!BulkCobbleEntryTunnel.applies(target, minable)) {
+            return false;
+        }
+        boolean nearStone = body.main().call(() -> BulkCobbleEntryTunnel.stoneBesideOrUnder(body.live(),
+            Pos.standing(body.player().getLocation()), minable));
+        if (!nearStone) {
+            return false;
+        }
+        int[] heading = body.main().call(() -> BulkCobbleEntryTunnel.tunnelHeading(body.live(),
+            Pos.standing(body.player().getLocation()), minable));
+        if (heading == null) {
+            return false;
+        }
+        boolean minedAny = false;
+        for (int drop = 0; drop < 2 && count(step.item()) < target; drop++) {
+            if (mover.digDown()) {
+                minedAny = true;
+                search.found();
+            }
+        }
+        int dirX = heading[0];
+        int dirZ = heading[1];
+        for (int slice = 0; slice < BulkCobbleEntryTunnel.DEFAULT_SLICES && count(step.item()) < target; slice++) {
+            checkpoint.check();
+            List<Pos> faces = body.main().call(() -> BulkCobbleEntryTunnel.forwardSlice(body.live(),
+                Pos.standing(body.player().getLocation()), dirX, dirZ, minable));
+            for (Pos block : faces) {
+                if (mineGatherBlockInPlace(step, minable, skipped, checkpoint, watch, search, block)) {
+                    minedAny = true;
+                }
+            }
+            if (count(step.item()) >= target) {
+                return true;
+            }
+            Pos next = mover.feet().offset(dirX, 0, dirZ);
+            if (!mover.stepTo(next)) {
+                break;
+            }
+        }
+        return minedAny;
+    }
+
     private boolean gatherHorizontalStonePocket(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
                                                 Checkpoint checkpoint, GatherProgressWatch watch,
                                                 Prospector.Search search) {
@@ -769,8 +817,16 @@ public final class Gatherer {
                 if (step.item().contains(Material.STRING) && climbForSpiders(retreat)) {
                     continue;
                 }
-                maybeBreakForageRoamStall(roamGuard, search, retreat);
-                search.next(retreat);
+                Pos roamAnchor = mover.feet();
+                Checkpoint roamWalk = WalkBudget.huntRoam(retreat, roamAnchor, mover::feet);
+                maybeBreakForageRoamStall(roamGuard, search, roamWalk);
+                try {
+                    search.next(roamWalk);
+                } catch (WalkBudget.WalkStall stalled) {
+                    roamGuard.resetStallClock(System.currentTimeMillis());
+                    maybeBreakForageRoamStall(roamGuard, search, roamWalk);
+                }
+                roamGuard.note(mover.feet());
                 continue;
             }
             Pos fell = chase(prey.getFirst(), retreat);

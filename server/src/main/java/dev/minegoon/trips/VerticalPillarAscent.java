@@ -8,6 +8,7 @@ import dev.minegoon.actions.Pickup;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.BuildingBlocks;
+import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,6 +55,9 @@ public final class VerticalPillarAscent {
         Pos start = mover.feet();
         LOG.info("pillar ascent started at " + start + " toward y>=" + (targetY - 2));
         try {
+            if (!moveToDryColumn(mover, body, bias, checkpoint)) {
+                return false;
+            }
             if (!ensureBuildingBlocks(mover, miner, pickup, body, checkpoint)) {
                 return false;
             }
@@ -80,7 +84,7 @@ public final class VerticalPillarAscent {
                     if (!miner.mine(cell).confirmed()) {
                         return false;
                     }
-                    pickup.collect(cell, 4, checkpoint);
+                    pickup.collectNear(cell, 2, checkpoint);
                 }
                 if (plan.pillar() && !pillarUp(mover, body, miner, pickup, bias, checkpoint)) {
                     return false;
@@ -136,9 +140,49 @@ public final class VerticalPillarAscent {
             if (!miner.mine(cell).confirmed()) {
                 continue;
             }
-            pickup.collect(cell, 4, checkpoint);
+            pickup.collectNear(cell, 2, checkpoint);
         }
         return body.main().call(() -> BuildingBlocks.countInInventory(body.player()) > 0);
+    }
+
+    private static boolean moveToDryColumn(Mover mover, Body body, Pos bias, Checkpoint checkpoint) {
+        DryColumn plan = body.main().call(() -> planDryColumn(body, bias));
+        if (plan.dryStand() == null) {
+            return false;
+        }
+        if (!plan.needsMove()) {
+            return true;
+        }
+        Pos dry = plan.dryStand();
+        if (mover.stepTo(dry)) {
+            return true;
+        }
+        return mover.walk(Goal.near(dry, 1), checkpoint);
+    }
+
+    private static DryColumn planDryColumn(Body body, Pos bias) {
+        BlockReader live = body.live();
+        Pos feet = Pos.standing(body.player().getLocation());
+        if (PillarColumnSafety.dryStand(live, feet)) {
+            return new DryColumn(feet, false);
+        }
+        Pos dry = PillarColumnSafety.nearestDryStand(live, feet, 8);
+        if (dry == null) {
+            for (int[] dir : HomecomingAscent.orderedHeadings(live, feet, bias)) {
+                Pos aside = feet.offset(dir[0], 0, dir[1]);
+                if (PillarColumnSafety.dryStand(live, aside)) {
+                    dry = aside;
+                    break;
+                }
+            }
+        }
+        if (dry == null) {
+            return new DryColumn(null, false);
+        }
+        return new DryColumn(dry, !dry.equals(feet));
+    }
+
+    private record DryColumn(Pos dryStand, boolean needsMove) {
     }
 
     static boolean needsWallStock(Body body) {
@@ -252,6 +296,9 @@ public final class VerticalPillarAscent {
     }
 
     private static boolean canPillarHere(BlockReader live, Pos feet, Player player) {
+        if (!PillarColumnSafety.dryStand(live, feet)) {
+            return false;
+        }
         if (!Blocks.ground(live.type(feet.x(), feet.y() - 1, feet.z()))) {
             return false;
         }
@@ -282,6 +329,9 @@ public final class VerticalPillarAscent {
     }
 
     private static boolean safeColumn(BlockReader live, Pos stand) {
+        if (!PillarColumnSafety.dryStand(live, stand)) {
+            return false;
+        }
         if (!Blocks.ground(live.type(stand.x(), stand.y() - 1, stand.z()))) {
             return false;
         }

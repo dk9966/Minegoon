@@ -444,6 +444,12 @@ public final class Homecoming {
                     continue;
                 }
             }
+            if (feet.y() < 20 && feet.y() < aimY - 2) {
+                int climbAim = Math.max(aimY + 2, feet.y() + 32);
+                if (digTowardSurface(climbAim, aimHoriz)) {
+                    continue;
+                }
+            }
             boolean walked = mover.walk(Goal.near(aimHoriz, ARRIVED - 0.5), homeward);
             if (within(player, fallback, ARRIVED)) {
                 return target;

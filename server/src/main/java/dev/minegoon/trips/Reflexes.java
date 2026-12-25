@@ -21,6 +21,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.Creeper;
+import org.bukkit.entity.Enderman;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
@@ -44,6 +45,7 @@ public final class Reflexes {
     private static final Controls TREAD = new Controls(0, 0, true, false);
     private static final double FIGHT_RANGE = 3;
     private static final double THREAT_RANGE = 5;
+    private static final double CAVE_THREAT_RANGE = 4;
     private static final double RANGED_FIGHT_RANGE = 5.5;
     private static final float READY = 0.9f;
     /** Falls shorter than this far (with no steep drop ahead) skip a water clutch. */
@@ -116,6 +118,7 @@ public final class Reflexes {
             return;
         }
         if (fighting.getAsBoolean() || retaliateTicks > 0) {
+            eat(player, eatWhileThreatened(player));
             fight(player);
             if (fighting.getAsBoolean()) {
                 return;
@@ -132,6 +135,30 @@ public final class Reflexes {
      * Hurt, it eats whenever there is room, since health comes back fastest on
      * a full bar. Otherwise it waits until the next bite fits whole.
      */
+    static int eatWhileThreatened(Player player) {
+        return eatThresholdFor(Vitals.of(player), caveMeleeThreat(player, CAVE_THREAT_RANGE), Food.bite(player));
+    }
+
+    static int eatThresholdFor(Vitals vitals, boolean caveThreat, int biteRoom) {
+        if (vitals.lowHealth() || caveThreat) {
+            return Vitals.FULL;
+        }
+        if (vitals.food() < Vitals.REGENERATES_AT && vitals.carried() > 0) {
+            return Vitals.REGENERATES_AT;
+        }
+        return Vitals.FULL + 1 - biteRoom;
+    }
+
+  /** Skeleton or enderman close enough to trade hits during a cave trip. */
+    static boolean caveMeleeThreat(Player player, double range) {
+        org.bukkit.World world = player.getWorld();
+        return player.getNearbyEntities(range, range, range).stream()
+            .filter(entity -> entity.getWorld().equals(world))
+            .filter(entity -> entity instanceof Enderman || entity instanceof AbstractSkeleton)
+            .filter(entity -> Bestiary.hostileTo(player, entity))
+            .anyMatch(entity -> reach((LivingEntity) entity, player) <= range);
+    }
+
     private static int eatBelow(Player player) {
         Vitals vitals = Vitals.of(player);
         if (vitals.hurt()) {
@@ -362,7 +389,16 @@ public final class Reflexes {
     }
 
     private void fight(Player player) {
-        double reach = recentlyHurt(player) || nearbyThreat(player) ? RANGED_FIGHT_RANGE : THREAT_RANGE;
+        double reach = recentlyHurt(player) || nearbyThreat(player) || caveMeleeThreat(player, CAVE_THREAT_RANGE)
+            ? RANGED_FIGHT_RANGE : THREAT_RANGE;
+        Enderman enderman = nearestEnderman(player, CAVE_THREAT_RANGE);
+        if (enderman != null && player.getInventory().getItemInOffHand().getType() == Material.SHIELD) {
+            Look.at(player, enderman.getBoundingBox().getCenter().toLocation(player.getWorld()));
+            if (Fighter.raiseShield(player)) {
+                helper.override(CombatMoves.guard(player, new Controls(0.35f, 0, false, false)));
+                return;
+            }
+        }
         AbstractSkeleton archer = nearestArcher(player, reach + 2);
         if (archer != null && reach(archer, player) > FIGHT_RANGE
             && player.getInventory().getItemInOffHand().getType() == Material.SHIELD) {
@@ -419,6 +455,16 @@ public final class Reflexes {
     private static boolean huntingMe(Player self, LivingEntity entity) {
         return entity instanceof org.bukkit.entity.Mob mob && mob.getTarget() != null
             && mob.getTarget().getUniqueId().equals(self.getUniqueId());
+    }
+
+    private static Enderman nearestEnderman(Player player, double radius) {
+        return player.getNearbyEntities(radius, radius, radius).stream()
+            .filter(entity -> entity instanceof Enderman em && !em.isDead())
+            .map(Enderman.class::cast)
+            .filter(em -> Bestiary.hostileTo(player, em))
+            .filter(em -> huntingMe(player, em) || reach(em, player) <= CAVE_THREAT_RANGE)
+            .min(Comparator.comparingDouble(em -> reach(em, player)))
+            .orElse(null);
     }
 
     private static AbstractSkeleton nearestArcher(Player player, double radius) {

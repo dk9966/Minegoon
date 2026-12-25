@@ -57,6 +57,11 @@ final class WalkProgressGuard {
             System::currentTimeMillis);
     }
 
+    static WalkProgressGuard huntRoam(Pos startFeet, Pos anchor) {
+        return new WalkProgressGuard(startFeet, anchor, WalkBudget.HUNT_ROAM_WALK_MS,
+            WalkBudget.HUNT_ROAM_POCKET_STALL_MS, System::currentTimeMillis);
+    }
+
     void check(Pos feet, Pos target) {
         long now = clock.getAsLong();
         if (now > hardDeadlineMs) {

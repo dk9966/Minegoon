@@ -10,6 +10,9 @@ import org.bukkit.Material;
 /** Detects animal search loops that stop moving on one shore patch. */
 public final class ForageRoamGuard {
 
+    /** Ignore sub-block pathing jitter when deciding the roam is stuck. */
+    private static final int MEANINGFUL_MOVE_SQ = 4 * 4;
+
     private Pos last;
     private long stillSinceMs = System.currentTimeMillis();
 
@@ -18,10 +21,16 @@ public final class ForageRoamGuard {
     }
 
     void noteAt(Pos feet, long nowMs) {
-        if (last == null || !last.equals(feet)) {
+        if (last == null || horizontalMoveSq(last, feet) >= MEANINGFUL_MOVE_SQ) {
             last = feet;
             stillSinceMs = nowMs;
         }
+    }
+
+    private static int horizontalMoveSq(Pos from, Pos to) {
+        int dx = to.x() - from.x();
+        int dz = to.z() - from.z();
+        return dx * dx + dz * dz;
     }
 
     public boolean stalled(long nowMs, long maxStillMs) {
