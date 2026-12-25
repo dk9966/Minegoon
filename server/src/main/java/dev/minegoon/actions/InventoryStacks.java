@@ -2,6 +2,7 @@ package dev.minegoon.actions;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -31,6 +32,16 @@ public final class InventoryStacks {
         return placeUnitsSpreading(wrap(inventory), preferredSlot, material, count, damage);
     }
 
+    /**
+     * Like {@link #placeUnitsSpreading} but never fills slots listed in {@code reservedExceptPreferred}
+     * except {@code preferredSlot}. Overflow uses only unreserved empty slots.
+     */
+    public static int placeUnitsRespectingReserved(PlayerInventory inventory, int preferredSlot, Material material,
+                                                   int count, int damage, Set<Integer> reservedExceptPreferred) {
+        return placeUnitsRespectingReserved(wrap(inventory), preferredSlot, material, count, damage,
+            reservedExceptPreferred);
+    }
+
     static void placeSpreading(Slots inventory, int slot, ItemStack stack) {
         if (stack == null || stack.getType().isAir()) {
             inventory.set(slot, null);
@@ -41,30 +52,59 @@ public final class InventoryStacks {
     }
 
     static int placeUnitsSpreading(Slots inventory, int preferredSlot, Material material, int count, int damage) {
+        return placeUnitsRespectingReserved(inventory, preferredSlot, material, count, damage, Set.of());
+    }
+
+    static int placeUnitsRespectingReserved(Slots inventory, int preferredSlot, Material material, int count,
+                                            int damage, Set<Integer> reserved) {
         if (material.isAir() || count <= 0) {
             return 0;
         }
-        ItemStack one = new ItemStack(material, 1);
-        if (damage > 0 && one.getItemMeta() instanceof Damageable damageable) {
+        ItemStack prototype = new ItemStack(material, 1);
+        if (damage > 0 && prototype.getItemMeta() instanceof Damageable damageable) {
             damageable.setDamage(damage);
-            one.setItemMeta(damageable);
+            prototype.setItemMeta(damageable);
         }
         int max = material.getMaxStackSize();
         int left = count;
         int placed = 0;
-        for (int slot = preferredSlot; slot < inventory.size() && left > 0; slot++) {
-            ItemStack existing = inventory.get(slot);
-            if (existing != null && !existing.getType().isAir()) {
-                continue;
+        if (empty(inventory, preferredSlot)) {
+            int portion = Math.min(left, max);
+            inventory.set(preferredSlot, prototype.asQuantity(portion));
+            left -= portion;
+            placed += portion;
+        }
+        while (left > 0) {
+            int slot = firstEmptyUnreserved(inventory, reserved);
+            if (slot < 0) {
+                break;
             }
             int portion = Math.min(left, max);
-            ItemStack stack = one.clone();
-            stack.setAmount(portion);
-            inventory.set(slot, stack);
+            inventory.set(slot, prototype.asQuantity(portion));
             left -= portion;
             placed += portion;
         }
         return placed;
+    }
+
+    private static boolean empty(Slots inventory, int slot) {
+        if (slot < 0 || slot >= inventory.size()) {
+            return false;
+        }
+        ItemStack existing = inventory.get(slot);
+        return existing == null || existing.getType().isAir();
+    }
+
+    private static int firstEmptyUnreserved(Slots inventory, Set<Integer> reserved) {
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            if (reserved.contains(slot)) {
+                continue;
+            }
+            if (empty(inventory, slot)) {
+                return slot;
+            }
+        }
+        return -1;
     }
 
     private static Slots wrap(PlayerInventory inventory) {

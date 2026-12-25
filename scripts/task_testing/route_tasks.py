@@ -59,6 +59,44 @@ def alias_item(item: str) -> str:
     return ITEM_ALIASES.get(item, item)
 
 
+_UNSTACKABLE_SUFFIXES = (
+    "_pickaxe",
+    "_sword",
+    "_axe",
+    "_shovel",
+    "_hoe",
+    "_bucket",
+)
+_UNSTACKABLE_EXACT = frozenset(
+    {
+        "shield",
+        "bow",
+        "crossbow",
+        "trident",
+        "fishing_rod",
+        "flint_and_steel",
+        "shears",
+        "carrot_on_a_stick",
+        "warped_fungus_on_a_stick",
+        "elytra",
+    }
+)
+
+
+def is_unstackable_item(item_id: str) -> bool:
+    if item_id in _UNSTACKABLE_EXACT:
+        return True
+    if item_id.endswith("_boat") or item_id.endswith("_chest_boat"):
+        return True
+    if item_id.endswith(("_helmet", "_chestplate", "_leggings", "_boots")):
+        return True
+    return any(item_id.endswith(suffix) for suffix in _UNSTACKABLE_SUFFIXES)
+
+
+def max_stack_size(item_id: str) -> int:
+    return 1 if is_unstackable_item(item_id) else 64
+
+
 def parse_done_spec(done: str) -> dict[str, Any]:
     """Describe a non-inventory done condition so the goal check can verify it."""
     text = done.replace("minecraft:", "").lower().strip()
@@ -122,6 +160,26 @@ def route_state_to_setup(state: dict[str, Any], *, lane_dimension: str) -> dict[
     """Convert route-plans state block to catalog isolate.setup / trip-setup."""
     inventory: dict[str, Any] = {"slots": []}
     armor: dict[str, Any] = {}
+    used_slots: set[int] = set()
+    next_slot = 0
+
+    def take_slot(preferred: int) -> int:
+        nonlocal next_slot
+        slot = max(preferred, next_slot)
+        while slot in used_slots:
+            slot += 1
+        if slot > 35:
+            raise ValueError(f"no free inventory slot for item at preferred {preferred}")
+        used_slots.add(slot)
+        next_slot = slot + 1
+        return slot
+
+    def append_slot_row(index: int, item_id: str, amount: int, damage: int | None) -> None:
+        row: dict[str, Any] = {"index": index, "item": item_id, "count": amount}
+        if damage is not None:
+            row["damage"] = damage
+        inventory["slots"].append(row)
+
     for entry in state.get("items") or []:
         item_id = alias_item(str(entry["id"]).replace("minecraft:", ""))
         count = int(entry.get("count", 1))
@@ -130,15 +188,21 @@ def route_state_to_setup(state: dict[str, Any], *, lane_dimension: str) -> dict[
         if entry.get("durability_pct") is not None:
             damage = 0  # full durability; plugin treats missing as fresh
         if slot_key in HOTBAR or slot_key in INV:
-            idx = HOTBAR.get(slot_key, INV.get(slot_key))
-            row: dict[str, Any] = {"index": idx, "item": item_id, "count": count}
-            if damage is not None:
-                row["damage"] = damage
-            inventory["slots"].append(row)
+            preferred = HOTBAR.get(slot_key, INV.get(slot_key))
+            if is_unstackable_item(item_id):
+                for _ in range(count):
+                    append_slot_row(take_slot(preferred), item_id, 1, damage)
+            else:
+                stack_max = max_stack_size(item_id)
+                remaining = count
+                while remaining > 0:
+                    portion = min(remaining, stack_max)
+                    append_slot_row(take_slot(preferred), item_id, portion, damage)
+                    remaining -= portion
         elif slot_key in ARMOR:
             armor[ARMOR[slot_key]] = item_id if count == 1 else {"item": item_id, "count": count}
         else:
-            inventory["slots"].append({"index": 0, "item": item_id, "count": count})
+            append_slot_row(take_slot(0), item_id, count, damage)
 
     if armor:
         inventory["armor"] = armor

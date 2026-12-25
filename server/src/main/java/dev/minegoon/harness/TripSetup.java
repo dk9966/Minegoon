@@ -16,8 +16,10 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
 import org.bukkit.Location;
@@ -253,8 +255,13 @@ public final class TripSetup {
             errors.addAll(wearArmor(inv, inventory.getAsJsonObject("armor")));
         }
         if (inventory.has("slots")) {
-            for (JsonElement element : inventory.getAsJsonArray("slots")) {
-                errors.addAll(setSlot(inv, element.getAsJsonObject()));
+            JsonArray slotSpecs = inventory.getAsJsonArray("slots");
+            Set<Integer> reserved = new HashSet<>();
+            for (JsonElement element : slotSpecs) {
+                reserved.add(element.getAsJsonObject().get("index").getAsInt());
+            }
+            for (JsonElement element : slotSpecs) {
+                errors.addAll(setSlot(inv, element.getAsJsonObject(), reserved));
             }
         }
         if (inventory.has("held_slot")) {
@@ -293,7 +300,7 @@ public final class TripSetup {
         }
     }
 
-    private static List<String> setSlot(PlayerInventory inv, JsonObject slot) {
+    private static List<String> setSlot(PlayerInventory inv, JsonObject slot, Set<Integer> reservedSlots) {
         List<String> errors = new ArrayList<>();
         int index = slot.get("index").getAsInt();
         if (index < 0 || index > 35) {
@@ -302,15 +309,23 @@ public final class TripSetup {
         }
         ItemStack stack = stackFrom(slot, errors, "slot " + index);
         if (stack != null) {
+            int damage = stack.getItemMeta() instanceof Damageable damageable ? damageable.getDamage() : 0;
             if (stack.getAmount() > stack.getMaxStackSize()) {
-                int placed = InventoryStacks.placeUnitsSpreading(inv, index, stack.getType(), stack.getAmount(),
-                    stack.getItemMeta() instanceof Damageable damageable ? damageable.getDamage() : 0);
+                int placed = InventoryStacks.placeUnitsRespectingReserved(inv, index, stack.getType(),
+                    stack.getAmount(), damage, reservedSlots);
+                if (placed < stack.getAmount()) {
+                    errors.add("slot " + index + ": only placed " + placed + " of " + stack.getAmount() + " "
+                        + stack.getType().getKey().value());
+                }
+            } else if (stack.getAmount() > 1 && stack.getMaxStackSize() == 1) {
+                int placed = InventoryStacks.placeUnitsRespectingReserved(inv, index, stack.getType(),
+                    stack.getAmount(), damage, reservedSlots);
                 if (placed < stack.getAmount()) {
                     errors.add("slot " + index + ": only placed " + placed + " of " + stack.getAmount() + " "
                         + stack.getType().getKey().value());
                 }
             } else {
-                InventoryStacks.placeSpreading(inv, index, stack);
+                inv.setItem(index, stack);
             }
         }
         return errors;

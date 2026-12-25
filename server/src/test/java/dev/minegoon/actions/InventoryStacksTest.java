@@ -1,7 +1,6 @@
 package dev.minegoon.actions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-
 import org.junit.jupiter.api.Test;
 
 class InventoryStacksTest {
@@ -16,4 +15,5 @@ class InventoryStacksTest {
         assertEquals(1, InventoryStacks.spreadSlotCount(64, 64));
         assertEquals(2, InventoryStacks.spreadSlotCount(65, 64));
     }
+
 }
