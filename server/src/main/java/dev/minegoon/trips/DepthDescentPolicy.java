@@ -3,8 +3,8 @@ package dev.minegoon.trips;
 /** Controlled descent to mining depth: short stair legs, never long blind drops. */
 public final class DepthDescentPolicy {
 
-    public static final int STAIR_LEG = 10;
-    public static final int MAX_STAIR_LEG = 12;
+    public static final int STAIR_LEG = 24;
+    public static final int MAX_STAIR_LEG = 24;
     /** Never path a cave walk to a floor more than this far straight below the feet. */
     public static final int MAX_CAVE_WALK_DROP = 14;
     /** Below this feet y, cap how far a single cave walk may drop; at the surface, enter any mouth. */

@@ -70,6 +70,7 @@ public final class Mover {
     private volatile boolean boatless;
     /** A pillar step stalled; replan without pillars for the rest of this walk. */
     private boolean avoidPillar;
+    private int controlledPillarMisses;
     /** {@link dev.minegoon.trips.Gatherer} stone runs: routes must not dig through rock. */
     private boolean fragileStoneGatherWalk;
     private Set<Material> reservedPlaceMaterials = Set.of();
@@ -87,6 +88,14 @@ public final class Mover {
     public void clearRouteMemory() {
         routeMemory.clear();
         avoidPillar = false;
+        controlledPillarMisses = 0;
+    }
+
+    /** Clears pillar-avoid after stock is back, for deliberate 1×1 climbs. */
+    public void clearPlacementPillarAvoid() {
+        avoidPillar = false;
+        routeMemory.setAvoidPillar(false);
+        controlledPillarMisses = 0;
     }
 
     /** Pillars are off for this skill after a pillar step failed on the way. */
@@ -274,7 +283,28 @@ public final class Mover {
 
     /** Jumps and puts a throwaway block underfoot. False when the helper ends up no higher. */
     public boolean pillar() {
+        return attemptPillar(true);
+    }
+
+    /**
+     * One jump-place for {@link dev.minegoon.trips.VerticalPillarAscent}: does not
+     * permanently disable pillars after a single transient miss while blocks remain.
+     */
+    public boolean pillarStep() {
         if (avoidingPillars()) {
+            int blocks = body.main()
+                .call(() -> BuildingBlocks.countInInventory(body.player(), reservedPlaceMaterials));
+            if (blocks >= PillarPolicy.MIN_PLACE_BLOCKS) {
+                clearPlacementPillarAvoid();
+            } else {
+                return false;
+            }
+        }
+        return attemptPillar(false);
+    }
+
+    private boolean attemptPillar(boolean walkPillar) {
+        if (walkPillar && avoidingPillars()) {
             return false;
         }
         Pos feet = settle();
@@ -287,8 +317,7 @@ public final class Mover {
             boolean standable = has(traits(body.live(), underfoot), STANDABLE);
             if (!EmergencyPillar.canAttempt(player, reservedPlaceMaterials, avoidingPillars(), standable)) {
                 if (BuildingBlocks.countInInventory(player, reservedPlaceMaterials) < PillarPolicy.MIN_PLACE_BLOCKS) {
-                    routeMemory.setAvoidPillar(true);
-                    avoidPillar = true;
+                    lockPillarAvoid();
                 }
                 return false;
             }
@@ -300,10 +329,20 @@ public final class Mover {
         boolean rose = follow(new Step(Move.PILLAR, feet, feet.offset(0, 1, 0), Costs.JUMP + Costs.PLACE, true))
             && settle().y() > feet.y();
         if (!rose) {
-            routeMemory.setAvoidPillar(true);
-            avoidPillar = true;
+            int blocks = body.main()
+                .call(() -> BuildingBlocks.countInInventory(body.player(), reservedPlaceMaterials));
+            if (walkPillar || PillarAvoidPolicy.lockAfterControlledMiss(++controlledPillarMisses, blocks)) {
+                lockPillarAvoid();
+            }
+        } else {
+            controlledPillarMisses = 0;
         }
         return rose;
+    }
+
+    private void lockPillarAvoid() {
+        routeMemory.setAvoidPillar(true);
+        avoidPillar = true;
     }
 
     public Pos feet() {

@@ -41,7 +41,7 @@ public final class DepthDescent {
                     + mover.feet());
             }
             if (mineDescent) {
-                if (!committedDescentStep(search, targetY, outer)) {
+                if (!stairLeg(targetY, outer)) {
                     throw new ActionFailed("blocked descending toward y=" + targetY + " at " + mover.feet());
                 }
                 LOG.info("depth descent (mined) at " + mover.feet() + " toward y<=" + targetY);
@@ -69,14 +69,6 @@ public final class DepthDescent {
             }
             LOG.info("depth descent at " + mover.feet() + " toward y<=" + targetY);
         }
-    }
-
-    private boolean committedDescentStep(Prospector.Search search, int targetY, Checkpoint outer) {
-        int before = mover.feet().y();
-        if (search.tryOneDeeperCaveMove(outer, targetY) && mover.feet().y() < before) {
-            return true;
-        }
-        return stairLeg(targetY, outer);
     }
 
     private boolean stairLeg(int targetY, Checkpoint checkpoint) {

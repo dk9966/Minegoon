@@ -56,9 +56,11 @@ public final class MissionRunner {
         Each turn you call exactly one tool. The helper does it, and you read a receipt: what the game shows
         happened. Receipts are the truth, not what was hoped.
         First write the plan with write_plan. A plan is not the goal said again: it gets the helper from where
-        it stands now, with what it holds now, to the goal. Before writing it, call plan_preview for what the
+        it stands now, with what it holds now, to the goal.         Before writing it, call plan_preview at most once or twice for what the
         player wants (for a set of armor or tools, the shared material is enough) to see every step from the current
-        inventory and where each raw material is found; use inventory or look_around if you need more. Then
+        inventory and where each raw material is found; use inventory or look_around if you need more. For multi-item
+        kit requests (several tools, food, and blocks in one ask), do not chain three separate plan_preview calls —
+        preview once, then call write_plan promptly in the next tool turn. Then
         write stages in order, each with:
         - aim: what the stage achieves, such as "a stone pickaxe and a sword" or "24 diamonds";
         - get: every item the stage gathers, crafts, smelts or hunts, with counts, including tools, fuel, food

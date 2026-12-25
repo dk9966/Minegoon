@@ -7,8 +7,13 @@ import org.junit.jupiter.api.Test;
 class DepthDescentStairLegTest {
 
     @Test
-    void stairLegUsesTenBlocksWhenTwentyEightAboveTarget() {
-        assertEquals(10, DepthDescentPolicy.stairSteps(-28, -54));
+    void stairLegUsesTwentyFourBlocksWhenTwentyEightAboveTarget() {
+        assertEquals(24, DepthDescentPolicy.stairSteps(-28, -54));
+    }
+
+    @Test
+    void stairLegPolicyConstantIsTwentyFour() {
+        assertEquals(24, DepthDescentPolicy.STAIR_LEG);
     }
 
     @Test

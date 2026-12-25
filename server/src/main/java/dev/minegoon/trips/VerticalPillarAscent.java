@@ -9,6 +9,7 @@ import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
 import dev.minegoon.world.BuildingBlocks;
 import dev.minegoon.world.Goal;
+import dev.minegoon.world.path.PillarPolicy;
 import dev.minegoon.world.Pos;
 import dev.minegoon.actions.Digging;
 import java.util.ArrayList;
@@ -63,6 +64,11 @@ public final class VerticalPillarAscent {
         Pos start = mover.feet();
         LOG.info("pillar ascent started at " + start + " toward y>=" + (targetY - 2));
         try {
+            body.main().run(() -> {
+                if (BuildingBlocks.countInInventory(body.player()) >= PillarPolicy.MIN_PLACE_BLOCKS) {
+                    mover.clearPlacementPillarAvoid();
+                }
+            });
             if (!moveToDryColumn(mover, body, bias, checkpoint)) {
                 LOG.info("pillar ascent ended: no dry column from " + start);
                 return false;
@@ -99,11 +105,13 @@ public final class VerticalPillarAscent {
                 }
                 for (Pos cell : plan.breakCells()) {
                     if (!miner.mine(cell).confirmed()) {
+                        LOG.info("pillar ascent ended: mine failed at " + cell);
                         return false;
                     }
                     pickup.collectNear(cell, 2, checkpoint);
                 }
                 if (plan.pillar() && !pillarUp(mover, body, miner, pickup, bias, checkpoint)) {
+                    LOG.info("pillar ascent ended: pillarUp failed at " + mover.feet());
                     return false;
                 }
             }
@@ -126,7 +134,7 @@ public final class VerticalPillarAscent {
                                     Checkpoint checkpoint) {
         for (int attempt = 0; attempt < 3; attempt++) {
             Pos before = mover.feet();
-            if (mover.pillar() && mover.feet().y() > before.y()) {
+            if (mover.pillarStep() && mover.feet().y() > before.y()) {
                 return true;
             }
             if (!ensureBuildingBlocks(mover, miner, pickup, body, checkpoint)) {
@@ -134,9 +142,12 @@ public final class VerticalPillarAscent {
                 if (!retry.sidesteps().isEmpty() && trySidesteps(mover, retry.sidesteps())) {
                     continue;
                 }
+                LOG.info("pillar ascent pillarUp: no building blocks at " + mover.feet());
                 return false;
             }
+            LOG.info("pillar ascent pillarUp: jump-place miss at " + mover.feet() + " attempt " + (attempt + 1));
         }
+        LOG.info("pillar ascent pillarUp: gave up after 3 misses at " + mover.feet());
         return false;
     }
 

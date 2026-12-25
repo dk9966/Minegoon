@@ -73,6 +73,8 @@ public final class Prospector {
     /** How far sideways a way down seen before is worth walking back to. */
     private static final int OPENING_WITHIN = 160;
     private static final int DRY_PASSES = 2;
+    /** Livestock hunts roam farther on dry land before giving up. */
+    private static final int ANIMAL_HUNT_DRY_PASSES = 8;
     /**
      * A search for something that is best below this height is a search for
      * a way under the ground: a big cave, a deep ravine, a cliff. Near spawn
@@ -205,6 +207,10 @@ public final class Prospector {
     private static boolean overworldLivestock(EntityType type) {
         return type == EntityType.COW || type == EntityType.PIG || type == EntityType.SHEEP
             || type == EntityType.CHICKEN || type == EntityType.RABBIT || type == EntityType.GOAT;
+    }
+
+    static int animalHuntDryPassLimit() {
+        return ANIMAL_HUNT_DRY_PASSES;
     }
 
     /** Walks down to {@code targetY} using caves and short stair legs. */
@@ -405,7 +411,7 @@ public final class Prospector {
          * move came up empty {@link #DRY_PASSES} times in a row.
          */
         public void next(Checkpoint checkpoint) {
-            if (dryPasses >= (deep() ? DEEP_DRY_PASSES : DRY_PASSES)) {
+            if (dryPasses >= dryPassLimit()) {
                 dryPasses = 0;
                 throw new Dry("I found no " + what + " after looking from " + places + " places");
             }
@@ -441,6 +447,13 @@ public final class Prospector {
             rung = 0;
             movesOnRung = 0;
             trackPocketMove();
+        }
+
+        private int dryPassLimit() {
+            if (animalHunt) {
+                return ANIMAL_HUNT_DRY_PASSES;
+            }
+            return deep() ? DEEP_DRY_PASSES : DRY_PASSES;
         }
 
         private void trackPocketMove() {

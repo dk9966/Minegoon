@@ -10,8 +10,8 @@ class DepthDescentPolicyTest {
 
     @Test
     void stairLegNeverExceedsMax() {
-        assertEquals(10, DepthDescentPolicy.stairSteps(4, -54));
-        assertEquals(10, DepthDescentPolicy.stairSteps(40, -54));
+        assertEquals(24, DepthDescentPolicy.stairSteps(4, -54));
+        assertEquals(24, DepthDescentPolicy.stairSteps(40, -54));
         assertEquals(12, DepthDescentPolicy.stairSteps(70, 58));
     }
 
