@@ -7,7 +7,7 @@ import org.bukkit.entity.Player;
 public final class MiningReach {
 
     /** Burst-gather pre-filter: only blocks guaranteed inside survival mining distance. */
-    public static final double GATHER_BURST_CENTER_REACH = 4.0;
+    public static final double GATHER_BURST_CENTER_REACH = 3.6;
 
     private MiningReach() {
     }

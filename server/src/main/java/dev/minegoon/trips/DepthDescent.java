@@ -32,8 +32,7 @@ public final class DepthDescent {
         prospector.orders(new SearchOrders(List.of(Way.CAVE, Way.CAVERN), List.of()));
         Prospector.Search search = prospector.depthSearch();
         int moves = 0;
-        int withoutProgress = 0;
-        int lastY = mover.feet().y();
+        DepthDescentProgress progress = new DepthDescentProgress(mover.feet().y());
         boolean mineDescent = false;
         while (mover.feet().y() > targetY) {
             outer.check();
@@ -41,7 +40,6 @@ public final class DepthDescent {
                 throw new ActionFailed("could not reach y=" + targetY + " after " + MAX_MOVES + " moves at "
                     + mover.feet());
             }
-            int beforeY = mover.feet().y();
             if (mineDescent) {
                 if (!committedDescentStep(search, targetY, outer)) {
                     throw new ActionFailed("blocked descending toward y=" + targetY + " at " + mover.feet());
@@ -55,25 +53,18 @@ public final class DepthDescent {
                 if (!stairLeg(targetY, outer)) {
                     throw new ActionFailed(dry.getMessage() + " at " + mover.feet());
                 }
-                withoutProgress = 0;
-                lastY = mover.feet().y();
+                progress.clearStallForMinedMode();
                 mineDescent = true;
                 LOG.info("depth descent stair after dry search at " + mover.feet());
                 continue;
             }
             int afterY = mover.feet().y();
-            if (afterY < beforeY || afterY < lastY) {
-                withoutProgress = 0;
-                lastY = afterY;
-            } else {
-                withoutProgress++;
-            }
-            if (withoutProgress >= DepthDescentPolicy.CAVE_ATTEMPTS_BEFORE_STAIRS) {
+            progress.noteCaveMove(afterY);
+            if (progress.shouldLockMinedDescent()) {
                 if (!stairLeg(targetY, outer)) {
                     throw new ActionFailed("blocked descending toward y=" + targetY + " at " + mover.feet());
                 }
-                withoutProgress = 0;
-                lastY = mover.feet().y();
+                progress.resetStallAfterStairs();
                 mineDescent = true;
             }
             LOG.info("depth descent at " + mover.feet() + " toward y<=" + targetY);

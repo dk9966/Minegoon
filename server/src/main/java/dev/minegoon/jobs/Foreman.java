@@ -1112,6 +1112,9 @@ public final class Foreman {
                 inspector.have(ItemSet.of(Material.FURNACE)))) {
                 continue;
             }
+            if (TripSupplyRules.skipEdibleGoalTripShortfall(task.goal(), items)) {
+                continue;
+            }
             if (task.goal() == Material.STONE_PICKAXE && items.members().stream().anyMatch(Tag.ITEMS_AXES::isTagged)) {
                 continue;
             }

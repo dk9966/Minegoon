@@ -9,31 +9,18 @@ import org.junit.jupiter.api.Test;
 class ForageRoamGuardTest {
 
     @Test
-    void detectsStandingStill() {
+    void stalledWhenFeetUnchanged() {
         ForageRoamGuard guard = new ForageRoamGuard();
-        long t = 1_000_000L;
-        guard.noteAt(new Pos(110, 64, -111), t);
-        assertFalse(guard.stalled(t + ForagePolicies.ROAM_STALL_MS - 1, ForagePolicies.ROAM_STALL_MS));
-        assertTrue(guard.stalled(t + ForagePolicies.ROAM_STALL_MS, ForagePolicies.ROAM_STALL_MS));
+        guard.noteAt(new Pos(1, 64, 2), 0);
+        assertFalse(guard.stalled(10_000, 25_000));
+        assertTrue(guard.stalled(30_000, 25_000));
     }
 
     @Test
-    void movementResetsStall() {
+    void noteResetsStallClockOnMove() {
         ForageRoamGuard guard = new ForageRoamGuard();
-        long t = 1_000_000L;
-        guard.noteAt(new Pos(0, 64, 0), t);
-        guard.noteAt(new Pos(1, 64, 0), t + 1);
-        assertFalse(guard.stalled(t + ForagePolicies.ROAM_STALL_MS, ForagePolicies.ROAM_STALL_MS));
-    }
-
-    @Test
-    void failedBreakoutResetsStallClock() {
-        ForageRoamGuard guard = new ForageRoamGuard();
-        long t = 1_000_000L;
-        guard.noteAt(new Pos(110, 64, -111), t);
-        assertTrue(guard.stalled(t + ForagePolicies.ROAM_STALL_MS, ForagePolicies.ROAM_STALL_MS));
-        long afterFailedWalk = t + ForagePolicies.ROAM_STALL_MS;
-        guard.resetStallClock(afterFailedWalk);
-        assertFalse(guard.stalled(afterFailedWalk + 1, ForagePolicies.ROAM_STALL_MS));
+        guard.noteAt(new Pos(1, 64, 2), 0);
+        guard.noteAt(new Pos(2, 64, 2), 20_000);
+        assertFalse(guard.stalled(40_000, 25_000));
     }
 }

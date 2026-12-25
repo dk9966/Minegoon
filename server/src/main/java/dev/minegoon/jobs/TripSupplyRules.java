@@ -33,4 +33,29 @@ public final class TripSupplyRules {
         }
         return false;
     }
+
+    /**
+     * When the task goal is food, deep-trip packing must not stack extra meat on
+     * top of the hunt the goal already plans for.
+     */
+    public static boolean skipEdibleGoalTripShortfall(Material goal, ItemSet items) {
+        if (goal == null) {
+            return false;
+        }
+        return skipEdibleGoalTripShortfall(ItemSet.key(goal), items.storageKey());
+    }
+
+    static boolean skipEdibleGoalTripShortfall(String goalKey, String packKeys) {
+        if (goalKey == null || packKeys == null || !packedFoodGoal(goalKey)) {
+            return false;
+        }
+        String lower = packKeys.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("beef") || lower.contains("pork") || lower.contains("mutton")
+            || lower.contains("chicken") || lower.contains("cooked");
+    }
+
+    private static boolean packedFoodGoal(String goalKey) {
+        String lower = goalKey.toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("cooked_") || lower.equals("bread") || lower.equals("baked_potato");
+    }
 }

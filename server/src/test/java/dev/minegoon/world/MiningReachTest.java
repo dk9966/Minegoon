@@ -31,8 +31,10 @@ class MiningReachTest {
   void gatherBurstReachTighterThanMiningReach() {
     Pos feet = new Pos(0, 64, 0);
     Pos edge = new Pos(3, 64, 0);
+    Pos barely = new Pos(4, 64, 0);
     Pos beyond = new Pos(5, 64, 0);
     assertTrue(MiningReach.gatherBurstReach(feet, edge));
+    assertFalse(MiningReach.gatherBurstReach(feet, barely));
     assertFalse(MiningReach.gatherBurstReach(feet, beyond));
   }
 

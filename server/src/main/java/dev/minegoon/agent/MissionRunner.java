@@ -83,7 +83,8 @@ public final class MissionRunner {
         over. Players read the plan in chat, so write it in plain words.
         get_items does long work on its own: it plans, gathers, crafts, smelts, and fights for everything an
         item needs, and packs what a dangerous trip takes before it goes. Ask it for the item the player wants,
-        not for the parts, with one exception: when several items need the same material from a long trip, such
+        not for the parts; pass count exactly what done_when asks for (for example 6 cooked_beef when the check
+        says at least 6 — not 10), with one exception: when several items need the same material from a long trip, such
         as diamonds for a set of diamond armor, first ask for all of that material in one call, so the helper
         goes down once, then ask for each item. When several stone tools and a furnace share wood and cobble
         (such as three stone pickaxes, a stone axe, and a furnace), use one get_items that gathers every log and
