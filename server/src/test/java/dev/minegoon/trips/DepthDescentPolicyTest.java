@@ -56,4 +56,18 @@ class DepthDescentPolicyTest {
         assertFalse(DepthDescentPolicy.caveWalkTargetAllowedForDescent(20, 50, 13));
         assertTrue(DepthDescentPolicy.caveWalkTargetAllowedForDescent(20, 18, 13));
     }
+
+    @Test
+    void deepFeetRejectUpwardTargetsEvenWithShallowRecordedFloor() {
+        assertFalse(DepthDescentPolicy.caveWalkTargetAllowedForDescent(-33, 13, 13));
+        assertFalse(DepthDescentPolicy.caveWalkTargetAllowedForDescent(-33, 25, 13));
+        assertTrue(DepthDescentPolicy.caveWalkTargetAllowedForDescent(-33, -30, 13));
+    }
+
+    @Test
+    void forcesMinedStairsWhenDeepAndCaveStalls() {
+        assertTrue(DepthDescentPolicy.shouldForceMinedStairsAfterCave(-30, -30, -30, 1));
+        assertTrue(DepthDescentPolicy.shouldForceMinedStairsAfterCave(-33, -33, -32, 0));
+        assertFalse(DepthDescentPolicy.shouldForceMinedStairsAfterCave(-10, -12, -15, 2));
+    }
 }

@@ -144,6 +144,15 @@ public final class Prospector {
         this.controlledDescentFloorY = descentFloorY;
     }
 
+    /** Pulls the floor down to current feet y; call before choosing or walking to a cave target. */
+    public int touchControlledDescentFloorY() {
+        int y = mover.feet().y();
+        if (y < controlledDescentFloorY) {
+            controlledDescentFloorY = y;
+        }
+        return controlledDescentFloorY;
+    }
+
     public void clearControlledDescentFloorY() {
         this.controlledDescentFloorY = Integer.MAX_VALUE;
     }
@@ -232,7 +241,7 @@ public final class Prospector {
     /** Search profile for mission depth goals: caves first, short stair legs when they end. */
     public Search depthSearch() {
         Find base = orders.over(lessons.apply(knowledge.canonical("diamond"), knowledge.find(List.of("diamond"))));
-        Find find = new Find(List.of(Way.CAVE, Way.CAVERN, Way.PEAK), base.low(), base.high(), base.best(),
+        Find find = new Find(List.of(Way.CAVE, Way.CAVERN), base.low(), base.high(), base.best(),
             base.biomes(), base.visit(), base.trip());
         return new Search("mining depth", find, false, false, false, false, true, false);
     }
@@ -453,6 +462,12 @@ public final class Prospector {
                 trackPocketMove();
                 return;
             }
+            if (controlledDescent) {
+                dryPasses++;
+                rung = 0;
+                movesOnRung = 0;
+                throw new Dry("no deeper cave route from " + mover.feet());
+            }
             frontier(checkpoint, deep(), waterside(), surfaceLogs);
             log.info(who.get() + " looking for " + what + ": new ground at " + mover.feet());
             places++;
@@ -553,7 +568,14 @@ public final class Prospector {
             };
         }
 
+        private void syncDescentFloorIfNeeded() {
+            if (controlledDescent) {
+                Prospector.this.touchControlledDescentFloorY();
+            }
+        }
+
         private boolean move(Way way, Checkpoint checkpoint) {
+            syncDescentFloorIfNeeded();
             return switch (way) {
                 case CLIFF -> walkToFirst(vision.cliffs(TARGETS).stream().map(Vision.Cliff::foot).filter(inland())
                     .toList(), checkpoint);
@@ -612,6 +634,7 @@ public final class Prospector {
          * itself is still over the next ridge.
          */
         private boolean cave(Checkpoint checkpoint) {
+            syncDescentFloorIfNeeded();
             Pos feet = mover.feet();
             if (find.best() != null && feet.y() < find.best() - CAVERN_ABOVE && digging()
                     && tunneler.up(Math.min(find.best(), feet.y() + STAIRS), STAIRS, checkpoint)) {
@@ -687,6 +710,9 @@ public final class Prospector {
 
         /** High ground, while still on the surface. Climbing back out of a hole does not find more ore. */
         private boolean peak(Checkpoint checkpoint) {
+            if (controlledDescent) {
+                return false;
+            }
             Pos feet = mover.feet();
             if (diamondDepth && feet.y() <= DiamondDepthProspectPolicy.DEEPSLATE_DEPTH) {
                 return false;
@@ -711,6 +737,7 @@ public final class Prospector {
             if (shallowCobble) {
                 return false;
             }
+            syncDescentFloorIfNeeded();
             Pos feet = mover.feet();
             if (diamondDepth && !DiamondDepthProspectPolicy.allowCavernClimb(feet.y())) {
                 return dig(checkpoint);
@@ -722,8 +749,8 @@ public final class Prospector {
             int high = Math.max(feet.y(), find.best() + CAVERN_ABOVE);
             if (controlledDescent
                 && Prospector.this.controlledDescentFloorY <= DepthDescentPolicy.DESCENT_UNDERGROUND_BEST_Y) {
-                high = Math.min(high,
-                    Prospector.this.controlledDescentFloorY + DepthDescentPolicy.MAX_CAVE_TARGET_ABOVE_FLOOR);
+                int floor = DepthDescentPolicy.effectiveDescentFloor(Prospector.this.controlledDescentFloorY, feet.y());
+                high = Math.min(high, floor + DepthDescentPolicy.MAX_CAVE_TARGET_ABOVE_FLOOR);
             }
             List<Pos> floors = vision.floors(find.low(), high, at -> nearest(lookouts, at), TARGETS);
             if (shallowIron) {
@@ -855,6 +882,7 @@ public final class Prospector {
         }
 
         private boolean walkToFirst(List<Pos> targets, Checkpoint checkpoint) {
+            syncDescentFloorIfNeeded();
             Pos feet = mover.feet();
             for (Pos target : targets) {
                 if (animalHunt && !HuntRoamLandPolicy.withinAnimalRoamReach(feet, target)) {
@@ -872,7 +900,7 @@ public final class Prospector {
                     ? WalkBudget.gatherTarget(checkpoint, target, mover::feet)
                     : controlledDescent
                     ? WalkBudget.controlledDescentProspect(checkpoint, target, mover::feet,
-                    Prospector.this.controlledDescentFloorY)
+                    Prospector.this::touchControlledDescentFloorY)
                     : WalkBudget.prospect(checkpoint, target, mover::feet);
                 try {
                     if (mover.walk(Goal.near(target, 2), bounded)

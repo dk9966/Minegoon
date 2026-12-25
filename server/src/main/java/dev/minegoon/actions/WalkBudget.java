@@ -1,6 +1,7 @@
 package dev.minegoon.actions;
 
 import dev.minegoon.world.Pos;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 /** Wall-clock and pacing limits so walks cannot run for many minutes. */
@@ -33,16 +34,18 @@ public final class WalkBudget {
 
     /** Controlled depth descent: abort cave walks that climb far above the deepest floor reached. */
     public static Checkpoint controlledDescentProspect(Checkpoint outer, Pos target, Supplier<Pos> feet,
-                                                       int descentFloorY) {
+                                                       IntSupplier descentFloorY) {
         return controlledDescentProspect(outer, target, feet, descentFloorY,
             WalkProgressGuard.prospect(feet.get(), target));
     }
 
-    static Checkpoint controlledDescentProspect(Checkpoint outer, Pos target, Supplier<Pos> feet, int descentFloorY,
-                                                WalkProgressGuard guard) {
+    static Checkpoint controlledDescentProspect(Checkpoint outer, Pos target, Supplier<Pos> feet,
+                                                IntSupplier descentFloorY, WalkProgressGuard guard) {
         return () -> {
             outer.check();
-            if (dev.minegoon.trips.DepthDescentPolicy.caveClimbTooHigh(descentFloorY, feet.get().y())) {
+            int floor = dev.minegoon.trips.DepthDescentPolicy.effectiveDescentFloor(descentFloorY.getAsInt(),
+                feet.get().y());
+            if (dev.minegoon.trips.DepthDescentPolicy.caveClimbTooHigh(floor, feet.get().y())) {
                 throw new WalkStall("cave climb above descent floor");
             }
             guard.check(feet.get(), target);

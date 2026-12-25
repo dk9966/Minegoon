@@ -16,7 +16,7 @@ class ControlledDescentWalkBudgetTest {
         AtomicLong clock = new AtomicLong(0);
         WalkProgressGuard guard = new WalkProgressGuard(feet, target, WalkBudget.PROSPECT_HARD_CAP_MS,
             WalkBudget.POCKET_STALL_MS, clock::get);
-        Checkpoint checkpoint = WalkBudget.controlledDescentProspect(Checkpoint.NONE, target, () -> feet, 13, guard);
+        Checkpoint checkpoint = WalkBudget.controlledDescentProspect(Checkpoint.NONE, target, () -> feet, () -> 13, guard);
         assertDoesNotThrow(checkpoint::check);
         clock.addAndGet(WalkBudget.POCKET_STALL_MS);
         assertThrows(WalkBudget.WalkStall.class, checkpoint::check);
@@ -29,7 +29,7 @@ class ControlledDescentWalkBudgetTest {
         int descentFloorY = 13;
         WalkProgressGuard guard = WalkProgressGuard.prospect(feet, target);
         Checkpoint checkpoint = WalkBudget.controlledDescentProspect(Checkpoint.NONE, target, () -> feet,
-            descentFloorY, guard);
+            () -> descentFloorY, guard);
         assertThrows(WalkBudget.WalkStall.class, checkpoint::check);
     }
 }

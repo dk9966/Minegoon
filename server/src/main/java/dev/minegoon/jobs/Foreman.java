@@ -692,10 +692,14 @@ public final class Foreman {
         if (deferBeefUntilMiningReady(task, job)) {
             return true;
         }
-        if (task.goal() == Material.IRON_INGOT && inTheWorld(job.step())
-            && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
-            && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1
-            && job.step() instanceof Step.Gather) {
+        List<Step> pending = board.jobs(task.id()).stream()
+            .filter(j -> j.status() != Job.Status.DONE)
+            .map(Job::step)
+            .toList();
+        if (IronGatherPreparePolicy.shouldPrependStonePickaxe(task.goal(), job.step(),
+            inspector.have(ItemSet.of(Material.STONE_PICKAXE)),
+            inspector.have(ItemSet.of(Material.IRON_PICKAXE)),
+            pending) && inTheWorld(job.step())) {
             return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
                 "I need a stone pickaxe before mining iron.");
         }
