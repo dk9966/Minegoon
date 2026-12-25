@@ -279,7 +279,10 @@ public final class Gatherer {
         if (!Digging.wantsShallowCobbleGather(step.blocks())) {
             return false;
         }
-        int[] heading = body.main().call(() -> SurfaceStonePocket.tunnelHeading(body.live(), mover.feet(), minable));
+        int[] heading = body.main().call(() -> {
+            Pos feet = Pos.standing(body.player().getLocation());
+            return SurfaceStonePocket.tunnelHeading(body.live(), feet, minable);
+        });
         if (heading == null) {
             return false;
         }
@@ -288,8 +291,10 @@ public final class Gatherer {
         boolean minedAny = false;
         for (int slice = 0; slice < SurfaceStonePocket.DEFAULT_LENGTH && count(step.item()) < target; slice++) {
             checkpoint.check();
-            List<Pos> faces = body.main()
-                .call(() -> SurfaceStonePocket.forwardFaces(body.live(), mover.feet(), dirX, dirZ, minable));
+            List<Pos> faces = body.main().call(() -> {
+                Pos feet = Pos.standing(body.player().getLocation());
+                return SurfaceStonePocket.forwardFaces(body.live(), feet, dirX, dirZ, minable);
+            });
             for (Pos block : faces) {
                 if (count(step.item()) >= target) {
                     return minedAny;
