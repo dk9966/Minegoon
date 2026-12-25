@@ -11,8 +11,16 @@ public final class DepthDescentPolicy {
     public static final int CAVE_DROP_CAP_BELOW_Y = 45;
     /** How many search moves may fail to deepen before a mined stair leg. */
     public static final int CAVE_ATTEMPTS_BEFORE_STAIRS = 2;
+    /** Below this feet y, an upward cave walk locks straight into mined stairs. */
+    public static final int UNDERGROUND_MINED_Y = 30;
+    /** Feet y gain from one cave move that forces mined descent when underground. */
+    public static final int UNDERGROUND_CAVE_CLIMB_LIMIT = 4;
 
     private DepthDescentPolicy() {
+    }
+
+    public static boolean shouldLockMinedAfterCaveClimb(int beforeFeetY, int afterFeetY) {
+        return beforeFeetY < UNDERGROUND_MINED_Y && afterFeetY > beforeFeetY + UNDERGROUND_CAVE_CLIMB_LIMIT;
     }
 
     public static boolean caveWalkTargetAllowed(int feetY, int targetY) {

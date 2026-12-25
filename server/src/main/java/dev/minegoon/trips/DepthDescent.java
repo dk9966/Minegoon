@@ -47,6 +47,7 @@ public final class DepthDescent {
                 LOG.info("depth descent (mined) at " + mover.feet() + " toward y<=" + targetY);
                 continue;
             }
+            int beforeY = mover.feet().y();
             try {
                 search.nextDepth(outer, targetY);
             } catch (Prospector.Dry dry) {
@@ -59,6 +60,16 @@ public final class DepthDescent {
                 continue;
             }
             int afterY = mover.feet().y();
+            if (DepthDescentPolicy.shouldLockMinedAfterCaveClimb(beforeY, afterY)) {
+                LOG.info("depth descent: cave climbed underground from y=" + beforeY + " to y=" + afterY
+                    + ", mining stairs");
+                if (!stairLeg(targetY, outer)) {
+                    throw new ActionFailed("blocked descending toward y=" + targetY + " at " + mover.feet());
+                }
+                progress.resetStallAfterStairs();
+                mineDescent = true;
+                continue;
+            }
             progress.noteCaveMove(afterY);
             if (progress.shouldLockMinedDescent()) {
                 if (!stairLeg(targetY, outer)) {

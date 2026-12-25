@@ -297,6 +297,7 @@ public final class Mover {
             if (blocks >= PillarPolicy.MIN_PLACE_BLOCKS) {
                 clearPlacementPillarAvoid();
             } else {
+                LOG.info("pillarStep: avoiding (no place blocks)");
                 return false;
             }
         }
@@ -308,36 +309,62 @@ public final class Mover {
             return false;
         }
         Pos feet = settle();
-        Boolean ready = body.main().call(() -> {
-            if (VoidEdge.exposed(body.live(), body.world(), feet)) {
-                return false;
+        String notReady = body.main().call(() -> pillarNotReadyReason(walkPillar, feet));
+        if (notReady != null) {
+            if (!walkPillar) {
+                LOG.info("pillarStep: " + notReady);
             }
-            Player player = body.player();
-            Pos underfoot = feet.offset(0, -1, 0);
-            boolean standable = has(traits(body.live(), underfoot), STANDABLE);
-            if (!EmergencyPillar.canAttempt(player, reservedPlaceMaterials, avoidingPillars(), standable)) {
-                if (BuildingBlocks.countInInventory(player, reservedPlaceMaterials) < PillarPolicy.MIN_PLACE_BLOCKS) {
-                    lockPillarAvoid();
-                }
-                return false;
-            }
-            return true;
-        });
-        if (ready == null || !ready) {
             return false;
         }
-        boolean rose = follow(new Step(Move.PILLAR, feet, feet.offset(0, 1, 0), Costs.JUMP + Costs.PLACE, true))
-            && settle().y() > feet.y();
-        if (!rose) {
-            int blocks = body.main()
-                .call(() -> BuildingBlocks.countInInventory(body.player(), reservedPlaceMaterials));
-            if (walkPillar || PillarAvoidPolicy.lockAfterControlledMiss(++controlledPillarMisses, blocks)) {
-                lockPillarAvoid();
+        boolean followed = follow(new Step(Move.PILLAR, feet, feet.offset(0, 1, 0), Costs.JUMP + Costs.PLACE, true));
+        if (!followed) {
+            if (!walkPillar) {
+                LOG.info("pillarStep: followFailed at " + feet);
             }
+            noteControlledPillarMiss(walkPillar);
+            return false;
+        }
+        boolean rose = settle().y() > feet.y();
+        if (!rose) {
+            if (!walkPillar) {
+                LOG.info("pillarStep: didNotRise at " + feet);
+            }
+            noteControlledPillarMiss(walkPillar);
         } else {
             controlledPillarMisses = 0;
         }
         return rose;
+    }
+
+    private String pillarNotReadyReason(boolean walkPillar, Pos feet) {
+        if (walkPillar && avoidingPillars()) {
+            return "avoiding";
+        }
+        if (VoidEdge.exposed(body.live(), body.world(), feet)) {
+            return "voidEdge";
+        }
+        Player player = body.player();
+        Pos underfoot = feet.offset(0, -1, 0);
+        boolean standable = has(traits(body.live(), underfoot), STANDABLE);
+        if (!standable) {
+            return "notStandable";
+        }
+        if (!EmergencyPillar.canAttempt(player, reservedPlaceMaterials, avoidingPillars(), standable)) {
+            if (BuildingBlocks.countInInventory(player, reservedPlaceMaterials) < PillarPolicy.MIN_PLACE_BLOCKS) {
+                lockPillarAvoid();
+                return "noBlocks";
+            }
+            return "notStandable";
+        }
+        return null;
+    }
+
+    private void noteControlledPillarMiss(boolean walkPillar) {
+        int blocks = body.main()
+            .call(() -> BuildingBlocks.countInInventory(body.player(), reservedPlaceMaterials));
+        if (walkPillar || PillarAvoidPolicy.lockAfterControlledMiss(++controlledPillarMisses, blocks)) {
+            lockPillarAvoid();
+        }
     }
 
     private void lockPillarAvoid() {

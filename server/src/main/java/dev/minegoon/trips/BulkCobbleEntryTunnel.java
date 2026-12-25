@@ -3,6 +3,7 @@ package dev.minegoon.trips;
 import dev.minegoon.actions.Digging;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.FallProbe;
 import dev.minegoon.world.Pos;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +15,11 @@ public final class BulkCobbleEntryTunnel {
 
     public static final int BULK_TARGET = 12;
     public static final int DEFAULT_SLICES = 16;
+    static final int SHALLOW_ENTRY_DIGS = 2;
+
+    static int shallowEntryDigSteps() {
+        return SHALLOW_ENTRY_DIGS;
+    }
 
     private BulkCobbleEntryTunnel() {
     }
@@ -43,6 +49,47 @@ public final class BulkCobbleEntryTunnel {
     private static boolean stoneCell(BlockReader live, Pos cell, Set<Material> minable) {
         Material type = live.type(cell.x(), cell.y(), cell.z());
         return minable.contains(type) && Digging.isStoneGatherBlock(type);
+    }
+
+    /**
+     * True when two {@link dev.minegoon.actions.Mover#digDown} steps from {@code feet}
+     * would not open lava, water, or a long fall.
+     */
+    public static boolean safeShallowEntryDig(BlockReader live, Pos feet) {
+        Pos stand = feet;
+        for (int drop = 0; drop < SHALLOW_ENTRY_DIGS; drop++) {
+            Pos under = stand.offset(0, -1, 0);
+            Material below = live.type(under.x(), under.y(), under.z());
+            if (Blocks.water(below) || below == Material.LAVA) {
+                return false;
+            }
+            if (Digging.lavaBeside(live, under.x(), under.y(), under.z())
+                || Digging.floodsIfOpened(live, under.x(), under.y(), under.z())) {
+                return false;
+            }
+            Pos land = stand.offset(0, -2, 0);
+            if (FallProbe.openFallBelow(live, land.x(), land.y(), land.z()) > 3) {
+                return false;
+            }
+            stand = under;
+        }
+        return true;
+    }
+
+    /**
+     * Heading after the bot stands on stone: minable column ahead, or any safe cardinal.
+     */
+    public static int[] entryTunnelHeading(BlockReader live, Pos feet, Set<Material> minable) {
+        int[] heading = tunnelHeading(live, feet, minable);
+        if (heading != null) {
+            return heading;
+        }
+        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            if (DepthDescentStairs.headingSafe(live, feet, d[0], d[1])) {
+                return d;
+            }
+        }
+        return null;
     }
 
     /** Compass step into minable stone, preferring horizontal tunnel. */

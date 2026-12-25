@@ -67,6 +67,7 @@ public final class PathExecutor {
     private static final int OFF_ROUTE_TICKS_NEAR_SHAFT = 5;
     private static final double OFF_ROUTE_FAR = 3;
     static final double LETHAL_DRIFT_ABORT = 1.5;
+    public static final int PILLAR_STEP_SLACK = 28;
     private static final int STEP_SLACK = 100;
     private static final int MAX_DIGS = 12;
     private static final int FLAKY_FAILS = 3;
@@ -404,7 +405,7 @@ public final class PathExecutor {
             }
             step = steps.get(index);
             int slack = switch (step.move()) {
-                case PILLAR -> 12;
+                case PILLAR -> PILLAR_STEP_SLACK;
                 case DOWNWARD, DESCEND -> 22;
                 default -> 40;
             };
@@ -933,14 +934,18 @@ public final class PathExecutor {
     }
 
     static boolean sneakHold(Step step, boolean ledge, boolean grounded, Player player, boolean jump) {
-        if (bridgeStep(step) && step.move() != Move.DESCEND && step.move() != Move.FALL) {
+        if (bridgeStep(step) && step.move() != Move.FALL && step.move() != Move.DOWNWARD) {
             return true;
         }
-        if (ledge && step.move() != Move.DESCEND && step.move() != Move.FALL) {
+        if (ledge && sneakableMove(step.move())) {
             return true;
         }
         return !grounded && FakePlayer.climbing(player) && step.move().horizontal()
             && step.to().y() >= step.from().y() && !jump;
+    }
+
+    static boolean sneakableMove(Move move) {
+        return move == Move.TRAVERSE || move == Move.DIAGONAL || move == Move.DESCEND || move == Move.DOWNWARD;
     }
 
     static boolean bridgeStep(Step step) {
@@ -966,17 +971,25 @@ public final class PathExecutor {
     }
 
     private boolean ledgeNear(Step step, BlockReader live, Location at) {
-        Pos check = step.to();
+        for (Pos check : new Pos[] {step.from(), step.to()}) {
+            if (chasmBesideCell(live, check, step)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean chasmBesideCell(BlockReader live, Pos check, Step step) {
         int y = check.y();
         if (openDrop(live, check.x(), y, check.z()) >= CaveSafety.GUARD_DROP) {
             return true;
         }
         for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-            if (openDrop(live, check.x() + d[0], y, check.z() + d[1]) >= CaveSafety.SHEER_DROP) {
+            int drop = openDrop(live, check.x() + d[0], y, check.z() + d[1]);
+            if (drop >= CaveSafety.CHASM_SNEAK) {
                 return true;
             }
-            if (openDrop(live, check.x() + d[0], y, check.z() + d[1]) >= CaveSafety.SHEER_RIM
-                && step.move() == Move.DIAGONAL) {
+            if (drop >= CaveSafety.SHEER_RIM && step.move() == Move.DIAGONAL) {
                 return true;
             }
         }

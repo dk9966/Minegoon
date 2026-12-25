@@ -147,8 +147,8 @@ public final class VerticalPillarAscent {
             }
             LOG.info("pillar ascent pillarUp: jump-place miss at " + mover.feet() + " attempt " + (attempt + 1));
         }
-        LOG.info("pillar ascent pillarUp: gave up after 3 misses at " + mover.feet());
-        return false;
+        LOG.info("pillar ascent pillarUp: relocating after 3 misses at " + mover.feet());
+        return relocateToSafeColumn(mover, body, bias, checkpoint);
     }
 
     static boolean ensureBuildingBlocks(Mover mover, Miner miner, Pickup pickup, Body body, Checkpoint checkpoint) {

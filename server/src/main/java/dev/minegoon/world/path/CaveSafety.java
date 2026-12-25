@@ -22,6 +22,8 @@ public final class CaveSafety {
     public static final int SHAFT_NEAR_RADIUS = 2;
     /** Execution slows when a drop this deep is beside the step. */
     public static final int GUARD_DROP = 3;
+    /** Sneak while walking so the body cannot drift off a chasm rim. */
+    public static final int CHASM_SNEAK = 6;
     /** Extra path cost when a step grazes a steep drop or lava. */
     public static final double LEDGE_COST = 120;
     static final int SAFE_FALL = Moves.SAFE_DROP;

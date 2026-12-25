@@ -26,6 +26,13 @@ class DepthDescentPolicyTest {
     }
 
     @Test
+    void undergroundCaveClimbLocksMinedDescent() {
+        assertTrue(DepthDescentPolicy.shouldLockMinedAfterCaveClimb(25, 30));
+        assertFalse(DepthDescentPolicy.shouldLockMinedAfterCaveClimb(25, 28));
+        assertFalse(DepthDescentPolicy.shouldLockMinedAfterCaveClimb(40, 50));
+    }
+
+    @Test
     void caveWalkRejectsSheerChasmTargets() {
         assertTrue(DepthDescentPolicy.caveWalkTargetAllowed(8, -6));
         assertFalse(DepthDescentPolicy.caveWalkTargetAllowed(8, -28));

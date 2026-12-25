@@ -287,17 +287,21 @@ public final class Gatherer {
         if (!nearStone) {
             return false;
         }
-        int[] heading = body.main().call(() -> BulkCobbleEntryTunnel.tunnelHeading(body.live(),
+        boolean minedAny = false;
+        boolean canDigIn = body.main().call(() -> BulkCobbleEntryTunnel.safeShallowEntryDig(body.live(),
+            Pos.standing(body.player().getLocation())));
+        if (canDigIn) {
+            for (int drop = 0; drop < 2 && count(step.item()) < target; drop++) {
+                if (mover.digDown()) {
+                    minedAny = true;
+                    search.found();
+                }
+            }
+        }
+        int[] heading = body.main().call(() -> BulkCobbleEntryTunnel.entryTunnelHeading(body.live(),
             Pos.standing(body.player().getLocation()), minable));
         if (heading == null) {
-            return false;
-        }
-        boolean minedAny = false;
-        for (int drop = 0; drop < 2 && count(step.item()) < target; drop++) {
-            if (mover.digDown()) {
-                minedAny = true;
-                search.found();
-            }
+            return minedAny;
         }
         int dirX = heading[0];
         int dirZ = heading[1];
