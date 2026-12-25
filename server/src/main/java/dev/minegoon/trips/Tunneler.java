@@ -131,17 +131,30 @@ public final class Tunneler {
         }
         int taken = 0;
         int failedTurns = 0;
+        int recoveriesWithoutYProgress = 0;
         while (taken < steps && Integer.compare(y, mover.feet().y()) == rise) {
             checkpoint.check();
+            int yBeforeStep = mover.feet().y();
             if (stairStep(rise)) {
                 taken++;
                 failedTurns = 0;
+                if (TunnelerStairObstaclePolicy.yProgressedTowardTarget(rise, yBeforeStep, mover.feet().y())) {
+                    recoveriesWithoutYProgress = 0;
+                }
                 continue;
             }
             turnClockwise();
             if (TunnelerStairObstaclePolicy.recoverAfterFullCardinalCycle(++failedTurns)) {
+                failedTurns = 0;
+                int yBeforeRecovery = mover.feet().y();
                 if (recoverStairObstacle(rise, checkpoint)) {
-                    failedTurns = 0;
+                    recoveriesWithoutYProgress = TunnelerStairObstaclePolicy.nextRecoveriesWithoutYProgress(
+                        recoveriesWithoutYProgress, rise, yBeforeRecovery, mover.feet().y());
+                    if (TunnelerStairObstaclePolicy.recoveryCapExceeded(recoveriesWithoutYProgress)) {
+                        lastStairFailure = "recovery cap (" + TunnelerStairObstaclePolicy.MAX_RECOVERIES_WITHOUT_Y_PROGRESS
+                            + ") without lowering y from " + yBeforeRecovery + " at " + mover.feet();
+                        return taken > 0;
+                    }
                     continue;
                 }
                 lastStairFailure = stairBlockedReason(rise);
@@ -199,16 +212,17 @@ public final class Tunneler {
     }
 
     private boolean sidestepPastStairBlock(Checkpoint checkpoint) {
-        Pos start = mover.feet();
         for (int[] direction : HEADINGS) {
-            for (int stride = 1; stride <= TunnelerStairObstaclePolicy.MAX_SIDESTEP_STRIDE; stride++) {
+            Pos here = mover.feet();
+            for (int stride = 0; stride < TunnelerStairObstaclePolicy.MAX_SIDESTEP_STRIDE; stride++) {
                 checkpoint.check();
-                Pos along = start.offset(direction[0] * stride, 0, direction[1] * stride);
-                if (mover.stepTo(along)) {
-                    face(direction[0], direction[1]);
-                    vision.touched(along);
-                    return true;
+                Pos along = here.offset(direction[0], 0, direction[1]);
+                if (!mover.stepTo(along)) {
+                    break;
                 }
+                face(direction[0], direction[1]);
+                vision.touched(along);
+                return true;
             }
         }
         return false;
