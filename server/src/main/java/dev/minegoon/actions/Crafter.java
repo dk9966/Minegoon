@@ -233,31 +233,35 @@ public final class Crafter {
                 return new Station(placer.placeBeside(type), true);
             } catch (ActionFailed noRoom) {
                 lastFailure = noRoom;
-                if (seekDryGroundForStation()) {
+                boolean wet = body.main().call(this::feetInWaterForStation);
+                if (!wet) {
+                    Pos blocking = body.main().call(placer::blockInTheWay);
+                    if (blocking != null && miner.mine(blocking).confirmed()) {
+                        continue;
+                    }
+                }
+                Pos dry = body.main().call(this::nearestDryRelocateStand);
+                if (dry != null && mover.walk(StationSites.dryStandGoal(dry), Checkpoint.NONE)) {
                     continue;
                 }
-                Pos blocking = body.main().call(placer::blockInTheWay);
-                if (blocking == null || !miner.mine(blocking).confirmed()) {
-                    break;
-                }
+                break;
             }
         }
         throw lastFailure == null ? new ActionFailed("no room to place " + ItemSet.key(type)) : lastFailure;
     }
 
-    private boolean seekDryGroundForStation() {
-        return body.main().call(() -> {
-            Player player = body.player();
-            Pos feet = Pos.of(player.getLocation());
-            BlockReader live = body.live();
-            boolean wet = StationSites.feetInWater(player, live, feet);
-            if (!wet && placer.blockInTheWay() == null) {
-                return false;
-            }
-            return StationSites.nearestDryStand(live, feet, StationSites.defaultDryScanRadius())
-                .map(dry -> mover.walk(StationSites.dryStandGoal(dry), Checkpoint.NONE))
-                .orElse(false);
-        });
+    /** Main thread only: whether station placement should treat the helper as in water. */
+    private boolean feetInWaterForStation() {
+        Player player = body.player();
+        Pos feet = Pos.of(player.getLocation());
+        return StationSites.feetInWater(player, body.live(), feet);
+    }
+
+    /** Main thread only: dry ground to walk to, not the feet cell the helper already stands in. */
+    private Pos nearestDryRelocateStand() {
+        Player player = body.player();
+        Pos feet = Pos.of(player.getLocation());
+        return StationSites.nearestRelocateStand(body.live(), feet, StationSites.defaultDryScanRadius()).orElse(null);
     }
 
     private void packUp(Station station) {

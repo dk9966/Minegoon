@@ -12,4 +12,5 @@ class CrafterPackUpTest {
         assertTrue(Crafter.PACKUP_BUDGET_MS <= 15_000 && Crafter.PACKUP_BUDGET_MS >= 3_000);
         assertEquals(24, StationSites.defaultDryScanRadius());
     }
+
 }

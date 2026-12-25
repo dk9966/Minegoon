@@ -25,6 +25,11 @@ public final class StationSites {
         return scanDryStands(live, feet, radius).stream().findFirst();
     }
 
+    /** Nearest dry stand other than the cell the helper already occupies. */
+    public static Optional<Pos> nearestRelocateStand(BlockReader live, Pos feet, int radius) {
+        return scanDryStands(live, feet, radius).stream().filter(stand -> !stand.equals(feet)).findFirst();
+    }
+
     static java.util.List<Pos> scanDryStands(BlockReader live, Pos feet, int radius) {
         java.util.List<Pos> stands = new java.util.ArrayList<>();
         for (int dx = -radius; dx <= radius; dx++) {
