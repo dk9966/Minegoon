@@ -1142,6 +1142,9 @@ public final class Foreman {
                 stoneOrBetterPickHeld())) {
                 continue;
             }
+            if (TripSupplyRules.skipCobbleTripShortfall(thisTrip.subject(), items, stoneOrBetterPickHeld())) {
+                continue;
+            }
             if (TripSupplyRules.skipEdibleGoalTripShortfall(task.goal(), items)) {
                 continue;
             }

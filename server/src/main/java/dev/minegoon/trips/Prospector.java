@@ -466,7 +466,10 @@ public final class Prospector {
                 dryPasses++;
                 rung = 0;
                 movesOnRung = 0;
-                throw new Dry("no deeper cave route from " + mover.feet());
+                if (dryPasses >= DepthDescentPolicy.caveAttemptsBeforeStairs(mover.feet().y())) {
+                    throw new Dry("no deeper cave route from " + mover.feet());
+                }
+                return;
             }
             frontier(checkpoint, deep(), waterside(), surfaceLogs);
             log.info(who.get() + " looking for " + what + ": new ground at " + mover.feet());

@@ -275,7 +275,7 @@ public final class Planner {
                 count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
             stock.add(mine.output(), boot);
             ensure(CobbleGatherStaging.stonePick(), next);
-            int rest = CobbleGatherStaging.bulkAfterBootstrap(total);
+            int rest = CobbleGatherStaging.bulkAfterBootstrap(amount, sessionPlansFurnace());
             if (rest > 0) {
                 add("gather", mine.output(), rest,
                     count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));

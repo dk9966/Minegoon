@@ -18,6 +18,8 @@ public final class DepthDescent {
     private final Prospector prospector;
     private final Mover mover;
     private final Tunneler tunneler;
+    /** First successful stair heading for this descent — avoids re-mining fresh tunnels each leg. */
+    private int[] descentHeading;
 
     public DepthDescent(Prospector prospector, Mover mover, Tunneler tunneler) {
         this.prospector = prospector;
@@ -117,11 +119,18 @@ public final class DepthDescent {
         }
         int floor = Math.max(targetY, feetY - steps);
         Pos feet = mover.feet();
+        if (descentHeading != null) {
+            tunneler.face(descentHeading[0], descentHeading[1]);
+            if (tunneler.down(floor, steps, checkpoint)) {
+                return true;
+            }
+        }
         List<int[]> headings = tunneler.body().main()
             .call(() -> DepthDescentStairs.safeHeadings(tunneler.body().live(), feet));
         for (int[] heading : headings) {
             tunneler.face(heading[0], heading[1]);
             if (tunneler.down(floor, steps, checkpoint)) {
+                descentHeading = heading;
                 return true;
             }
         }

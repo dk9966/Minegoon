@@ -61,6 +61,23 @@ class ForemanSupplyTest {
     }
 
     @Test
+    void gatherCobbleWithStonePickQueuesNoExtraMineTripTools() throws IOException {
+        Knowledge knowledge;
+        try (var yaml = new InputStreamReader(
+            ForemanSupplyTest.class.getResourceAsStream("/knowledge.yml"), StandardCharsets.UTF_8)) {
+            knowledge = Knowledge.read(yaml);
+        }
+        Tutor tutor = new Tutor(knowledge, null, null, null, null, null, null, biome -> true, null, null, null);
+        Tutor.Trip trip = new Tutor.Trip("cobblestone", 3);
+        Map<Material, Integer> inv = Map.of(Material.STONE_PICKAXE, 1);
+        List<Shortfall> queued = tutor.missingSupplies(trip, List.of(), true, inv).stream()
+            .filter(shortfall -> !TripSupplyRules.skipCobbleTripShortfall(trip.subject(),
+                ItemSet.of(shortfall.items()), true))
+            .toList();
+        assertTrue(queued.isEmpty(), () -> "unexpected trip supplies: " + queued);
+    }
+
+    @Test
     void beforeGatherRawIronWithStonePickQueuesNoExtraMineTripTools() throws IOException {
         Knowledge knowledge;
         try (var yaml = new InputStreamReader(

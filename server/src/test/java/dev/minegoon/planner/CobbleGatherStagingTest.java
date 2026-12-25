@@ -14,7 +14,22 @@ class CobbleGatherStagingTest {
     void splitsFiftyNineIntoBootstrapAndBulk() {
         assertTrue(CobbleGatherStaging.shouldBootstrapBeforeBulk(59, false));
         assertEquals(3, CobbleGatherStaging.bootstrapCount(59));
-        assertEquals(56, CobbleGatherStaging.bulkAfterBootstrap(59));
+        assertEquals(59, CobbleGatherStaging.bulkAfterBootstrap(59, false));
+    }
+
+    @Test
+    void bulkAfterBootstrapIsFullMissionNotMinusPickCobble() {
+        assertEquals(48, CobbleGatherStaging.bulkAfterBootstrap(48, false));
+        assertEquals(56, CobbleGatherStaging.bulkAfterBootstrap(48, true));
+    }
+
+    @Test
+    void fortyEightMissionNetAfterBootstrapPickCraft() {
+        int boot = CobbleGatherStaging.bootstrapCount(48);
+        int bulk = CobbleGatherStaging.bulkAfterBootstrap(48, false);
+        assertEquals(3, boot);
+        assertEquals(48, bulk);
+        assertEquals(48, boot - CobbleGatherStaging.STONE_PICK_COBBLE + bulk);
     }
 
     @Test

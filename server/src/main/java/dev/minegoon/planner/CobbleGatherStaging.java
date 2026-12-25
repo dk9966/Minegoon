@@ -31,8 +31,13 @@ public final class CobbleGatherStaging {
         return Math.min(STONE_PICK_COBBLE, totalCobble);
     }
 
-    public static int bulkAfterBootstrap(int totalCobble) {
-        return Math.max(0, totalCobble - STONE_PICK_COBBLE);
+    /**
+     * Cobble mined after {@link #bootstrapCount} and crafting a stone pick. The
+     * bootstrap three are consumed by the pick, so this phase is the full mission
+     * count (plus a furnace reserve when the session plans a furnace).
+     */
+    public static int bulkAfterBootstrap(int missionCobble, boolean plansFurnace) {
+        return missionCobble + (plansFurnace ? FURNACE_COBBLE : 0);
     }
 
     public static int gatherTotalIncludingFurnace(int cobbleNeeded, boolean plansFurnace) {

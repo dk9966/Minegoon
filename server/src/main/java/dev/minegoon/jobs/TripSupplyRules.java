@@ -39,6 +39,22 @@ public final class TripSupplyRules {
         return false;
     }
 
+    /**
+     * Cobble gathers skip the generic mine-trip axe/shovel/extra pick when a stone+
+     * pick is already held.
+     */
+    public static boolean skipCobbleTripShortfall(String tripSubject, ItemSet items, boolean stoneOrBetterPick) {
+        if (!stoneOrBetterPick || tripSubject == null || tripSubject.isBlank()) {
+            return false;
+        }
+        String subject = tripSubject.toLowerCase(java.util.Locale.ROOT);
+        if (!subject.contains("cobblestone") && !subject.contains("cobbled_deepslate")) {
+            return false;
+        }
+        String key = items.storageKey().toLowerCase(java.util.Locale.ROOT);
+        return key.contains("pickaxe") || key.contains("axe") || key.contains("shovel");
+    }
+
     static boolean ironOreTrip(Material taskGoal, String tripSubject) {
         if (taskGoal == Material.IRON_INGOT || taskGoal == Material.RAW_IRON) {
             return true;

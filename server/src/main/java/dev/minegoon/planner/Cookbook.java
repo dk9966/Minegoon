@@ -131,6 +131,11 @@ public final class Cookbook {
             List.of(new Ingredient(ItemSet.of(Material.OAK_LOG), 1)), 4, false, List.of()));
         add(Material.STICK, new Craft(ItemSet.of(Material.STICK),
             List.of(new Ingredient(ItemSet.of(Material.OAK_PLANKS), 2)), 4, false, List.of()));
+        add(Material.CRAFTING_TABLE, new Craft(ItemSet.of(Material.CRAFTING_TABLE),
+            List.of(new Ingredient(ItemSet.of(Material.OAK_PLANKS), 4)), 1, false, List.of()));
+        add(Material.STONE_PICKAXE, new Craft(ItemSet.of(Material.STONE_PICKAXE), List.of(
+            new Ingredient(ItemSet.of(Material.COBBLESTONE), 3),
+            new Ingredient(ItemSet.of(Material.STICK), 2)), 1, true, List.of()));
         add(Material.RAW_IRON, new Mine(ItemSet.of(Material.RAW_IRON), Set.of(Material.IRON_ORE),
             ItemSet.of(Material.STONE_PICKAXE), false));
         add(Material.IRON_INGOT, new Smelt(ItemSet.of(Material.IRON_INGOT), ItemSet.of(Material.RAW_IRON)));

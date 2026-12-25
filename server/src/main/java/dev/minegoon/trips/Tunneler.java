@@ -96,17 +96,39 @@ public final class Tunneler {
             return false;
         }
         int taken = 0;
+        int failedTurns = 0;
         while (taken < steps && Integer.compare(y, mover.feet().y()) == rise) {
             checkpoint.check();
-            if (!step(rise)) {
-                if (rise < 0 && mover.lastRouteLiquidBehind()) {
-                    turn();
-                }
+            if (stairStep(rise)) {
+                taken++;
+                failedTurns = 0;
+                continue;
+            }
+            if (rise < 0 && mover.lastRouteLiquidBehind()) {
+                turn();
+            } else {
+                turn();
+            }
+            if (++failedTurns >= HEADINGS.length) {
                 return taken > 0;
             }
-            taken++;
         }
         return true;
+    }
+
+    /**
+     * One mined stair step along the current heading only (no four-way retries or
+     * dig-down salvage), so depth descent costs about {@link StairMiningPolicy#BLOCKS_PER_DESCEND_STEP}
+     * durability per y level.
+     */
+    private boolean stairStep(int rise) {
+        int[] direction = HEADINGS[heading];
+        Pos next = mover.feet().offset(direction[0], rise, direction[1]);
+        if (mover.stepTo(next)) {
+            vision.touched(next);
+            return true;
+        }
+        return false;
     }
 
     private boolean ensurePickaxe() {
