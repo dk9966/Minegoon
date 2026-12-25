@@ -33,10 +33,13 @@ public final class ForageRoamGuard {
         stillSinceMs = nowMs;
     }
 
-    /** Walk onto dry land when a roam search has not moved for too long. */
-    public static boolean breakShoreStalemate(Pos feet, BlockReader world, dev.minegoon.actions.Mover mover,
+    /**
+     * Walk onto dry land when a roam search has not moved for too long.
+     * {@code dryHeadings} must be computed on the server thread (see {@link #dryLandHeadings}).
+     */
+    public static boolean breakShoreStalemate(Pos feet, List<int[]> dryHeadings, dev.minegoon.actions.Mover mover,
                                             dev.minegoon.actions.Checkpoint checkpoint) {
-        for (int[] dir : dryLandHeadings(world, feet)) {
+        for (int[] dir : dryHeadings) {
             if (mover.walk(Goal.away(feet, dir[0], dir[1], 28), checkpoint)) {
                 return true;
             }

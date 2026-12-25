@@ -796,7 +796,9 @@ public final class Gatherer {
                 new Boating(body).land(mover.feet());
             }
         });
-        if (ForageRoamGuard.breakShoreStalemate(feet, body.live(), mover, checkpoint)) {
+        List<int[]> dryHeadings = body.main()
+            .call(() -> ForageRoamGuard.dryLandHeadings(body.live(), feet));
+        if (ForageRoamGuard.breakShoreStalemate(feet, dryHeadings, mover, checkpoint)) {
             search.found();
             guard.note(mover.feet());
         } else {

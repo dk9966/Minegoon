@@ -152,23 +152,39 @@ public final class VerticalPillarAscent {
 
     static List<Pos> adjacentWallStock(BlockReader live, Pos feet, int max) {
         List<Pos> blocks = new ArrayList<>();
-        int[][] offsets = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
-        for (int[] o : offsets) {
-            for (int dy = -1; dy <= 2; dy++) {
-                Pos cell = feet.offset(o[0], dy, o[1]);
-                if (!isWallStock(live, cell)) {
-                    continue;
-                }
-                if (cell.equals(feet) || cell.equals(feet.offset(0, 1, 0))) {
-                    continue;
-                }
-                blocks.add(cell);
-                if (blocks.size() >= max) {
-                    return blocks;
+        for (int radius = 1; radius <= 3; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) {
+                        continue;
+                    }
+                    for (int dy = -1; dy <= 2; dy++) {
+                        Pos cell = feet.offset(dx, dy, dz);
+                        if (isUnderFootColumn(feet, cell)) {
+                            continue;
+                        }
+                        if (!isWallStock(live, cell)) {
+                            continue;
+                        }
+                        if (!dev.minegoon.world.MiningReach.gatherBurstReach(feet, cell)) {
+                            continue;
+                        }
+                        blocks.add(cell);
+                        if (blocks.size() >= max) {
+                            return blocks;
+                        }
+                    }
                 }
             }
         }
         return blocks;
+    }
+
+    private static boolean isUnderFootColumn(Pos feet, Pos cell) {
+        return cell.x() == feet.x() && cell.z() == feet.z();
     }
 
     private static boolean isWallStock(BlockReader live, Pos cell) {
