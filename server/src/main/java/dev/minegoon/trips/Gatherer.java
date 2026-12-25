@@ -141,7 +141,7 @@ public final class Gatherer {
         boolean cobbleTunnelMode = bulkCobble;
         if (bulkCobble) {
             ensureHarvestTool(step);
-            tryDryBulkCobbleTunnel(step, target, minable, skipped, checkpoint, watch, search);
+            tryDryBulkCobbleTunnel(step, target, minable, skipped, checkpoint, watch, search, failedGatherDrops);
         } else if (Digging.wantsShallowCobbleGather(step.blocks())
             && shallowSurfaceStonePass(step, target, minable, skipped, checkpoint, watch, search)) {
             minedSinceLook++;
@@ -152,26 +152,38 @@ public final class Gatherer {
             watch.noteItemCount(count(step.item()));
             if (bulkCobble) {
                 ensureHarvestTool(step);
-                if (count(step.item()) < target) {
-                    collectLooseGatherDrops(step, failedGatherDrops, checkpoint);
-                }
                 if (tryCobbleTunnelMining(step, target, minable, skipped, checkpoint, watch, search,
-                    shallowCobbleStallWalks, true)) {
+                    shallowCobbleStallWalks, true, failedGatherDrops)) {
                     cobbleTunnelMode = true;
                     shallowCobbleStallWalks[0] = 0;
                     minedSinceLook++;
                     continue;
                 }
-                tryDryBulkCobbleTunnel(step, target, minable, skipped, checkpoint, watch, search);
-                glance.run();
-                if (count(step.item()) >= target) {
+                Set<Material> bulkMinable = minable;
+                boolean nearStone = body.main().call(() -> BulkCobbleEntryTunnel.stoneBesideOrUnder(body.live(),
+                    mover.feet(), bulkMinable));
+                if (nearStone
+                    && gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search,
+                        failedGatherDrops)) {
+                    minedSinceLook++;
                     continue;
                 }
-                advanceProspect(step, search, watch);
+                long bulkNow = System.currentTimeMillis();
+                if (GatherTargetPolicy.stalledSince(watch.lastProgressMs(), bulkNow)) {
+                    if (count(step.item()) < target) {
+                        collectLooseGatherDrops(step, failedGatherDrops, checkpoint);
+                    }
+                    tryDryBulkCobbleTunnel(step, target, minable, skipped, checkpoint, watch, search, failedGatherDrops);
+                    glance.run();
+                    if (count(step.item()) >= target) {
+                        continue;
+                    }
+                    advanceProspect(step, search, watch);
+                }
                 continue;
             }
             if (tryCobbleTunnelMining(step, target, minable, skipped, checkpoint, watch, search, shallowCobbleStallWalks,
-                cobbleTunnelMode)) {
+                cobbleTunnelMode, failedGatherDrops)) {
                 cobbleTunnelMode = true;
                 shallowCobbleStallWalks[0] = 0;
                 minedSinceLook++;
@@ -219,7 +231,7 @@ public final class Gatherer {
             }
             if (candidates.isEmpty()) {
                 if (tryCobbleTunnelMining(step, target, minable, skipped, checkpoint, watch, search,
-                    shallowCobbleStallWalks, cobbleTunnelMode || bulkCobble)) {
+                    shallowCobbleStallWalks, cobbleTunnelMode || bulkCobble, failedGatherDrops)) {
                     cobbleTunnelMode = true;
                     minedSinceLook++;
                     continue;
@@ -306,7 +318,8 @@ public final class Gatherer {
      * Mines every exposed stone/cobble within reach from the current stand, without walking per block.
      */
     private void tryDryBulkCobbleTunnel(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
-                                        Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search) {
+                                        Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
+                                        Set<UUID> failedGatherDrops) {
         if (!ShallowCobbleGatherFallback.wantsShallowCobble(minable)) {
             return;
         }
@@ -318,7 +331,7 @@ public final class Gatherer {
         if (!nearDryStone && !walkToNearbyDryStone(step, minable, skipped, checkpoint)) {
             return;
         }
-        gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search);
+        gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search, failedGatherDrops);
     }
 
     private boolean walkToNearbyDryStone(Step.Gather step, Set<Material> minable, Set<Pos> skipped,
@@ -340,7 +353,7 @@ public final class Gatherer {
 
     private boolean tryCobbleTunnelMining(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
                                           Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
-                                          int[] shallowStallWalks, boolean inTunnel) {
+                                          int[] shallowStallWalks, boolean inTunnel, Set<UUID> failedGatherDrops) {
         if (!ShallowCobbleGatherFallback.wantsShallowCobble(minable)) {
             return false;
         }
@@ -351,7 +364,7 @@ public final class Gatherer {
         if (!inTunnel && !stalled && !bulk) {
             return false;
         }
-        if (gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search)) {
+        if (gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search, failedGatherDrops)) {
             return true;
         }
         if (gatherHorizontalStonePocket(step, target, minable, skipped, checkpoint, watch, search)) {
@@ -361,10 +374,12 @@ public final class Gatherer {
     }
 
     private boolean gatherBulkCobbleEntry(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
-                                          Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search) {
+                                          Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
+                                          Set<UUID> failedGatherDrops) {
         if (!ShallowCobbleGatherFallback.wantsShallowCobble(minable)) {
             return false;
         }
+        boolean bulkFast = BulkCobbleEntryTunnel.applies(target, step.blocks());
         boolean nearStone = body.main().call(() -> BulkCobbleEntryTunnel.stoneBesideOrUnder(body.live(),
             Pos.standing(body.player().getLocation()), minable));
         if (!nearStone) {
@@ -388,7 +403,9 @@ public final class Gatherer {
         }
         int dirX = heading[0];
         int dirZ = heading[1];
-        int slices = target >= BulkCobbleEntryTunnel.BULK_TARGET ? 32 : BulkCobbleEntryTunnel.DEFAULT_SLICES;
+        int slices = bulkFast ? BulkCobbleEntryTunnel.BULK_TUNNEL_SLICES_PER_PASS
+            : BulkCobbleEntryTunnel.DEFAULT_SLICES;
+        int beforePass = count(step.item());
         for (int slice = 0; slice < slices && count(step.item()) < target; slice++) {
             checkpoint.check();
             final int sliceDirX = dirX;
@@ -408,11 +425,18 @@ public final class Gatherer {
                     skipped.add(block);
                     continue;
                 }
-                if (mineGatherBlockInPlace(step, minable, skipped, checkpoint, watch, search, block)) {
+                boolean mined = bulkFast
+                    ? mineBulkTunnelBlock(step, minable, skipped, watch, search, block)
+                    : mineGatherBlockInPlace(step, minable, skipped, checkpoint, watch, search, block);
+                if (mined) {
                     minedAny = true;
                 } else if (body.main().call(() -> Digging.floodsIfOpened(body.live(), block.x(), block.y(), block.z()))) {
                     waterHit = true;
                 }
+            }
+            if (bulkFast) {
+                pickup.collectLoose(step.item(), mover.feet(), failedGatherDrops, checkpoint);
+                watch.noteItemCount(count(step.item()));
             }
             if (waterHit) {
                 int[] turned = turnTunnelHeading(dirX, dirZ);
@@ -428,9 +452,43 @@ public final class Gatherer {
                 int[] turned = turnTunnelHeading(dirX, dirZ);
                 dirX = turned[0];
                 dirZ = turned[1];
+            } else if (bulkFast) {
+                pickup.collectLoose(step.item(), mover.feet(), failedGatherDrops, checkpoint);
+                watch.noteItemCount(count(step.item()));
             }
         }
+        if (bulkFast && count(step.item()) > beforePass) {
+            watch.noteItemCount(count(step.item()));
+        }
         return minedAny;
+    }
+
+    /** Bulk tunnel: mine ahead without per-block pickup or sleeps; caller sweeps drops each slice. */
+    private boolean mineBulkTunnelBlock(Step.Gather step, Set<Material> minable, Set<Pos> skipped,
+                                        GatherProgressWatch watch, Prospector.Search search, Pos block) {
+        if (!body.main().call(() -> body.policy().mayBreak(body.live(), block.x(), block.y(), block.z()))) {
+            skipped.add(block);
+            return false;
+        }
+        if (!body.main().call(() -> minable.contains(body.live().type(block.x(), block.y(), block.z())))) {
+            skipped.add(block);
+            return false;
+        }
+        Pos feet = mover.feet();
+        if (!canMineGatherBlock(feet, block)) {
+            skipped.add(block);
+            return false;
+        }
+        ensureHarvestTool(step);
+        Receipt dug = miner.mine(block);
+        if (!dug.confirmed()) {
+            skipped.add(block);
+            return false;
+        }
+        skipped.add(block);
+        vision.touched(block);
+        search.found();
+        return true;
     }
 
     private static int[] turnTunnelHeading(int dirX, int dirZ) {

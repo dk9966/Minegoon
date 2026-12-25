@@ -46,4 +46,20 @@ class IronOreProspectPolicyTest {
         assertEquals(24, IronOreProspectPolicy.highBandStairSteps(63));
         assertEquals(0, IronOreProspectPolicy.highBandStairSteps(28));
     }
+
+    @Test
+    void shallowIronRejectsSurfaceCaveMouthsAboveFeet() {
+        Pos feet = new Pos(-26, 56, -74);
+        assertFalse(IronOreProspectPolicy.allowShallowIronCaveTarget(feet, new Pos(-26, 63, -66)));
+        assertFalse(IronOreProspectPolicy.allowShallowIronCaveTarget(feet, new Pos(-57, 64, -60)));
+        assertTrue(IronOreProspectPolicy.allowShallowIronCaveTarget(feet, new Pos(-26, 38, -66)));
+    }
+
+    @Test
+    void shallowIronMineLegFromTunnelDepth() {
+        assertEquals(22, IronOreProspectPolicy.shallowIronMineFloor(56));
+        assertEquals(24, IronOreProspectPolicy.shallowIronMineSteps(56));
+        assertTrue(IronOreProspectPolicy.stillAboveIronSearchBand(56));
+        assertFalse(IronOreProspectPolicy.stillAboveIronSearchBand(22));
+    }
 }

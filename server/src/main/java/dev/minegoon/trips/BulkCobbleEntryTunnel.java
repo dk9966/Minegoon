@@ -15,6 +15,7 @@ public final class BulkCobbleEntryTunnel {
 
     public static final int BULK_TARGET = 12;
     public static final int DEFAULT_SLICES = 16;
+    public static final int BULK_TUNNEL_SLICES_PER_PASS = 48;
     static final int SHALLOW_ENTRY_DIGS = 2;
 
     static int shallowEntryDigSteps() {

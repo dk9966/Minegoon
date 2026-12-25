@@ -437,7 +437,7 @@ public final class Prospector {
                 dryPasses = 0;
                 throw new Dry("I found no " + what + " after looking from " + places + " places");
             }
-            if (shallowIron && IronOreProspectPolicy.highBandDescendFeet(mover.feet().y())) {
+            if (shallowIron && IronOreProspectPolicy.stillAboveIronSearchBand(mover.feet().y())) {
                 if (tryShallowIronDescend(checkpoint)) {
                     return;
                 }
@@ -587,9 +587,9 @@ public final class Prospector {
             }
         }
 
-        /** Cave toward y≤40, else mine a full stair leg into the iron peak band. */
+        /** Descending cave at y≤40 only, else mined stairs toward y≈20–24. */
         private boolean tryShallowIronDescend(Checkpoint checkpoint) {
-            if (cave(checkpoint) || cavern(checkpoint)) {
+            if (shallowIronDescendingCave(checkpoint)) {
                 places++;
                 dryPasses = 0;
                 trackPocketMove();
@@ -600,8 +600,8 @@ public final class Prospector {
                 return false;
             }
             int feetY = mover.feet().y();
-            int floor = IronOreProspectPolicy.highBandStairFloor(feetY);
-            int steps = IronOreProspectPolicy.highBandStairSteps(feetY);
+            int floor = IronOreProspectPolicy.shallowIronMineFloor(feetY);
+            int steps = IronOreProspectPolicy.shallowIronMineSteps(feetY);
             if (steps <= 0) {
                 return false;
             }
@@ -613,6 +613,47 @@ public final class Prospector {
                 return true;
             }
             return false;
+        }
+
+        /** Never surface mouths or upward cave targets while hunting shallow iron. */
+        private boolean shallowIronDescendingCave(Checkpoint checkpoint) {
+            Pos feet = mover.feet();
+            if (find.best() != null && feet.y() <= find.best() + 2) {
+                return false;
+            }
+            List<Pos> openings = new ArrayList<>(vision.shafts(feet.y() - SHAFT_DEPTH, TARGETS));
+            openings.addAll(vision.caves(feet.y() - 3, TARGETS));
+            openings.removeIf(inland().negate());
+            openings.removeIf(pos -> pos.y() < find.low());
+            openings.removeIf(pos -> !IronOreProspectPolicy.allowShallowIronCaveTarget(feet, pos));
+            Comparator<Pos> down = worthTheWalk(feet, pos -> feet.y() - pos.y());
+            openings.sort(down);
+            List<Pos> deeper = openings.stream().filter(pos -> pos.y() < feet.y()).toList();
+            if (caveProspectWalk(deeper, checkpoint)) {
+                return true;
+            }
+            List<Pos> remembered = knownOpenings.stream()
+                .filter(pos -> pos.y() >= find.low() && pos.y() < feet.y())
+                .filter(pos -> IronOreProspectPolicy.allowShallowIronCaveTarget(feet, pos))
+                .filter(pos -> Math.hypot(pos.x() - feet.x(), pos.z() - feet.z()) <= OPENING_WITHIN)
+                .sorted(down)
+                .toList();
+            if (caveProspectWalk(remembered, checkpoint)) {
+                return true;
+            }
+            return shallowIronCavernFloor(checkpoint);
+        }
+
+        private boolean shallowIronCavernFloor(Checkpoint checkpoint) {
+            syncDescentFloorIfNeeded();
+            Pos feet = mover.feet();
+            if (find.best() == null || surface(feet) - feet.y() <= BURIED) {
+                return false;
+            }
+            List<Pos> floors = vision.floors(find.low(), feet.y(), at -> nearest(lookouts(), at), TARGETS).stream()
+                .filter(pos -> IronOreProspectPolicy.allowShallowIronCaveTarget(feet, pos))
+                .toList();
+            return caveProspectWalk(floors, checkpoint);
         }
 
         private boolean move(Way way, Checkpoint checkpoint) {
@@ -675,6 +716,9 @@ public final class Prospector {
          * itself is still over the next ridge.
          */
         private boolean cave(Checkpoint checkpoint) {
+            if (shallowIron) {
+                return shallowIronDescendingCave(checkpoint);
+            }
             syncDescentFloorIfNeeded();
             Pos feet = mover.feet();
             if (find.best() != null && feet.y() < find.best() - CAVERN_ABOVE && digging()

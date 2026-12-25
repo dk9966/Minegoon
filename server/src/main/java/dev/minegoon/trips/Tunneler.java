@@ -214,6 +214,7 @@ public final class Tunneler {
     private boolean sidestepPastStairBlock(Checkpoint checkpoint) {
         for (int[] direction : HEADINGS) {
             Pos here = mover.feet();
+            // One neighbour per stepTo; at most one successful sidestep per heading attempt.
             for (int stride = 0; stride < TunnelerStairObstaclePolicy.MAX_SIDESTEP_STRIDE; stride++) {
                 checkpoint.check();
                 Pos along = here.offset(direction[0], 0, direction[1]);

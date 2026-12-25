@@ -16,8 +16,38 @@ public final class IronOreProspectPolicy {
     /** Mined stair target band for iron search when still on the surface band. */
     public static final int HIGH_BAND_STAIR_FLOOR = 28;
     public static final int HIGH_BAND_STAIR_STALL_LIMIT = 4;
+    /** Shallow iron never walks to cave targets above this y or above current feet. */
+    public static final int SHALLOW_IRON_CAVE_MAX_Y = 40;
+    public static final int SHALLOW_IRON_MINE_FLOOR = 22;
 
     private IronOreProspectPolicy() {
+    }
+
+    public static boolean stillAboveIronSearchBand(int feetY) {
+        return feetY > SHALLOW_IRON_MINE_FLOOR;
+    }
+
+    public static boolean allowShallowIronCaveTarget(Pos feet, Pos target) {
+        int targetY = target.y();
+        if (targetY > SHALLOW_IRON_CAVE_MAX_Y) {
+            return false;
+        }
+        return targetY <= feet.y();
+    }
+
+    public static int shallowIronMineFloor(int feetY) {
+        if (feetY <= SHALLOW_IRON_MINE_FLOOR) {
+            return feetY;
+        }
+        return SHALLOW_IRON_MINE_FLOOR;
+    }
+
+    public static int shallowIronMineSteps(int feetY) {
+        int floor = shallowIronMineFloor(feetY);
+        if (feetY <= floor) {
+            return 0;
+        }
+        return Math.min(DepthDescentPolicy.STAIR_LEG, feetY - floor);
     }
 
     /** Feet y to reach with one mined stair leg from high surface feet. */
