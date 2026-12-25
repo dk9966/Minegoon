@@ -32,6 +32,15 @@ class ForemanKitPolicyTest {
             new Step.Gather(ItemSet.of(Material.COBBLESTONE), java.util.Set.of(Material.STONE), 48, false), true));
     }
 
+  /** Foreman must pass {@code sleeper.night()} without negation; {@code !night} disables daytime skip. */
+    @Test
+    void negatedNightDisablesDaytimeSkip() {
+        Step.Gather cobble = new Step.Gather(ItemSet.of(Material.COBBLESTONE), java.util.Set.of(Material.STONE), 48,
+            false);
+        Plan plan = new Plan(List.of("craft 1 iron_pickaxe"), List.of(Check.have("iron_pickaxe", 1)));
+        assertFalse(ForemanKitPolicy.skipStoneAxeKit(true, plan, cobble, true));
+    }
+
     @Test
     void dropsRedundantTableAndWoodenPickFromProvision() {
         Step.Craft table = new Step.Craft(ItemSet.of(Material.CRAFTING_TABLE), List.of(), 1, 1);

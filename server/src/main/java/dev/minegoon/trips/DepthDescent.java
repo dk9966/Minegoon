@@ -119,9 +119,14 @@ public final class DepthDescent {
         }
         int floor = Math.max(targetY, feetY - steps);
         Pos feet = mover.feet();
+        String before = DepthDescentPickLog.summary(tunneler.body());
+        LOG.info("depth descent (mined) stair leg start at " + feet + " toward y=" + floor + " steps=" + steps + " "
+            + before);
         if (descentHeading != null) {
             tunneler.face(descentHeading[0], descentHeading[1]);
             if (tunneler.down(floor, steps, checkpoint)) {
+                LOG.info("depth descent (mined) stair leg end at " + mover.feet() + " "
+                    + DepthDescentPickLog.summary(tunneler.body()));
                 return true;
             }
         }
@@ -131,9 +136,13 @@ public final class DepthDescent {
             tunneler.face(heading[0], heading[1]);
             if (tunneler.down(floor, steps, checkpoint)) {
                 descentHeading = heading;
+                LOG.info("depth descent (mined) stair leg end at " + mover.feet() + " "
+                    + DepthDescentPickLog.summary(tunneler.body()));
                 return true;
             }
         }
+        LOG.info("depth descent (mined) stair leg failed at " + mover.feet() + " "
+            + DepthDescentPickLog.summary(tunneler.body()));
         return false;
     }
 }

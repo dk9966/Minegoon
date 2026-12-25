@@ -30,6 +30,9 @@ public final class IronOreProspectPolicy {
      */
     public static boolean allowCaveTarget(Pos feet, Pos target) {
         int feetY = feet.y();
+        if (feetY >= HIGH_BAND_DESCEND_Y) {
+            return target.y() <= IRON_PEAK_HIGH + 8;
+        }
         if (feetY < SURFACE_BAND_LOW || feetY > SURFACE_BAND_HIGH) {
             return true;
         }

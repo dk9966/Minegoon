@@ -21,6 +21,7 @@ import dev.minegoon.world.Pos;
 import dev.minegoon.world.Terrain;
 import dev.minegoon.world.Traits;
 import dev.minegoon.world.path.CaveSafety;
+import dev.minegoon.trips.StairMiningPolicy;
 import dev.minegoon.world.path.Move;
 import dev.minegoon.world.path.Path;
 import dev.minegoon.world.path.Step;
@@ -647,12 +648,17 @@ public final class PathExecutor {
                     }
                     continue;
                 }
-                if (has(traits, HARMFUL | UNKNOWN) || ++digs > MAX_DIGS) {
+                int digLimit = step.move() == Move.DESCEND ? StairMiningPolicy.BLOCKS_PER_DESCEND_STEP : MAX_DIGS;
+                if (has(traits, HARMFUL | UNKNOWN) || ++digs > digLimit) {
                     legRefused.add(cell);
                     if (routeMemory != null) {
                         routeMemory.refuse(cell);
                     }
                     return new Failed("cannot clear " + cell + " for " + step);
+                }
+                if (!inReach(player, cell)) {
+                    legRefused.add(cell);
+                    return new Failed("cannot clear out of reach " + cell + " for " + step);
                 }
                 return new Dig(cell);
             }

@@ -293,13 +293,13 @@ public final class Gatherer {
         if (!inTunnel && !stalled && !BulkCobbleEntryTunnel.applies(target, step.blocks())) {
             return false;
         }
-        if (gatherBurstReachableStone(step, target, minable, skipped, checkpoint, watch, search)) {
-            return true;
-        }
         if (gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search)) {
             return true;
         }
-        return gatherHorizontalStonePocket(step, target, minable, skipped, checkpoint, watch, search);
+        if (gatherHorizontalStonePocket(step, target, minable, skipped, checkpoint, watch, search)) {
+            return true;
+        }
+        return gatherBurstReachableStone(step, target, minable, skipped, checkpoint, watch, search);
     }
 
     private boolean gatherBulkCobbleEntry(Step.Gather step, int target, Set<Material> minable, Set<Pos> skipped,
@@ -335,7 +335,12 @@ public final class Gatherer {
             checkpoint.check();
             List<Pos> faces = body.main().call(() -> BulkCobbleEntryTunnel.forwardSlice(body.live(),
                 Pos.standing(body.player().getLocation()), dirX, dirZ, minable));
+            Pos feet = mover.feet();
             for (Pos block : faces) {
+                if (!canMineGatherBlock(feet, block)) {
+                    skipped.add(block);
+                    continue;
+                }
                 if (mineGatherBlockInPlace(step, minable, skipped, checkpoint, watch, search, block)) {
                     minedAny = true;
                 }
@@ -374,11 +379,16 @@ public final class Gatherer {
                 Pos feet = Pos.standing(body.player().getLocation());
                 return SurfaceStonePocket.forwardFaces(body.live(), feet, dirX, dirZ, minable);
             });
+            Pos feet = mover.feet();
             for (Pos block : faces) {
                 if (count(step.item()) >= target) {
                     return minedAny;
                 }
                 if (skipped.contains(block)) {
+                    continue;
+                }
+                if (!canMineGatherBlock(feet, block)) {
+                    skipped.add(block);
                     continue;
                 }
                 if (mineGatherBlockInPlace(step, minable, skipped, checkpoint, watch, search, block)) {
@@ -424,6 +434,15 @@ public final class Gatherer {
         return minedAny;
     }
 
+    private boolean canMineGatherBlock(Pos feet, Pos block) {
+        return body.main().call(() -> GatherReach.canMineFromFeet(body.live(), feet, block));
+    }
+
+    private static boolean outOfReachMineFailure(Receipt dug) {
+        String reason = dug.reason();
+        return reason != null && reason.contains("out of reach");
+    }
+
     private boolean mineGatherBlockInPlace(Step.Gather step, Set<Material> minable, Set<Pos> skipped,
                                            Checkpoint checkpoint, GatherProgressWatch watch, Prospector.Search search,
                                            Pos block) {
@@ -435,12 +454,22 @@ public final class Gatherer {
             skipped.add(block);
             return false;
         }
+        Pos feet = mover.feet();
+        if (!canMineGatherBlock(feet, block)) {
+            skipped.add(block);
+            return false;
+        }
         ensureHarvestTool(step);
         int before = count(step.item());
         MinedBlock mined = mineAt(block);
         if (!mined.dug().confirmed()) {
             if (Digging.liquidBehindFailure(mined.dug().observed())) {
                 blacklistColumn(block, skipped);
+            } else if (outOfReachMineFailure(mined.dug())) {
+                skipped.add(block);
+                if (Digging.wantsShallowCobbleGather(step.blocks())) {
+                    ShallowCobbleGatherFallback.skipCliffCluster(skipped, block);
+                }
             } else {
                 failTarget(block, mineFailureReason(mined.dug()), search, skipped, checkpoint, watch);
             }

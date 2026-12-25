@@ -848,7 +848,7 @@ public final class Foreman {
             : missions.mission(task.missionId()).map(Mission::plan).orElse(null);
         boolean stoneOrIronPick = inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1
             || inspector.have(ItemSet.of(Material.IRON_PICKAXE)) >= 1;
-        if (ForemanKitPolicy.skipStoneAxeKit(!crew.sleeper().night(), missionPlan, job.step(), stoneOrIronPick)) {
+        if (ForemanKitPolicy.skipStoneAxeKit(crew.sleeper().night(), missionPlan, job.step(), stoneOrIronPick)) {
             return false;
         }
         if (task.goal() == Material.ENDER_PEARL || task.goal() == Material.BLAZE_ROD
