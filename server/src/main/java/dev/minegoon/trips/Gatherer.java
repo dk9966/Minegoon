@@ -179,8 +179,9 @@ public final class Gatherer {
                     bulkFeet, bulkMinable));
                 if (!nearStone) {
                     tryDryBulkCobbleTunnel(step, target, minable, skipped, checkpoint, watch, search, failedGatherDrops);
+                    Pos afterTunnelFeet = mover.feet();
                     nearStone = body.main().call(() -> BulkCobbleEntryTunnel.stoneBesideOrUnder(body.live(),
-                        mover.feet(), bulkMinable));
+                        afterTunnelFeet, bulkMinable));
                 }
                 if (nearStone
                     && gatherBulkCobbleEntry(step, target, minable, skipped, checkpoint, watch, search,
@@ -290,6 +291,16 @@ public final class Gatherer {
                     skipped.add(block);
                 }
                 continue;
+            }
+            if (wantsSurfaceLogs(step)) {
+                Pos chop = block;
+                Pos chopFeet = mover.feet();
+                boolean mineable = body.main().call(() -> LogGatherReachPolicy.mineableTrunkLogFromFeet(
+                    body.live(), chopFeet, chop));
+                if (!mineable) {
+                    failTarget(block, "log out of mining reach from here", search, skipped, checkpoint, watch);
+                    continue;
+                }
             }
             int beforeMine = count(step.item());
             MinedBlock mined = mineAt(block, checkpoint);
@@ -1618,7 +1629,7 @@ public final class Gatherer {
         }
         Pos log = candidate.pos();
         Pos feet = mover.feet();
-        return body.main().call(() -> LogGatherReachPolicy.reachableTrunkLog(body.live(), feet, log));
+        return body.main().call(() -> LogGatherReachPolicy.acceptableLogGatherCandidate(body.live(), feet, log));
     }
 
     private void maybeReplenishStonePickForIron(Step.Gather step, int gatherTarget) {

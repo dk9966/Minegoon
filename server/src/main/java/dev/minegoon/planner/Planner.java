@@ -122,21 +122,19 @@ public final class Planner {
         private final Map<String, Pending> steps = new LinkedHashMap<>();
         private Stock stock;
         private int tries;
-        private boolean planningIronGear;
-        private Mine deferredBulkMine;
-        private int deferredBulkAmount;
+        private final PlannerCobbleDeferState cobbleDefer = new PlannerCobbleDeferState();
 
         Session(Map<Material, Integer> inventory, Set<String> avoid) {
             this.stock = new Stock(inventory);
             this.avoid = avoid;
         }
 
-        private record Saved(Stock stock, Map<String, Integer> amounts) {
+        private record Saved(Stock stock, Map<String, Integer> amounts, PlannerCobbleDeferState cobbleDefer) {
         }
 
         void need(ItemSet items, int amount, int depth) throws Unplannable {
             if (IronBeforeBulkCobblePolicy.itemSetPlansIronGear(items)) {
-                planningIronGear = true;
+                cobbleDefer.planningIronGear = true;
             }
             int missing = amount - stock.take(items, amount);
             if (missing > 0) {
@@ -188,13 +186,14 @@ public final class Planner {
         private Saved save() {
             Map<String, Integer> amounts = new LinkedHashMap<>();
             steps.forEach((key, pending) -> amounts.put(key, pending.amount));
-            return new Saved(stock.copy(), amounts);
+            return new Saved(stock.copy(), amounts, cobbleDefer.copy());
         }
 
         private void restore(Saved saved) {
             stock = saved.stock();
             steps.keySet().retainAll(saved.amounts().keySet());
             saved.amounts().forEach((key, amount) -> steps.get(key).amount = amount);
+            cobbleDefer.restoreFrom(saved.cobbleDefer());
         }
 
         private void use(Way way, int amount, int next) throws Unplannable {
@@ -283,15 +282,15 @@ public final class Planner {
             ensure(CobbleGatherStaging.stonePick(), next);
             int rest = CobbleGatherStaging.bulkAfterBootstrap(amount, sessionPlansFurnace());
             if (rest > 0) {
-                if (IronBeforeBulkCobblePolicy.deferMissionBulkToAfterIron(planningIronGear, amount)) {
+                if (IronBeforeBulkCobblePolicy.deferMissionBulkToAfterIron(cobbleDefer.planningIronGear, amount)) {
                     int furnacePart = IronBeforeBulkCobblePolicy.cobbleForFurnaceBeforeIron(sessionPlansFurnace());
                     if (furnacePart > 0) {
                         add("gather:furnace-cobble", mine.output(), furnacePart,
                             count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
                         stock.add(mine.output(), furnacePart);
                     }
-                    deferredBulkMine = mine;
-                    deferredBulkAmount = amount;
+                    cobbleDefer.deferredBulkMine = mine;
+                    cobbleDefer.deferredBulkAmount = amount;
                     stock.add(mine.output(), amount);
                 } else {
                     add("gather", mine.output(), rest,
@@ -303,9 +302,9 @@ public final class Planner {
 
         List<Step> steps() {
             List<Step> built = new ArrayList<>(steps.values().stream().map(Pending::build).toList());
-            if (deferredBulkAmount > 0 && deferredBulkMine != null) {
-                Mine mine = deferredBulkMine;
-                int count = deferredBulkAmount;
+            if (cobbleDefer.deferredBulkAmount > 0 && cobbleDefer.deferredBulkMine != null) {
+                Mine mine = cobbleDefer.deferredBulkMine;
+                int count = cobbleDefer.deferredBulkAmount;
                 built.add(new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
             }
             return built;

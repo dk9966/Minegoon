@@ -57,4 +57,12 @@ public final class IronBeforeBulkCobblePolicy {
     public static int cobbleForFurnaceBeforeIron(boolean sessionPlansFurnace) {
         return sessionPlansFurnace ? CobbleGatherStaging.FURNACE_COBBLE : 0;
     }
+
+    /**
+     * True when {@link dev.minegoon.jobs.Foreman} should run iron before the bulk
+     * cobble job at {@code bulkCobblePosition}.
+     */
+    public static boolean shouldPromoteIronBeforeBulkCobble(int bulkCobblePosition, int ironJobPosition) {
+        return ironJobPosition > bulkCobblePosition;
+    }
 }

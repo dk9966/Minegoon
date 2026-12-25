@@ -18,14 +18,23 @@ public final class LogGatherReachPolicy {
         return dy <= MAX_LOG_ABOVE_FEET && dy >= -2;
     }
 
-    public static boolean reachableTrunkLog(BlockReader live, Pos feet, Pos log) {
+    /**
+     * Vision / prospect filter before walking to a tree — height and canopy only,
+     * not mining reach (the bot may walk 15+ blocks to the trunk).
+     */
+    public static boolean acceptableLogGatherCandidate(BlockReader live, Pos feet, Pos log) {
         if (!withinTrunkHeightBand(feet, log)) {
             return false;
         }
-        if (!GatherReach.canMineFromFeet(live, feet, log)) {
+        return !canopyBlocked(live, feet, log);
+    }
+
+    /** In-place chop: must be a good candidate and within mining reach from current feet. */
+    public static boolean mineableTrunkLogFromFeet(BlockReader live, Pos feet, Pos log) {
+        if (!acceptableLogGatherCandidate(live, feet, log)) {
             return false;
         }
-        return !canopyBlocked(live, feet, log);
+        return GatherReach.canMineFromFeet(live, feet, log);
     }
 
     /** Leaves or vines directly above feet between bot and a high log — skip canopy targets. */

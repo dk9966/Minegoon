@@ -1299,8 +1299,9 @@ public final class Foreman {
         Optional<Job> ironJob = board.jobs(task.id()).stream()
             .filter(j -> j.status() != Job.Status.DONE && j.status() != Job.Status.BLOCKED)
             .filter(j -> IronBeforeBulkCobblePolicy.isIronPipelineStep(j.step()))
+            .filter(j -> IronBeforeBulkCobblePolicy.shouldPromoteIronBeforeBulkCobble(job.position(), j.position()))
             .min(Comparator.comparingInt(Job::position));
-        if (ironJob.isEmpty() || ironJob.get().position() >= job.position()) {
+        if (ironJob.isEmpty()) {
             return false;
         }
         board.promoteToFront(task.id(), ironJob.get().id());

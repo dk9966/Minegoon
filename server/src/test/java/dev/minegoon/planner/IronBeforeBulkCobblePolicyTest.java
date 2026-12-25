@@ -40,4 +40,11 @@ class IronBeforeBulkCobblePolicyTest {
         assertTrue(IronBeforeBulkCobblePolicy.itemSetPlansIronGear(ItemSet.of(Material.IRON_PICKAXE)));
         assertFalse(IronBeforeBulkCobblePolicy.itemSetPlansIronGear(ItemSet.of(Material.COBBLESTONE)));
     }
+
+    @Test
+    void promoteIronWhenIronJobIsBehindBulkCobbleOnBoard() {
+        assertTrue(IronBeforeBulkCobblePolicy.shouldPromoteIronBeforeBulkCobble(3, 10));
+        assertFalse(IronBeforeBulkCobblePolicy.shouldPromoteIronBeforeBulkCobble(10, 3));
+        assertFalse(IronBeforeBulkCobblePolicy.shouldPromoteIronBeforeBulkCobble(5, 5));
+    }
 }
