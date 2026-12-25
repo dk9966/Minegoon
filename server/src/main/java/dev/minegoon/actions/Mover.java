@@ -68,6 +68,8 @@ public final class Mover {
     private Boatwright boatwright = Boatwright.NONE;
     /** Making a boat failed on this walk, so its routes go without one. */
     private volatile boolean boatless;
+    /** {@link dev.minegoon.trips.Gatherer} local trips: no boat craft or ROW detours. */
+    private volatile boolean forbidBoatCrossing;
     /** A pillar step stalled; replan without pillars for the rest of this walk. */
     private boolean avoidPillar;
     private int controlledPillarMisses;
@@ -136,6 +138,14 @@ public final class Mover {
         this.boatwright = boatwright;
     }
 
+    public void setForbidBoatCrossing(boolean forbid) {
+        this.forbidBoatCrossing = forbid;
+    }
+
+    public boolean forbidBoatCrossing() {
+        return forbidBoatCrossing;
+    }
+
   /** Optional tunnel digger for emergency upward egress when a walk stalls. */
     public void setTunneler(Tunneler tunneler) {
         this.tunneler = tunneler;
@@ -200,7 +210,11 @@ public final class Mover {
                 path = plan(start, goal, favored, body.main().call(() -> Boating.ridden(body.player()) != null));
             }
             if (path != null && rows(path) && !body.main().call(this::boatToHand)) {
-                boatless = !boatwright.make() || !body.main().call(this::boatToHand);
+                if (forbidBoatCrossing) {
+                    boatless = true;
+                } else {
+                    boatless = !boatwright.make() || !body.main().call(this::boatToHand);
+                }
                 continue;
             }
             if (path != null) {
@@ -495,7 +509,8 @@ public final class Mover {
         Means means = body.main().call(() -> {
             Player player = body.player();
             boolean gentle = body.policy().isGentle();
-            double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
+            double boat = gentle || boatless || forbidBoatCrossing ? Kit.NO_BOAT
+                : Boating.carried(player) ? 0 : boatwright.ticks(player);
             int blocks = gentle ? 0 : BuildingBlocks.countInInventory(player, reservedPlaceMaterials);
             boolean avoiding = avoidPillar || routeMemory.avoidPillar() || executor.pillarsBlockedForWalk();
             boolean pillars = PillarPolicy.allowPillars(blocks, goal.allowPillar(), avoiding);

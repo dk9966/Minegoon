@@ -44,6 +44,12 @@ final class GatherProgressWatch {
         }
     }
 
+    /** Chopping/mining in progress without a pickup yet (trunk column, slow breaks). */
+    void noteActiveMining() {
+        lastProgressMs = System.currentTimeMillis();
+        targetAttemptMs = System.currentTimeMillis();
+    }
+
     void beginTarget(Pos target, int stepItemCount) {
         beginTarget(target, stepItemCount, GatherTargetPolicy.MAX_TARGET_ATTEMPT_MS,
             GatherTargetPolicy.STALL_WITHOUT_PROGRESS_MS);

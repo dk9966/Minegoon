@@ -38,6 +38,7 @@ import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.JobBoard;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
+import dev.minegoon.actions.GuardingBoatwright;
 import dev.minegoon.jobs.Shipwright;
 import dev.minegoon.jobs.Tutor;
 import dev.minegoon.knowledge.Knowledge;
@@ -538,7 +539,8 @@ public final class Session {
         retreat = new Retreat(main, helper, fighter);
         Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, tunneler, fighter,
             crafter);
-        mover.craftBoatsWith(new Shipwright(body, new Planner(shared.cookbook()), crafter));
+        mover.craftBoatsWith(new GuardingBoatwright(
+            new Shipwright(body, new Planner(shared.cookbook()), crafter), mover::forbidBoatCrossing));
         SkillProgress skillProgress = new SkillProgress();
         Homecoming homecoming = new Homecoming(body, mover, tunneler, miner, pickup, fighter, retreat.homeward());
         homecoming.attachSkillProgress(skillProgress);

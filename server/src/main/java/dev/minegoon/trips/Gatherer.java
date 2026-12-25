@@ -121,10 +121,13 @@ public final class Gatherer {
         Set<Material> planReserve = body.main().call(mover::reservedPlaceMaterials);
         mover.mergeReservedPlaceMaterials(reserve);
         mover.setFragileStoneGatherWalk(body.main().call(() -> fragileStoneGatherWalk(step)));
+        boolean suppressBoats = GatherBoatPolicy.suppressBoatsDuringGather(step);
+        mover.setForbidBoatCrossing(suppressBoats);
         try {
             maybeReplenishStonePickForIron(step, target);
             gatherLoop(step, target);
         } finally {
+            mover.setForbidBoatCrossing(false);
             mover.setFragileStoneGatherWalk(false);
             mover.setReservedPlaceMaterials(planReserve);
         }
@@ -1701,6 +1704,7 @@ public final class Gatherer {
     private boolean mineOneSurfaceLog(Step.Gather step, Pos block, Prospector.Search search, Set<Pos> skipped,
                                       Checkpoint checkpoint, GatherProgressWatch watch,
                                       LogGatherStuckPolicy.Tracker logStuck) {
+        watch.noteActiveMining();
         tryOpenGatherMine(block, checkpoint, null, true);
         Pos chopFeet = mover.feet();
         boolean mineable = body.main().call(() -> LogGatherReachPolicy.mineableTrunkLogFromFeet(
@@ -1710,6 +1714,7 @@ public final class Gatherer {
             return false;
         }
         int beforeMine = count(step.item());
+        watch.noteActiveMining();
         MinedBlock mined = mineAt(block, checkpoint);
         if (!mined.dug().confirmed()) {
             if (Digging.liquidBehindFailure(mined.dug().observed())) {
