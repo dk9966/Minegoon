@@ -2,7 +2,9 @@ package dev.minegoon.trips;
 
 import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
+import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Mover;
+import dev.minegoon.actions.PickaxeReplenish;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import java.util.Arrays;
@@ -23,12 +25,17 @@ public final class Tunneler {
     private final Body body;
     private final Mover mover;
     private final Vision vision;
+    private Crafter crafter;
     private int heading;
 
     public Tunneler(Body body, Mover mover, Vision vision) {
         this.body = body;
         this.mover = mover;
         this.vision = vision;
+    }
+
+    public void setCrafter(Crafter crafter) {
+        this.crafter = crafter;
     }
 
     Body body() {
@@ -100,15 +107,10 @@ public final class Tunneler {
     }
 
     private boolean ensurePickaxe() {
-        return body.main().call(() -> {
-            for (var stack : body.player().getInventory().getStorageContents()) {
-                if (stack != null && Tag.ITEMS_PICKAXES.isTagged(stack.getType())) {
-                    dev.minegoon.actions.Hands.hold(body.player(), stack.getType());
-                    return true;
-                }
-            }
-            return false;
-        });
+        if (PickaxeReplenish.ensurePickaxe(body, crafter)) {
+            return true;
+        }
+        return false;
     }
 
     /**

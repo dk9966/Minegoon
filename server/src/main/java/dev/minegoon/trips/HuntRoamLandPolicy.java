@@ -9,8 +9,22 @@ import org.bukkit.Material;
 public final class HuntRoamLandPolicy {
 
     private static final int SHORE_WATER_SCAN = 6;
+    /** Animal roam targets farther than this are skipped without walking. */
+    public static final int MAX_ROAM_HORIZONTAL = 64;
+    public static final int MAX_ROAM_VERTICAL = 24;
+    /** Roam moves with no prey before a beef hunt gives up for later kit steps. */
+    public static final int MAX_EMPTY_HUNT_ROAM_MOVES = 6;
 
     private HuntRoamLandPolicy() {
+    }
+
+    public static boolean withinAnimalRoamReach(Pos from, Pos target) {
+        int dx = target.x() - from.x();
+        int dz = target.z() - from.z();
+        if (dx * dx + dz * dz > MAX_ROAM_HORIZONTAL * MAX_ROAM_HORIZONTAL) {
+            return false;
+        }
+        return Math.abs(target.y() - from.y()) <= MAX_ROAM_VERTICAL;
     }
 
     public static boolean dryLandPatch(WorldView view, Pos at) {

@@ -767,6 +767,7 @@ public final class Prospector {
             if (animalHunt) {
                 WorldView view = vision.around();
                 patches = patches.stream()
+                    .filter(at -> HuntRoamLandPolicy.withinAnimalRoamReach(feet, at))
                     .filter(at -> HuntRoamLandPolicy.dryLandPatch(view, at))
                     .sorted(Comparator.comparingDouble(at -> horizontalDistSq(feet, at)))
                     .limit(TARGETS)
@@ -833,6 +834,10 @@ public final class Prospector {
         private boolean walkToFirst(List<Pos> targets, Checkpoint checkpoint) {
             Pos feet = mover.feet();
             for (Pos target : targets) {
+                if (animalHunt && !HuntRoamLandPolicy.withinAnimalRoamReach(feet, target)) {
+                    abandonProspectTarget(target);
+                    continue;
+                }
                 if (controlledDescent && !DepthDescentPolicy.caveWalkTargetAllowed(feet.y(), target.y())) {
                     continue;
                 }

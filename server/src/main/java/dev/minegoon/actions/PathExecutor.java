@@ -147,6 +147,8 @@ public final class PathExecutor {
     /** Cells closed for the current route leg. */
     private final Set<Pos> legRefused = ConcurrentHashMap.newKeySet();
     private RouteMemory routeMemory;
+    private Crafter crafter;
+    private boolean pickaxeReplenishAttempted;
     private final Set<Pos> untrusted = ConcurrentHashMap.newKeySet();
     private final Map<Pos, Integer> failures = new ConcurrentHashMap<>();
     private final Map<StepFault, Integer> stepFaults = new ConcurrentHashMap<>();
@@ -163,6 +165,10 @@ public final class PathExecutor {
 
     public void bindRouteMemory(RouteMemory memory) {
         this.routeMemory = memory;
+    }
+
+    public void bindCrafter(Crafter crafter) {
+        this.crafter = crafter;
     }
 
     /** {@code digging}, with every refused cell closed, so the next route goes round them. */
@@ -202,6 +208,7 @@ public final class PathExecutor {
     public void beginLeg() {
         legRefused.clear();
         stepFaults.clear();
+        pickaxeReplenishAttempted = false;
         pillarBlockedForWalk = routeMemory != null && routeMemory.avoidPillar();
     }
 
@@ -287,7 +294,7 @@ public final class PathExecutor {
                 case Go go -> {
                 }
                 case Dig dig -> {
-                    Receipt receipt = miner.mine(dig.cell());
+                    Receipt receipt = mineOnRoute(dig.cell());
                     if (!receipt.confirmed()) {
                         legRefused.add(dig.cell());
                         if (routeMemory != null) {
@@ -333,6 +340,23 @@ public final class PathExecutor {
     private boolean gaveUp(String why) {
         LOG.info(body.helper().name() + " route: " + why);
         return false;
+    }
+
+    private Receipt mineOnRoute(Pos cell) {
+        Receipt receipt = miner.mine(cell);
+        if (receipt.confirmed() || !PickaxeReplenish.needsPickaxeFailure(receipt.observed())) {
+            return receipt;
+        }
+        if (!pickaxeReplenishAttempted && crafter != null && PickaxeReplenish.ensurePickaxe(body, crafter)) {
+            pickaxeReplenishAttempted = true;
+            return miner.mine(cell);
+        }
+        pickaxeReplenishAttempted = true;
+        if (routeMemory != null) {
+            routeMemory.refuse(cell);
+        }
+        legRefused.add(cell);
+        return receipt;
     }
 
     /** One route being driven. Every method but {@link #remaining} runs on the main thread. */

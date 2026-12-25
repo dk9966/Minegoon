@@ -802,6 +802,7 @@ public final class Gatherer {
         body.main().run(() -> Arms.holdForHunt(body.player()));
         Prospector.Search search = prospector.search(step);
         ForageRoamGuard roamGuard = new ForageRoamGuard();
+        int emptyRoamMoves = 0;
         while (count(step.item()) < target) {
             retreat.check();
             roamGuard.note(mover.feet());
@@ -829,13 +830,21 @@ public final class Gatherer {
                 maybeBreakForageRoamStall(roamGuard, search, roamWalk);
                 try {
                     search.next(roamWalk);
+                    emptyRoamMoves++;
+                } catch (Prospector.Dry dry) {
+                    throw new ActionFailed(dry.getMessage());
                 } catch (WalkBudget.WalkStall stalled) {
                     roamGuard.resetStallClock(System.currentTimeMillis());
                     maybeBreakForageRoamStall(roamGuard, search, roamWalk);
+                    emptyRoamMoves++;
+                }
+                if (emptyRoamMoves >= HuntRoamLandPolicy.MAX_EMPTY_HUNT_ROAM_MOVES) {
+                    throw new ActionFailed("no animals nearby for " + step.describe());
                 }
                 roamGuard.note(mover.feet());
                 continue;
             }
+            emptyRoamMoves = 0;
             Pos fell = chase(prey.getFirst(), retreat);
             if (fell != null) {
                 search.found();

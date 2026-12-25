@@ -668,6 +668,9 @@ public final class Foreman {
         if (job.step() instanceof Step.Meal) {
             return false;
         }
+        if (deferBeefUntilMiningReady(task, job)) {
+            return true;
+        }
         if (task.goal() == Material.IRON_INGOT && inTheWorld(job.step())
             && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
             && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1
@@ -1198,6 +1201,40 @@ public final class Foreman {
         }
         db.log(proposal.task().id(), "decided", proposal.situation() + " -> " + option.label());
         return option.id();
+    }
+
+    /**
+     * Starter-kit plans sometimes hunt beef before bulk cobble; mine and tool
+     * stages still open on the board must finish first.
+     */
+    private boolean deferBeefUntilMiningReady(Task task, Job job) {
+        if (!(job.step() instanceof Step.Hunt hunt)) {
+            return false;
+        }
+        if (!hunt.item().contains(Material.BEEF) && !hunt.item().contains(Material.COOKED_BEEF)) {
+            return false;
+        }
+        int cobbleGoal = pendingGatherCount(task, Material.COBBLESTONE);
+        int haveCobble = inspector.have(ItemSet.of(Material.COBBLESTONE));
+        if (cobbleGoal >= 12 && haveCobble < cobbleGoal) {
+            return prepend(task, ItemSet.of(Material.COBBLESTONE), cobbleGoal,
+                "I'll gather cobblestone before hunting beef.");
+        }
+        boolean needsStonePick = inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1;
+        if (needsStonePick && haveCobble >= 3) {
+            return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
+                "I'll make a stone pickaxe before hunting beef.");
+        }
+        return false;
+    }
+
+    private int pendingGatherCount(Task task, Material material) {
+        return board.jobs(task.id()).stream()
+            .filter(j -> j.status() != Job.Status.DONE)
+            .filter(j -> j.step() instanceof Step.Gather gather && gather.item().contains(material))
+            .mapToInt(j -> ((Step.Gather) j.step()).count())
+            .max().orElse(0);
     }
 
     /** Queues the steps for {@code items}, without the final hand-over. */

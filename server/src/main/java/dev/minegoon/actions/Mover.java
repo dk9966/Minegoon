@@ -91,6 +91,10 @@ public final class Mover {
         controlledPillarMisses = 0;
     }
 
+    public void setCrafter(Crafter crafter) {
+        executor.bindCrafter(crafter);
+    }
+
     /** Clears pillar-avoid after stock is back, for deliberate 1×1 climbs. */
     public void clearPlacementPillarAvoid() {
         avoidPillar = false;
