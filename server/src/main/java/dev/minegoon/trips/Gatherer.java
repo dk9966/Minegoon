@@ -2,6 +2,7 @@ package dev.minegoon.trips;
 
 import dev.minegoon.ItemSet;
 import dev.minegoon.actions.ActionFailed;
+import dev.minegoon.actions.Boating;
 import dev.minegoon.actions.Body;
 import dev.minegoon.actions.WalkBudget;
 import dev.minegoon.actions.Checkpoint;
@@ -582,8 +583,10 @@ public final class Gatherer {
             }
         };
         Prospector.Search search = prospector.search("animals to eat", MEALS.stream().map(Prospector::key).toList());
+        ForageRoamGuard roamGuard = new ForageRoamGuard();
         while (!body.main().call(() -> Vitals.of(body.player()).forageComplete())) {
             checkpoint.check();
+            roamGuard.note(mover.feet());
             if (body.main().call(this::biteToMend)) {
                 body.main().sleep(BITE_TICKS);
                 continue;
@@ -601,12 +604,14 @@ public final class Gatherer {
                     }
                     break;
                 }
+                maybeBreakForageRoamStall(roamGuard, search, checkpoint);
                 search.next(checkpoint);
                 continue;
             }
             Pos fell = chase(prey.getFirst(), checkpoint);
             if (fell != null) {
                 search.found();
+                roamGuard.note(mover.feet());
                 body.main().sleep(10);
                 pickup.collect(fell, 5, checkpoint);
             }
@@ -626,8 +631,10 @@ public final class Gatherer {
         }
         body.main().run(() -> Arms.holdForHunt(body.player()));
         Prospector.Search search = prospector.search(step);
+        ForageRoamGuard roamGuard = new ForageRoamGuard();
         while (count(step.item()) < target) {
             retreat.check();
+            roamGuard.note(mover.feet());
             if (body.main().call(this::biteToMend)) {
                 body.main().sleep(BITE_TICKS);
                 continue;
@@ -644,15 +651,36 @@ public final class Gatherer {
                 if (step.item().contains(Material.STRING) && climbForSpiders(retreat)) {
                     continue;
                 }
+                maybeBreakForageRoamStall(roamGuard, search, retreat);
                 search.next(retreat);
                 continue;
             }
             Pos fell = chase(prey.getFirst(), retreat);
             if (fell != null) {
                 search.found();
+                roamGuard.note(mover.feet());
                 body.main().sleep(10);
                 pickup.collect(fell, 5, retreat);
             }
+        }
+    }
+
+    private void maybeBreakForageRoamStall(ForageRoamGuard guard, Prospector.Search search,
+                                          Checkpoint checkpoint) {
+        long now = System.currentTimeMillis();
+        if (!guard.stalled(now, ForagePolicies.ROAM_STALL_MS)) {
+            return;
+        }
+        Pos feet = mover.feet();
+        LOG.info(body.main().call(() -> body.player().getName()) + " animal roam stalled at " + feet + ", leaving shore");
+        body.main().run(() -> {
+            if (Boating.ridden(body.player()) != null) {
+                new Boating(body).land(mover.feet());
+            }
+        });
+        if (ForageRoamGuard.breakShoreStalemate(feet, mover, checkpoint)) {
+            search.found();
+            guard.note(mover.feet());
         }
     }
 

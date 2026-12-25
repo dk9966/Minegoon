@@ -561,6 +561,7 @@ public final class Digging implements Clearance {
     /** Lava next to this block. Water the body is already in does not count. */
     public static boolean lavaBeside(BlockReader world, int x, int y, int z) {
         return world.type(x, y + 1, z) == Material.LAVA
+            || world.type(x, y - 1, z) == Material.LAVA
             || world.type(x + 1, y, z) == Material.LAVA
             || world.type(x - 1, y, z) == Material.LAVA
             || world.type(x, y, z + 1) == Material.LAVA

@@ -204,7 +204,9 @@ public final class Prospector {
 
     /** Search profile for mission depth goals: caves first, short stair legs when they end. */
     public Search depthSearch() {
-        Find find = orders.over(lessons.apply(knowledge.canonical("diamond"), knowledge.find(List.of("diamond"))));
+        Find base = orders.over(lessons.apply(knowledge.canonical("diamond"), knowledge.find(List.of("diamond"))));
+        Find find = new Find(List.of(Way.CAVE, Way.CAVERN, Way.PEAK), base.low(), base.high(), base.best(),
+            base.biomes(), base.visit(), base.trip());
         return new Search("mining depth", find, false, false, false, true);
     }
 
@@ -333,17 +335,9 @@ public final class Prospector {
             this.been = surfaceLogs ? new ArrayList<>() : visits.computeIfAbsent(what, key -> new ArrayList<>());
         }
 
-        /** Controlled descent toward {@code targetY}: short legs before long cave drops. */
+        /** Controlled descent: cave and cavern moves only; stairs come from {@link DepthDescent}. */
         public void nextDepth(Checkpoint checkpoint, int targetY) {
-            Pos feet = mover.feet();
-            if (feet.y() <= targetY) {
-                return;
-            }
-            int leg = DepthDescentPolicy.stairSteps(feet.y(), targetY);
-            if (controlledDescent && tunneler.armed()
-                && tunneler.down(Math.max(targetY, feet.y() - leg), leg, checkpoint)) {
-                places++;
-                log.info(who.get() + " depth stair leg to " + mover.feet());
+            if (mover.feet().y() <= targetY) {
                 return;
             }
             next(checkpoint);
@@ -408,7 +402,7 @@ public final class Prospector {
                 rung++;
                 movesOnRung = 0;
             }
-            if (descend(checkpoint)) {
+            if (!controlledDescent && descend(checkpoint)) {
                 places++;
                 log.info(who.get() + " looking for " + what + ": stairs to " + mover.feet());
                 rung = 0;
@@ -495,6 +489,13 @@ public final class Prospector {
         }
 
         private int limit(Way way) {
+            if (controlledDescent) {
+                return switch (way) {
+                    case CAVE, CAVERN -> 12;
+                    case PEAK, CLIFF -> 4;
+                    default -> 3;
+                };
+            }
             return switch (way) {
                 case CLIFF, PEAK, ROAM, VISIT -> 3;
                 case CAVE, CAVERN -> 6;
@@ -527,8 +528,10 @@ public final class Prospector {
 
         /** A player asked for digging. Otherwise every way down is a walk through open ground. */
         private boolean digging() {
-            return (controlledDescent || diamondDepth)
-                || (find.ways().contains(Way.DIG) && tunneler.armed());
+            if (controlledDescent) {
+                return false;
+            }
+            return diamondDepth || (find.ways().contains(Way.DIG) && tunneler.armed());
         }
 
         /**
@@ -746,6 +749,9 @@ public final class Prospector {
          * the ore band instead of pacing on ledges.
          */
         private boolean tunnelAfterFailedCaveWalks(Checkpoint checkpoint) {
+            if (controlledDescent) {
+                return false;
+            }
             Pos feet = mover.feet();
             int depth = surface(feet) - feet.y();
             if (!Prospector.shouldTunnelAfterCaveWalkFailures(caveWalkFailures, tunneler.armed(), depth)) {

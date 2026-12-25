@@ -5,6 +5,8 @@ import static dev.minegoon.world.path.Grid.STONE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static dev.minegoon.world.Traits.HARMFUL;
+import static dev.minegoon.world.Traits.LAVA;
 
 import org.junit.jupiter.api.Test;
 
@@ -35,6 +37,13 @@ class CaveSafetyTest {
     void openDropCountsAirUntilStone() {
         Grid grid = new Grid().fill(0, 0, 0, 0, 3, 0, AIR).fill(0, -1, 0, 0, -1, 0, STONE);
         assertEquals(3, CaveSafety.openDrop(grid, 0, 3, 0));
+    }
+
+    @Test
+    void lavaAdjacentMakesStepImpossible() {
+        Grid grid = new Grid().fill(0, 3, 0, 2, 6, 2, AIR).fill(0, 4, 0, 0, 4, 0, STONE)
+            .fill(1, 4, 0, 1, 4, 0, STONE | LAVA | HARMFUL);
+        assertTrue(Double.isInfinite(CaveSafety.stepPenalty(grid, 0, 5, 0)));
     }
 
     private static final class SetRecorder implements Moves.Sink {

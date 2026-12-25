@@ -15,6 +15,7 @@ import org.bukkit.entity.Player;
 public final class Miner {
 
     private static final int GIVE_UP_TICKS = 20 * 60;
+    private static final int GRAVEL_GIVE_UP_TICKS = 40;
     /** Same as path planning: falls longer than this are not dug into on purpose. */
     private static final int SAFE_FALL = 3;
 
@@ -49,6 +50,7 @@ public final class Miner {
         if (target == null) {
             return Receipt.confirmed(action, "already clear");
         }
+        int giveUpTicks = target == Material.GRAVEL ? GRAVEL_GIVE_UP_TICKS : GIVE_UP_TICKS;
         double progress = 0;
         int ticks = 0;
         while (progress < 1) {
@@ -59,8 +61,11 @@ public final class Miner {
                 return Receipt.refused(action, "the block changed while mining");
             }
             progress += speed;
-            if (++ticks > GIVE_UP_TICKS) {
-                return Receipt.refused(action, "gave up after a minute on " + target.getKey().value());
+            if (++ticks > giveUpTicks) {
+                String detail = giveUpTicks < GIVE_UP_TICKS
+                    ? "gave up on " + target.getKey().value() + " without the right tool"
+                    : "gave up after a minute on " + target.getKey().value();
+                return Receipt.refused(action, detail);
             }
         }
         boolean cleared = body.main().call(() -> finish(pos));
@@ -103,6 +108,9 @@ public final class Miner {
             throw new ActionFailed("mining " + name + " at " + pos + " would drop into a deep hole");
         }
         Hands.holdFastestFor(player, block.getBlockData());
+        if (block.getType() == Material.GRAVEL && block.getBreakSpeed(player) < 0.15f) {
+            throw new ActionFailed("need a shovel for gravel at " + pos);
+        }
         Look.at(player, block.getLocation().add(0.5, 0.5, 0.5));
         return block.getType();
     }

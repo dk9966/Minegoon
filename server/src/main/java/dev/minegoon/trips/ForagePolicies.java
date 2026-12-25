@@ -6,6 +6,8 @@ import java.util.Locale;
 public final class ForagePolicies {
 
     public static final long MAX_FORAGE_MS = 45_000;
+    /** No prey and no feet movement while roaming — leave the shore patch. */
+    public static final long ROAM_STALL_MS = 25_000;
 
     private ForagePolicies() {
     }

@@ -238,6 +238,16 @@ class DiggingTest {
         assertTrue(Digging.miningHazard(world, 0, 66, 0, false));
     }
 
+    @Test
+    void lavaBelowBlockIsMiningHazard() {
+        Map<Pos, Material> cells = new HashMap<>();
+        cells.put(new Pos(0, 66, 0), Material.COBBLED_DEEPSLATE);
+        cells.put(new Pos(0, 65, 0), Material.LAVA);
+        BlockReader world = reader(cells);
+        assertTrue(Digging.lavaBeside(world, 0, 66, 0));
+        assertTrue(Digging.miningHazard(world, 0, 66, 0, false));
+    }
+
     private static BlockReader reader(Map<Pos, Material> cells) {
         return new BlockReader() {
             @Override

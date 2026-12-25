@@ -1,6 +1,7 @@
 package dev.minegoon.trips;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -16,5 +17,10 @@ class DepthDescentPolicyTest {
     @Test
     void stairLegZeroWhenAlreadyDeepEnough() {
         assertEquals(0, DepthDescentPolicy.stairSteps(-55, -54));
+    }
+
+    @Test
+    void cavesAttemptBeforeStairsIsBounded() {
+        assertTrue(DepthDescentPolicy.CAVE_ATTEMPTS_BEFORE_STAIRS >= 3);
     }
 }

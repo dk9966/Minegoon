@@ -32,35 +32,39 @@ public final class DepthDescent {
         prospector.orders(new SearchOrders(List.of(Way.CAVE, Way.CAVERN, Way.PEAK), List.of()));
         Prospector.Search search = prospector.depthSearch();
         int moves = 0;
-        int stuck = 0;
-        Pos last = mover.feet();
+        int withoutProgress = 0;
+        int lastY = mover.feet().y();
         while (mover.feet().y() > targetY) {
             outer.check();
             if (++moves > MAX_MOVES) {
                 throw new ActionFailed("could not reach y=" + targetY + " after " + MAX_MOVES + " moves at "
                     + mover.feet());
             }
-            Pos feet = mover.feet();
-            if (feet.equals(last)) {
-                stuck++;
-            } else {
-                stuck = 0;
-                last = feet;
-            }
-            if (stuck >= 3) {
-                if (!stairLeg(targetY, outer)) {
-                    throw new ActionFailed("blocked descending toward y=" + targetY + " at " + feet);
-                }
-                stuck = 0;
-                last = mover.feet();
-                continue;
-            }
+            int beforeY = mover.feet().y();
             try {
                 search.nextDepth(outer, targetY);
             } catch (Prospector.Dry dry) {
                 if (!stairLeg(targetY, outer)) {
                     throw new ActionFailed(dry.getMessage() + " at " + mover.feet());
                 }
+                withoutProgress = 0;
+                lastY = mover.feet().y();
+                LOG.info("depth descent stair after dry search at " + mover.feet());
+                continue;
+            }
+            int afterY = mover.feet().y();
+            if (afterY < beforeY || afterY < lastY) {
+                withoutProgress = 0;
+                lastY = afterY;
+            } else {
+                withoutProgress++;
+            }
+            if (withoutProgress >= DepthDescentPolicy.CAVE_ATTEMPTS_BEFORE_STAIRS) {
+                if (!stairLeg(targetY, outer)) {
+                    throw new ActionFailed("blocked descending toward y=" + targetY + " at " + mover.feet());
+                }
+                withoutProgress = 0;
+                lastY = mover.feet().y();
             }
             LOG.info("depth descent at " + mover.feet() + " toward y<=" + targetY);
         }

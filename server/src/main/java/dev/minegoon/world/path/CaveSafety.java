@@ -126,7 +126,7 @@ public final class CaveSafety {
             penalty += LEDGE_COST * 4;
         }
         if (lavaNear(terrain, toX, toY, toZ)) {
-            penalty += LEDGE_COST;
+            return Double.POSITIVE_INFINITY;
         }
         return penalty;
     }

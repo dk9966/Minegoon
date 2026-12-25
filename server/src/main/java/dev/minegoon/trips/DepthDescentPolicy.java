@@ -5,6 +5,8 @@ public final class DepthDescentPolicy {
 
     public static final int STAIR_LEG = 10;
     public static final int MAX_STAIR_LEG = 12;
+    /** How many search moves may fail to deepen before a mined stair leg. */
+    public static final int CAVE_ATTEMPTS_BEFORE_STAIRS = 4;
 
     private DepthDescentPolicy() {
     }

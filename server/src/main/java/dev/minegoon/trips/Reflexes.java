@@ -354,15 +354,11 @@ public final class Reflexes {
             return false;
         }
         Location at = player.getLocation();
-        Block below = player.getWorld().getBlockAt(at.getBlockX(), at.getBlockY(), at.getBlockZ());
         if (!Hands.hold(player, Material.WATER_BUCKET)) {
             return false;
         }
-        Look.at(player, at.clone().add(0, -0.5, 0));
-        if (FakePlayer.useOn(player, below, BlockFace.UP)) {
-            return true;
-        }
-        return false;
+        FakePlayer.face(player, at.getYaw(), 90);
+        return FakePlayer.use(player);
     }
 
     private void fight(Player player) {
