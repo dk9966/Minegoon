@@ -3,8 +3,6 @@ package dev.minegoon.trips;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Placer;
-import org.bukkit.block.Block;
-import org.bukkit.event.entity.EntityDamageEvent;
 import dev.minegoon.actions.Surfacing;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.spawn.FakePlayer.Controls;
