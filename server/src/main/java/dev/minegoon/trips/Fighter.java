@@ -184,7 +184,7 @@ public final class Fighter {
             if (odds == null) {
                 return;
             }
-            boolean engage = odds.wins() || odds.persistent()
+            boolean engage = (odds.wins() && odds.persistent())
                 || body.main().call(() -> {
                     Player self = body.helper().player();
                     if (self == null) {

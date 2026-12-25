@@ -41,6 +41,39 @@ public final class PickaxeReplenish {
         if (body.main().call(() -> holdBestPickaxe(body.player()))) {
             return true;
         }
+        if (!craftOneStonePickaxe(body, crafter)) {
+            return false;
+        }
+        return body.main().call(() -> holdBestPickaxe(body.player()));
+    }
+
+    /** Crafts another stone pickaxe even when one is still in inventory (mid-gather spare). */
+    public static boolean ensureSpareStonePickaxe(Body body, Crafter crafter) {
+        int target = body.main().call(
+            () -> spareStonePickTargetCount(Hands.count(body.player(), ItemSet.of(Material.STONE_PICKAXE))));
+        return ensureStonePickaxeCount(body, crafter, target);
+    }
+
+    /** Target inventory count after replenishing a spare while a worn pick is still held. */
+    public static int spareStonePickTargetCount(int stonePicksHeld) {
+        return stonePicksHeld + 1;
+    }
+
+    public static boolean shouldCraftMoreStonePickaxes(int stonePicksHeld, int targetCount) {
+        return stonePicksHeld < targetCount;
+    }
+
+    public static boolean ensureStonePickaxeCount(Body body, Crafter crafter, int targetCount) {
+        while (body.main().call(() -> shouldCraftMoreStonePickaxes(
+            Hands.count(body.player(), ItemSet.of(Material.STONE_PICKAXE)), targetCount))) {
+            if (!craftOneStonePickaxe(body, crafter)) {
+                return false;
+            }
+        }
+        return body.main().call(() -> holdBestPickaxe(body.player()));
+    }
+
+    private static boolean craftOneStonePickaxe(Body body, Crafter crafter) {
         if (crafter == null) {
             return false;
         }
@@ -52,10 +85,7 @@ public final class PickaxeReplenish {
         }
         List<Recipe> recipes = body.main().call(PickaxeReplenish::stonePickaxeRecipes);
         Receipt crafted = crafter.craft(recipes, ItemSet.of(Material.STONE_PICKAXE), 1);
-        if (!crafted.confirmed()) {
-            return false;
-        }
-        return body.main().call(() -> holdBestPickaxe(body.player()));
+        return crafted.confirmed();
     }
 
     static boolean canCraftStonePickaxe(Player player) {

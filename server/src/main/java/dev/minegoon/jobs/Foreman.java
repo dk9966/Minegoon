@@ -709,7 +709,9 @@ public final class Foreman {
             if (IronGatherPreparePolicy.shouldPrependSpareStonePickaxe(task.goal(), job.step(), gather.count(),
                 picks.ironOrDiamondPick(), picks.stone().stonePickCount(),
                 picks.stone().totalRemainingDurability(), pending) && inTheWorld(job.step())) {
-                return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
+                int held = inspector.have(ItemSet.of(Material.STONE_PICKAXE));
+                return prepend(task, ItemSet.of(Material.STONE_PICKAXE),
+                    IronGatherPreparePolicy.spareStonePickProvisionCount(held),
                     "I need a spare stone pickaxe before descending for iron.");
             }
         }

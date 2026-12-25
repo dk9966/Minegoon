@@ -54,6 +54,19 @@ public final class IronGatherPreparePolicy {
         return !pendingStepsStonePickaxe(pendingSteps);
     }
 
+    /** Inventory count {@link Foreman} should plan for when queuing a spare stone pick. */
+    public static int spareStonePickProvisionCount(int stonePicksHeld) {
+        return stonePicksHeld + 1;
+    }
+
+    /**
+     * True when {@code requestedCount} exceeds held picks, so {@link Planner}
+     * will schedule crafting another stone pickaxe (count {@code 1} is a no-op).
+     */
+    public static boolean provisionSchedulesAnotherStonePick(int stonePicksHeld, int requestedCount) {
+        return requestedCount > stonePicksHeld;
+    }
+
     static boolean pendingStepsStonePickaxe(List<Step> pendingSteps) {
         return pendingSteps.stream().anyMatch(step -> step instanceof Step.Craft craft
             && craft.output().contains(Material.STONE_PICKAXE));

@@ -42,4 +42,17 @@ class IronGatherPreparePolicyTest {
         assertTrue(IronGatherPreparePolicy.shouldPrependSpareStonePickaxe(Material.IRON_INGOT, rawIron, 12, false, 1,
             20, List.of()));
     }
+
+    @Test
+    void spareStonePickProvisionCountIsHeldPlusOne() {
+        assertTrue(IronGatherPreparePolicy.spareStonePickProvisionCount(1) == 2);
+    }
+
+    @Test
+    void spareStonePickPlansCraftWhenOneAlreadyHeld() {
+        assertFalse(IronGatherPreparePolicy.provisionSchedulesAnotherStonePick(1, 1),
+            "requesting count 1 while holding one pick matches Planner.need shortfall zero");
+        int spareTarget = IronGatherPreparePolicy.spareStonePickProvisionCount(1);
+        assertTrue(IronGatherPreparePolicy.provisionSchedulesAnotherStonePick(1, spareTarget));
+    }
 }

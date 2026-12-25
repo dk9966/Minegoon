@@ -1613,7 +1613,7 @@ public final class Gatherer {
         if (!need) {
             return;
         }
-        if (PickaxeReplenish.ensurePickaxe(body, crafter)) {
+        if (PickaxeReplenish.ensureSpareStonePickaxe(body, crafter)) {
             ensureHarvestTool(step);
         }
     }
