@@ -805,7 +805,10 @@ public final class Gatherer {
                 body.main().sleep(BITE_TICKS);
                 continue;
             }
-            List<UUID> prey = vision.creatures(step.mobs(), dropping(step.item()), 1);
+            List<UUID> prey = nearbyHuntPrey(step);
+            if (prey.isEmpty()) {
+                prey = vision.creatures(step.mobs(), dropping(step.item()), 1);
+            }
             if (prey.isEmpty()) {
                 glance.run();
                 if (count(step.item()) >= target) {
@@ -837,6 +840,18 @@ public final class Gatherer {
                 pickup.collect(fell, 5, retreat);
             }
         }
+    }
+
+    private static final double HUNT_SCAN_RADIUS = 48;
+
+    private List<UUID> nearbyHuntPrey(Step.Hunt step) {
+        for (EntityType mob : step.mobs()) {
+            List<UUID> found = vision.creaturesWithin(mob, HUNT_SCAN_RADIUS, dropping(step.item()), 1);
+            if (!found.isEmpty()) {
+                return found;
+            }
+        }
+        return List.of();
     }
 
     private void maybeBreakForageRoamStall(ForageRoamGuard guard, Prospector.Search search,

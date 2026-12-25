@@ -60,21 +60,34 @@ public final class BulkCobbleEntryTunnel {
         return null;
     }
 
-    /** Blocks to mine on the next forward slice (1×2 corridor at {@code feet}). */
+    /**
+     * Blocks to mine on the next forward slice: feet + head at the front cell only.
+     * The floor {@code y-1} must stay solid so {@link dev.minegoon.actions.Mover#stepTo} can enter.
+     */
     public static List<Pos> forwardSlice(BlockReader live, Pos feet, int dirX, int dirZ, Set<Material> minable) {
-        List<Pos> cells = new ArrayList<>();
         Pos front = feet.offset(dirX, 0, dirZ);
-        for (int dy = 0; dy <= 1; dy++) {
+        Material floor = live.type(front.x(), front.y() - 1, front.z());
+        if (!Blocks.ground(floor) || Blocks.water(floor)) {
+            return List.of();
+        }
+        List<Pos> cells = new ArrayList<>();
+        for (int dy : sliceMineHeights()) {
             Pos cell = front.offset(0, dy, 0);
             if (minableStone(live, cell, minable)) {
                 cells.add(cell);
             }
         }
-        Material floor = live.type(front.x(), front.y() - 1, front.z());
-        if (minable.contains(floor) && Digging.isStoneGatherBlock(floor)) {
-            cells.add(front.offset(0, -1, 0));
-        }
         return cells;
+    }
+
+    static boolean forwardSliceKeepsFloor(BlockReader live, Pos feet, int dirX, int dirZ) {
+        Pos front = feet.offset(dirX, 0, dirZ);
+        return Blocks.ground(live.type(front.x(), front.y() - 1, front.z()));
+    }
+
+    /** Vertical offsets mined on a forward slice — never {@code -1} (the walking floor). */
+    static int[] sliceMineHeights() {
+        return new int[] {0, 1};
     }
 
     private static boolean columnHasMinable(BlockReader live, Pos base, Set<Material> minable) {

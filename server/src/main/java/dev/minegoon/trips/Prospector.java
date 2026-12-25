@@ -193,8 +193,18 @@ public final class Prospector {
                 find = DiamondDepthProspectPolicy.adjustFind(find);
             }
         }
+        boolean animalHunt = step instanceof Step.Hunt hunt && animalHuntStep(hunt);
         return new Search(spoken.isEmpty() ? step.describe() : String.join(" or ", spoken), find, shallowCobble,
-            surfaceLogs, diamondDepth, false);
+            surfaceLogs, diamondDepth, false, animalHunt);
+    }
+
+    private static boolean animalHuntStep(Step.Hunt hunt) {
+        return hunt.mobs().stream().anyMatch(Prospector::overworldLivestock);
+    }
+
+    private static boolean overworldLivestock(EntityType type) {
+        return type == EntityType.COW || type == EntityType.PIG || type == EntityType.SHEEP
+            || type == EntityType.CHICKEN || type == EntityType.RABBIT || type == EntityType.GOAT;
     }
 
     /** Walks down to {@code targetY} using caves and short stair legs. */
@@ -207,12 +217,13 @@ public final class Prospector {
         Find base = orders.over(lessons.apply(knowledge.canonical("diamond"), knowledge.find(List.of("diamond"))));
         Find find = new Find(List.of(Way.CAVE, Way.CAVERN, Way.PEAK), base.low(), base.high(), base.best(),
             base.biomes(), base.visit(), base.trip());
-        return new Search("mining depth", find, false, false, false, true);
+        return new Search("mining depth", find, false, false, false, true, false);
     }
 
     public Search search(String what, List<String> names) {
         String subject = names.isEmpty() ? what : knowledge.canonical(names.getFirst());
-        return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))), false, false, false, false);
+        return new Search(what, orders.over(lessons.apply(subject, knowledge.find(names))), false, false, false, false,
+            false);
     }
 
     /** What the player asked for about how to search, until the task ends. */
@@ -312,6 +323,7 @@ public final class Prospector {
         private final boolean surfaceLogs;
         private final boolean diamondDepth;
         private final boolean controlledDescent;
+        private final boolean animalHunt;
         private final List<Pos> been;
         private final List<Pos> unreached = new ArrayList<>();
         private int missesHere;
@@ -324,13 +336,14 @@ public final class Prospector {
         private int caveWalkFailures;
 
         private Search(String what, Find find, boolean shallowCobble, boolean surfaceLogs, boolean diamondDepth,
-                       boolean controlledDescent) {
+                       boolean controlledDescent, boolean animalHunt) {
             this.what = what;
             this.find = find;
             this.shallowCobble = shallowCobble;
             this.surfaceLogs = surfaceLogs;
             this.diamondDepth = diamondDepth;
             this.controlledDescent = controlledDescent;
+            this.animalHunt = animalHunt;
             // Each log-gather step gets a fresh lookout list; other searches share session memory.
             this.been = surfaceLogs ? new ArrayList<>() : visits.computeIfAbsent(what, key -> new ArrayList<>());
         }
@@ -738,7 +751,21 @@ public final class Prospector {
                     .limit(TARGETS)
                     .toList();
             }
+            if (animalHunt) {
+                WorldView view = vision.around();
+                patches = patches.stream()
+                    .filter(at -> HuntRoamLandPolicy.dryLandPatch(view, at))
+                    .sorted(Comparator.comparingDouble(at -> horizontalDistSq(feet, at)))
+                    .limit(TARGETS)
+                    .toList();
+            }
             return walkToFirst(patches, checkpoint);
+        }
+
+        private static double horizontalDistSq(Pos from, Pos to) {
+            int dx = to.x() - from.x();
+            int dz = to.z() - from.z();
+            return dx * dx + dz * dz;
         }
 
         /** Every place this search has looked from, and here. */

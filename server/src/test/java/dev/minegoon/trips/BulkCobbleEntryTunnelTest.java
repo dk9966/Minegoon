@@ -1,5 +1,6 @@
 package dev.minegoon.trips;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +21,13 @@ class BulkCobbleEntryTunnelTest {
         Set<Material> stone = EnumSet.of(Material.STONE, Material.COBBLESTONE);
         assertTrue(BulkCobbleEntryTunnel.applies(48, stone));
         assertFalse(BulkCobbleEntryTunnel.applies(8, stone));
+    }
+
+    @Test
+    void forwardSliceMinesFeetAndHeadOnly() {
+        assertEquals(2, BulkCobbleEntryTunnel.sliceMineHeights().length);
+        assertEquals(0, BulkCobbleEntryTunnel.sliceMineHeights()[0]);
+        assertEquals(1, BulkCobbleEntryTunnel.sliceMineHeights()[1]);
     }
 
     @Test

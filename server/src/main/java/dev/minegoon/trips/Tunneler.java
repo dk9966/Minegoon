@@ -31,6 +31,10 @@ public final class Tunneler {
         this.vision = vision;
     }
 
+    Body body() {
+        return body;
+    }
+
     /** Holds a pickaxe. Without one, rock comes out a block every few seconds, too slow to search by. */
     public boolean armed() {
         return body.main().call(() -> Arrays.stream(body.player().getInventory().getStorageContents())

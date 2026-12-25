@@ -89,6 +89,15 @@ public final class DepthDescent {
             return true;
         }
         int floor = Math.max(targetY, feetY - steps);
-        return tunneler.down(floor, steps, checkpoint);
+        Pos feet = mover.feet();
+        List<int[]> headings = tunneler.body().main()
+            .call(() -> DepthDescentStairs.safeHeadings(tunneler.body().live(), feet));
+        for (int[] heading : headings) {
+            tunneler.face(heading[0], heading[1]);
+            if (tunneler.down(floor, steps, checkpoint)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

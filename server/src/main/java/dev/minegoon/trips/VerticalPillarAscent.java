@@ -10,7 +10,9 @@ import dev.minegoon.world.Blocks;
 import dev.minegoon.world.BuildingBlocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
+import dev.minegoon.actions.Digging;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.logging.Logger;
 import org.bukkit.Material;
@@ -21,28 +23,34 @@ import org.bukkit.entity.Player;
 public final class VerticalPillarAscent {
 
     private static final Logger LOG = Logger.getLogger("Minegoon");
-    private static final int MAX_STEPS = 140;
+    private static final int MAX_STEPS = 200;
     private static final int MAX_WALL_STOCK = 8;
+    private static final int SAFE_COLUMN_RADIUS = 4;
+
+    static int safeColumnSearchRadius() {
+        return SAFE_COLUMN_RADIUS;
+    }
 
     private VerticalPillarAscent() {
     }
 
     /** Next action the worker thread should take; planned on the main thread only. */
-    record StepPlan(boolean atTarget, boolean giveUp, List<Pos> sidesteps, List<Pos> breakCells, boolean pillar) {
+    record StepPlan(boolean atTarget, boolean giveUp, String giveUpReason, List<Pos> sidesteps, List<Pos> breakCells,
+                    boolean pillar) {
         static StepPlan done() {
-            return new StepPlan(true, false, List.of(), List.of(), false);
+            return new StepPlan(true, false, null, List.of(), List.of(), false);
         }
 
-        static StepPlan fail() {
-            return new StepPlan(false, true, List.of(), List.of(), false);
+        static StepPlan fail(String reason) {
+            return new StepPlan(false, true, reason, List.of(), List.of(), false);
         }
 
         static StepPlan sidesteps(List<Pos> asides) {
-            return new StepPlan(false, false, List.copyOf(asides), List.of(), false);
+            return new StepPlan(false, false, null, List.copyOf(asides), List.of(), false);
         }
 
         static StepPlan breakAndPillar(List<Pos> breakCells) {
-            return new StepPlan(false, false, List.of(), List.copyOf(breakCells), true);
+            return new StepPlan(false, false, null, List.of(), List.copyOf(breakCells), true);
         }
     }
 
@@ -56,9 +64,11 @@ public final class VerticalPillarAscent {
         LOG.info("pillar ascent started at " + start + " toward y>=" + (targetY - 2));
         try {
             if (!moveToDryColumn(mover, body, bias, checkpoint)) {
+                LOG.info("pillar ascent ended: no dry column from " + start);
                 return false;
             }
             if (!ensureBuildingBlocks(mover, miner, pickup, body, checkpoint)) {
+                LOG.info("pillar ascent ended: no building blocks from " + start);
                 return false;
             }
             for (int step = 0; step < MAX_STEPS; step++) {
@@ -72,10 +82,17 @@ public final class VerticalPillarAscent {
                     return true;
                 }
                 if (plan.giveUp()) {
+                    LOG.info("pillar ascent blocked: " + plan.giveUpReason() + " at " + mover.feet());
+                    if (relocateToSafeColumn(mover, body, bias, checkpoint)) {
+                        continue;
+                    }
                     return false;
                 }
                 if (!plan.sidesteps().isEmpty()) {
                     if (!trySidesteps(mover, plan.sidesteps())) {
+                        if (relocateToSafeColumn(mover, body, bias, checkpoint)) {
+                            continue;
+                        }
                         return false;
                     }
                     continue;
@@ -166,15 +183,10 @@ public final class VerticalPillarAscent {
         if (PillarColumnSafety.dryStand(live, feet)) {
             return new DryColumn(feet, false);
         }
-        Pos dry = PillarColumnSafety.nearestDryStand(live, feet, 8);
+        List<Pos> safe = rankedSafeColumns(live, feet, SAFE_COLUMN_RADIUS, bias);
+        Pos dry = safe.isEmpty() ? null : safe.getFirst();
         if (dry == null) {
-            for (int[] dir : HomecomingAscent.orderedHeadings(live, feet, bias)) {
-                Pos aside = feet.offset(dir[0], 0, dir[1]);
-                if (PillarColumnSafety.dryStand(live, aside)) {
-                    dry = aside;
-                    break;
-                }
-            }
+            dry = PillarColumnSafety.nearestDryStand(live, feet, 8);
         }
         if (dry == null) {
             return new DryColumn(null, false);
@@ -255,17 +267,110 @@ public final class VerticalPillarAscent {
         if (feet.y() >= targetY - 2) {
             return StepPlan.done();
         }
+        if (!PillarColumnSafety.dryStand(live, feet)) {
+            return StepPlan.fail("water beside");
+        }
         if (canPillarHere(live, feet, player)) {
             List<Pos> breaks = headroomBreaks(live, feet);
             if (breaks != null) {
                 return StepPlan.breakAndPillar(breaks);
             }
+            String blocked = headroomBlockReason(live, feet);
+            if (blocked != null) {
+                List<Pos> asides = rankedSafeColumns(live, feet, SAFE_COLUMN_RADIUS, bias);
+                if (!asides.isEmpty()) {
+                    return StepPlan.sidesteps(asides);
+                }
+                return StepPlan.fail(blocked);
+            }
         }
-        List<Pos> asides = allSafeAsides(live, feet, bias);
+        if (headroomNeedsMining(live, feet) && !hasPickaxe(player)) {
+            return StepPlan.fail("no pickaxe");
+        }
+        if (BuildingBlocks.countInInventory(player) == 0 && !headroomNeedsMining(live, feet)) {
+            return StepPlan.fail("no blocks");
+        }
+        List<Pos> asides = rankedSafeColumns(live, feet, SAFE_COLUMN_RADIUS, bias);
         if (asides.isEmpty()) {
-            return StepPlan.fail();
+            return StepPlan.fail("no dry sidestep");
         }
         return StepPlan.sidesteps(asides);
+    }
+
+    private static boolean headroomNeedsMining(BlockReader live, Pos feet) {
+        return !Blocks.passable(live.type(feet.x(), feet.y() + 1, feet.z()))
+            || !Blocks.passable(live.type(feet.x(), feet.y() + 2, feet.z()));
+    }
+
+    static String headroomBlockReason(BlockReader live, Pos feet) {
+        for (int dy = 2; dy >= 1; dy--) {
+            Pos cell = feet.offset(0, dy, 0);
+            Material type = live.type(cell.x(), cell.y(), cell.z());
+            if (Blocks.passable(type)) {
+                continue;
+            }
+            if (Digging.lavaBeside(live, cell.x(), cell.y(), cell.z())) {
+                return "lava beside";
+            }
+            Material above = live.type(cell.x(), cell.y() + 1, cell.z());
+            if (above == Material.GRAVEL) {
+                return "gravel above";
+            }
+            if (above == Material.SAND) {
+                return "sand above";
+            }
+            if (!safeToBreak(live, cell)) {
+                return "unsafe headroom";
+            }
+        }
+        return "blocked headroom";
+    }
+
+    private static boolean relocateToSafeColumn(Mover mover, Body body, Pos bias, Checkpoint checkpoint) {
+        List<Pos> options = body.main().call(() -> rankedSafeColumns(body.live(),
+            Pos.standing(body.player().getLocation()), SAFE_COLUMN_RADIUS, bias));
+        for (Pos column : options) {
+            if (column.equals(mover.feet())) {
+                continue;
+            }
+            if (mover.stepTo(column) || mover.walk(Goal.near(column, 1), checkpoint)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static List<Pos> rankedSafeColumns(BlockReader live, Pos feet, int radius, Pos bias) {
+        List<Pos> columns = new ArrayList<>();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                for (int dy = -1; dy <= 1; dy++) {
+                    Pos stand = feet.offset(dx, dy, dz);
+                    if (safeColumn(live, stand)) {
+                        columns.add(stand);
+                    }
+                }
+            }
+        }
+        columns.sort(Comparator.comparingInt((Pos stand) -> {
+            int dx = stand.x() - feet.x();
+            int dz = stand.z() - feet.z();
+            return dx * dx + dz * dz + (stand.y() - feet.y()) * (stand.y() - feet.y());
+        }));
+        List<Pos> ranked = new ArrayList<>();
+        for (int[] dir : HomecomingAscent.orderedHeadings(live, feet, bias)) {
+            Pos ideal = feet.offset(dir[0], 0, dir[1]);
+            columns.stream().filter(ideal::equals).findFirst().ifPresent(ranked::add);
+        }
+        for (Pos column : columns) {
+            if (!ranked.contains(column)) {
+                ranked.add(column);
+            }
+        }
+        return ranked;
     }
 
     private static List<Pos> headroomBreaks(BlockReader live, Pos feet) {
@@ -282,17 +387,6 @@ public final class VerticalPillarAscent {
             breaks.add(cell);
         }
         return breaks;
-    }
-
-    private static List<Pos> allSafeAsides(BlockReader live, Pos feet, Pos bias) {
-        List<Pos> asides = new ArrayList<>();
-        for (int[] dir : HomecomingAscent.orderedHeadings(live, feet, bias)) {
-            Pos aside = feet.offset(dir[0], 0, dir[1]);
-            if (safeColumn(live, aside)) {
-                asides.add(aside);
-            }
-        }
-        return asides;
     }
 
     private static boolean canPillarHere(BlockReader live, Pos feet, Player player) {

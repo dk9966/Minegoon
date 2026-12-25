@@ -510,7 +510,7 @@ public final class Homecoming {
         if (feet.y() >= targetY - 2) {
             return false;
         }
-        int aim = Math.min(targetY, feet.y() + 32);
+        int aim = Math.min(targetY, feet.y() + 64);
         if (VerticalPillarAscent.climb(mover, miner, pickup, body, aim, toward, homeward)) {
             return true;
         }

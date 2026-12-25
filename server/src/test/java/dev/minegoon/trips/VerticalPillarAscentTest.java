@@ -16,6 +16,7 @@ class VerticalPillarAscentTest {
         assertTrue(plan.pillar());
         assertEquals(1, plan.breakCells().size());
         assertTrue(plan.sidesteps().isEmpty());
+        assertTrue(plan.giveUpReason() == null);
     }
 
 }
