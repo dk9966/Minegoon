@@ -227,6 +227,13 @@ class DiggingTest {
     }
 
     @Test
+    void foliageBlockersClearWhenGatheringLogs() {
+        assertTrue(Digging.gatherLineOfSightDiggable(Material.OAK_LEAVES, true));
+        assertTrue(Digging.gatherLineOfSightDiggable(Material.VINE, true));
+        assertFalse(Digging.gatherLineOfSightDiggable(Material.OAK_LEAVES, false));
+    }
+
+    @Test
     void nearbyColumnLogsFromPitFindsTrunksAbove() {
         Map<Pos, Material> cells = new HashMap<>();
         cells.put(new Pos(5, 72, 0), Material.OAK_LOG);

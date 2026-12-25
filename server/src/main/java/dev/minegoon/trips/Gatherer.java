@@ -297,7 +297,7 @@ public final class Gatherer {
                 continue;
             }
             if (wantsSurfaceLogs(step)) {
-                tryOpenGatherMine(block, checkpoint);
+                tryOpenGatherMine(block, checkpoint, null, true);
                 Pos chop = block;
                 Pos chopFeet = mover.feet();
                 boolean mineable = body.main().call(() -> LogGatherReachPolicy.mineableTrunkLogFromFeet(
@@ -322,7 +322,7 @@ public final class Gatherer {
                 }
                 if (count(step.item()) <= beforeMine) {
                     noteNonProductiveMine(block, mined.type(), mined.held(), mined.mineMs(), search, skipped,
-                        checkpoint, watch);
+                        checkpoint, watch, logStuck, step);
                 }
             } else if (Digging.liquidBehindFailure(mined.dug().observed())) {
                 skipped.add(block);
@@ -331,7 +331,7 @@ public final class Gatherer {
                 candidates.clear();
             } else {
                 ensureHarvestTool(step);
-                failTarget(block, mineFailureReason(mined.dug()), search, skipped, checkpoint, watch);
+                failTarget(block, mineFailureReason(mined.dug()), search, skipped, checkpoint, watch, logStuck, step);
             }
             } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
                 // failTarget already logged from gatherCheckpoint.
@@ -695,10 +695,17 @@ public final class Gatherer {
     private void noteNonProductiveMine(Pos block, Material minedType, Material held, long mineMs,
                                        Prospector.Search search, Set<Pos> skipped, Checkpoint checkpoint,
                                        GatherProgressWatch watch) {
+        noteNonProductiveMine(block, minedType, held, mineMs, search, skipped, checkpoint, watch, null, null);
+    }
+
+    private void noteNonProductiveMine(Pos block, Material minedType, Material held, long mineMs,
+                                       Prospector.Search search, Set<Pos> skipped, Checkpoint checkpoint,
+                                       GatherProgressWatch watch, LogGatherStuckPolicy.Tracker logStuck,
+                                       Step.Gather step) {
         int digs = watch.recordNonProductiveDig(block);
         String detail = "mined " + minedType + " with " + held + " in " + mineMs + "ms but no pickup";
         String reason = GatherTargetPolicy.tooManyNonProductiveDigs(digs) ? "repeated wrong dig" : detail;
-        failTarget(block, reason, search, skipped, checkpoint, watch);
+        failTarget(block, reason, search, skipped, checkpoint, watch, logStuck, step);
     }
 
     private Checkpoint gatherCheckpoint(Step.Gather step, Deque<Pos> candidates, GatherProgressWatch watch,
@@ -809,19 +816,26 @@ public final class Gatherer {
     }
 
     private boolean tryOpenGatherMine(Pos target, Checkpoint checkpoint) {
-        return tryOpenGatherMine(target, checkpoint, null);
+        return tryOpenGatherMine(target, checkpoint, null, false);
     }
 
     private boolean tryOpenGatherMine(Pos target, Checkpoint checkpoint, String wallOreLog) {
+        return tryOpenGatherMine(target, checkpoint, wallOreLog, false);
+    }
+
+    private boolean tryOpenGatherMine(Pos target, Checkpoint checkpoint, String wallOreLog, boolean clearFoliage) {
         if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {
             return true;
         }
         List<Pos> blockers = body.main()
-            .call(() -> GatherMiningAccess.blockersOnMineRay(body.live(), mover.feet(), target));
+            .call(() -> GatherMiningAccess.blockersOnMineRay(body.live(), mover.feet(), target, clearFoliage));
         int cleared = 0;
+        int clearCap = clearFoliage
+            ? GatherMiningAccess.MAX_LOG_FOLIAGE_BLOCKERS_TO_CLEAR
+            : GatherMiningAccess.MAX_BLOCKERS_TO_CLEAR;
         for (Pos blocker : blockers) {
             checkpoint.check();
-            if (cleared >= GatherMiningAccess.MAX_BLOCKERS_TO_CLEAR) {
+            if (cleared >= clearCap) {
                 break;
             }
             if (body.main().call(() -> GatherReach.canMineFromFeet(body.live(), mover.feet(), target))) {

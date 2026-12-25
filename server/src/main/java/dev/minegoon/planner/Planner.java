@@ -111,6 +111,19 @@ public final class Planner {
         return steps;
     }
 
+    public record Need(ItemSet items, int amount) {
+    }
+
+    /** One session for multi-item kit planning; steps only (no deliver). */
+    public List<Step> planOrderedNeeds(List<Need> needs, Map<Material, Integer> inventory, Set<String> avoid)
+            throws Unplannable {
+        Session session = new Session(inventory, avoid);
+        for (Need need : needs) {
+            session.need(need.items(), need.amount(), 0);
+        }
+        return new ArrayList<>(session.steps());
+    }
+
     /**
      * One planning attempt. Ways are tried best first; a way that fails, for
      * example because it needs the very tool being made (diamonds for a diamond
@@ -283,15 +296,15 @@ public final class Planner {
             int rest = CobbleGatherStaging.bulkAfterBootstrap(amount, sessionPlansFurnace());
             if (rest > 0) {
                 if (IronBeforeBulkCobblePolicy.deferMissionBulkToAfterIron(cobbleDefer.planningIronGear, amount)) {
-                    int furnacePart = IronBeforeBulkCobblePolicy.cobbleForFurnaceBeforeIron(sessionPlansFurnace());
-                    if (furnacePart > 0) {
-                        add("gather:furnace-cobble", mine.output(), furnacePart,
+                    int preIron = IronBeforeBulkCobblePolicy.preIronSurfaceCobbleWhenDeferringBulk(
+                        cobbleDefer.planningIronGear);
+                    if (preIron > 0) {
+                        add("gather:iron-prep-cobble", mine.output(), preIron,
                             count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
-                        stock.add(mine.output(), furnacePart);
+                        stock.add(mine.output(), preIron);
                     }
                     cobbleDefer.deferredBulkMine = mine;
                     cobbleDefer.deferredBulkAmount = amount;
-                    stock.add(mine.output(), amount);
                 } else {
                     add("gather", mine.output(), rest,
                         count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));

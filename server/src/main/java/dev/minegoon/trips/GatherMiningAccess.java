@@ -16,6 +16,7 @@ import org.bukkit.Material;
 public final class GatherMiningAccess {
 
     public static final int MAX_BLOCKERS_TO_CLEAR = 2;
+    public static final int MAX_LOG_FOLIAGE_BLOCKERS_TO_CLEAR = 6;
     public static final int NEAR_ORE_STAND_RADIUS_SQ = WallOreApproach.NEAR_ORE_STAND_RADIUS_SQ;
 
     private GatherMiningAccess() {
@@ -23,6 +24,10 @@ public final class GatherMiningAccess {
 
     /** Solid blocks between eye and {@code ore} center within mining distance. */
     public static List<Pos> blockersOnMineRay(BlockReader world, Pos feet, Pos ore) {
+        return blockersOnMineRay(world, feet, ore, false);
+    }
+
+    public static List<Pos> blockersOnMineRay(BlockReader world, Pos feet, Pos ore, boolean clearFoliage) {
         if (!MiningReach.eyeToCenterWithinReach(feet, ore)) {
             return List.of();
         }
@@ -38,7 +43,7 @@ public final class GatherMiningAccess {
         List<Pos> along = Sight.segmentCells(world, ex, ey, ez, cx, cy, cz, ore.x(), ore.y(), ore.z());
         List<Pos> blockers = new ArrayList<>();
         for (Pos cell : along) {
-            if (Digging.gatherLineOfSightDiggable(world.type(cell.x(), cell.y(), cell.z()))) {
+            if (Digging.gatherLineOfSightDiggable(world.type(cell.x(), cell.y(), cell.z()), clearFoliage)) {
                 blockers.add(cell);
             }
         }

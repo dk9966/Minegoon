@@ -59,6 +59,17 @@ public final class IronBeforeBulkCobblePolicy {
     }
 
     /**
+     * Surface cobble mined before iron when bulk mission cobble is deferred: furnace
+     * plus a spare stone pick for descent ({@link CobbleGatherStaging#STONE_PICK_COBBLE} each).
+     */
+    public static int preIronSurfaceCobbleWhenDeferringBulk(boolean planningIronGear) {
+        if (!planningIronGear) {
+            return 0;
+        }
+        return CobbleGatherStaging.FURNACE_COBBLE + CobbleGatherStaging.STONE_PICK_COBBLE;
+    }
+
+    /**
      * True when {@link dev.minegoon.jobs.Foreman} should run iron before the bulk
      * cobble job at {@code bulkCobblePosition}.
      */

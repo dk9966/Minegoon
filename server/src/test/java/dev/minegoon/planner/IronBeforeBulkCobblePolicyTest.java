@@ -1,5 +1,6 @@
 package dev.minegoon.planner;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -46,5 +47,11 @@ class IronBeforeBulkCobblePolicyTest {
         assertTrue(IronBeforeBulkCobblePolicy.shouldPromoteIronBeforeBulkCobble(3, 10));
         assertFalse(IronBeforeBulkCobblePolicy.shouldPromoteIronBeforeBulkCobble(10, 3));
         assertFalse(IronBeforeBulkCobblePolicy.shouldPromoteIronBeforeBulkCobble(5, 5));
+    }
+
+    @Test
+    void preIronSurfaceCobbleCoversFurnaceAndSparePick() {
+        assertEquals(11, IronBeforeBulkCobblePolicy.preIronSurfaceCobbleWhenDeferringBulk(true));
+        assertEquals(0, IronBeforeBulkCobblePolicy.preIronSurfaceCobbleWhenDeferringBulk(false));
     }
 }

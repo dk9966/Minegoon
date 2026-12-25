@@ -477,8 +477,16 @@ public final class Digging implements Clearance {
 
     /** Blocks a gather step may break to open sight to ore or shallow stone. */
     public static boolean gatherLineOfSightDiggable(Material material) {
+        return gatherLineOfSightDiggable(material, false);
+    }
+
+  /** When {@code clearFoliage}, also punch leaves and vines blocking log chops. */
+    public static boolean gatherLineOfSightDiggable(Material material, boolean clearFoliage) {
         if (material == null || material == Material.AIR || material == Material.CAVE_AIR || material == Material.VOID_AIR) {
             return false;
+        }
+        if (clearFoliage && gatherFoliageBlocker(material)) {
+            return true;
         }
         try {
             if (Blocks.passable(material)) {
@@ -495,6 +503,14 @@ public final class Digging implements Clearance {
         }
         String name = material.name();
         return name.endsWith("_ORE") || name.contains("DEEPSLATE");
+    }
+
+    public static boolean gatherFoliageBlocker(Material material) {
+        if (material == null) {
+            return false;
+        }
+        String name = material.name();
+        return name.endsWith("_LEAVES") || "VINE".equals(name) || "GLOW_LICHEN".equals(name);
     }
 
     public static boolean isSoilCover(Material type) {
