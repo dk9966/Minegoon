@@ -150,6 +150,26 @@ public final class Gatherer {
             try {
             checkpoint.check();
             watch.noteItemCount(count(step.item()));
+            if (bulkCobble) {
+                ensureHarvestTool(step);
+                if (count(step.item()) < target) {
+                    collectLooseGatherDrops(step, failedGatherDrops, checkpoint);
+                }
+                if (tryCobbleTunnelMining(step, target, minable, skipped, checkpoint, watch, search,
+                    shallowCobbleStallWalks, true)) {
+                    cobbleTunnelMode = true;
+                    shallowCobbleStallWalks[0] = 0;
+                    minedSinceLook++;
+                    continue;
+                }
+                tryDryBulkCobbleTunnel(step, target, minable, skipped, checkpoint, watch, search);
+                glance.run();
+                if (count(step.item()) >= target) {
+                    continue;
+                }
+                advanceProspect(step, search, watch);
+                continue;
+            }
             if (tryCobbleTunnelMining(step, target, minable, skipped, checkpoint, watch, search, shallowCobbleStallWalks,
                 cobbleTunnelMode)) {
                 cobbleTunnelMode = true;

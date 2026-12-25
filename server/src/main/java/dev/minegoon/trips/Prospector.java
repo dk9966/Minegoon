@@ -438,23 +438,14 @@ public final class Prospector {
                 throw new Dry("I found no " + what + " after looking from " + places + " places");
             }
             if (shallowIron && IronOreProspectPolicy.highBandDescendFeet(mover.feet().y())) {
-                if (cave(checkpoint) || cavern(checkpoint)) {
-                    places++;
-                    dryPasses = 0;
-                    trackPocketMove();
+                if (tryShallowIronDescend(checkpoint)) {
                     return;
                 }
-                if (tunneler.armed()) {
-                    int feetY = mover.feet().y();
-                    int floor = Math.max(IronOreProspectPolicy.IRON_PEAK_HIGH,
-                        feetY - IronOreProspectPolicy.SHORT_STAIR_LEG);
-                    if (tunneler.down(floor, IronOreProspectPolicy.SHORT_STAIR_LEG, checkpoint)) {
-                        places++;
-                        dryPasses = 0;
-                        trackPocketMove();
-                        return;
-                    }
+                dryPasses++;
+                if (dryPasses < IronOreProspectPolicy.HIGH_BAND_STAIR_STALL_LIMIT) {
+                    return;
                 }
+                throw new Dry("no deeper route toward iron from " + mover.feet());
             }
             if (CavePocketPolicy.exhausted(movesInPocket)) {
                 exhaustPocket(checkpoint);
@@ -487,31 +478,6 @@ public final class Prospector {
                 movesOnRung = 0;
                 if (dryPasses >= DepthDescentPolicy.caveAttemptsBeforeStairs(mover.feet().y())) {
                     throw new Dry("no deeper cave route from " + mover.feet());
-                }
-                return;
-            }
-            if (shallowIron && IronOreProspectPolicy.highBandDescendFeet(mover.feet().y())) {
-                rung = 0;
-                movesOnRung = 0;
-                if (cave(checkpoint) || cavern(checkpoint)) {
-                    places++;
-                    dryPasses = 0;
-                    trackPocketMove();
-                    return;
-                }
-                if (tunneler.armed()) {
-                    int feetY = mover.feet().y();
-                    int floor = Math.max(IronOreProspectPolicy.IRON_PEAK_HIGH, feetY - IronOreProspectPolicy.SHORT_STAIR_LEG);
-                    if (tunneler.down(floor, IronOreProspectPolicy.SHORT_STAIR_LEG, checkpoint)) {
-                        places++;
-                        dryPasses = 0;
-                        trackPocketMove();
-                        return;
-                    }
-                }
-                dryPasses++;
-                if (dryPasses >= DepthDescentPolicy.SHALLOW_CAVE_ATTEMPTS_BEFORE_STAIRS) {
-                    throw new Dry("no deeper route toward iron from " + mover.feet());
                 }
                 return;
             }
@@ -619,6 +585,34 @@ public final class Prospector {
             if (controlledDescent) {
                 Prospector.this.touchControlledDescentFloorY();
             }
+        }
+
+        /** Cave toward y≤40, else mine a full stair leg into the iron peak band. */
+        private boolean tryShallowIronDescend(Checkpoint checkpoint) {
+            if (cave(checkpoint) || cavern(checkpoint)) {
+                places++;
+                dryPasses = 0;
+                trackPocketMove();
+                log.info(who.get() + " looking for " + what + ": shallow iron cave to " + mover.feet());
+                return true;
+            }
+            if (!tunneler.armed()) {
+                return false;
+            }
+            int feetY = mover.feet().y();
+            int floor = IronOreProspectPolicy.highBandStairFloor(feetY);
+            int steps = IronOreProspectPolicy.highBandStairSteps(feetY);
+            if (steps <= 0) {
+                return false;
+            }
+            if (tunneler.down(floor, steps, checkpoint)) {
+                places++;
+                dryPasses = 0;
+                trackPocketMove();
+                log.info(who.get() + " looking for " + what + ": shallow iron stairs to " + mover.feet());
+                return true;
+            }
+            return false;
         }
 
         private boolean move(Way way, Checkpoint checkpoint) {

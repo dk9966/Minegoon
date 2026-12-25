@@ -1,5 +1,6 @@
 package dev.minegoon.trips;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,5 +38,12 @@ class IronOreProspectPolicyTest {
         Pos feet = new Pos(0, 68, 0);
         assertFalse(IronOreProspectPolicy.allowCaveTarget(feet, new Pos(-15, 63, -61)));
         assertTrue(IronOreProspectPolicy.allowCaveTarget(feet, new Pos(-15, 38, -61)));
+    }
+
+    @Test
+    void highBandStairLegTargetsPeakBandFromSurface() {
+        assertEquals(28, IronOreProspectPolicy.highBandStairFloor(63));
+        assertEquals(24, IronOreProspectPolicy.highBandStairSteps(63));
+        assertEquals(0, IronOreProspectPolicy.highBandStairSteps(28));
     }
 }

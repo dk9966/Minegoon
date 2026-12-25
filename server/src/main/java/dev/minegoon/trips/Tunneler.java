@@ -3,12 +3,17 @@ package dev.minegoon.trips;
 import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Crafter;
+import dev.minegoon.actions.Digging;
 import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.PickaxeReplenish;
+import dev.minegoon.world.BlockReader;
+import dev.minegoon.world.Blocks;
+import dev.minegoon.world.FallProbe;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Vision;
 import java.util.Arrays;
 import java.util.concurrent.ThreadLocalRandom;
+import org.bukkit.Material;
 import org.bukkit.Tag;
 
 /**
@@ -27,6 +32,7 @@ public final class Tunneler {
     private final Vision vision;
     private Crafter crafter;
     private int heading;
+    private String lastStairFailure;
 
     public Tunneler(Body body, Mover mover, Vision vision) {
         this.body = body;
@@ -48,14 +54,33 @@ public final class Tunneler {
             .anyMatch(stack -> stack != null && Tag.ITEMS_PICKAXES.isTagged(stack.getType())));
     }
 
+    /** Why the last {@link #down} or {@link #up} stair run stopped short; null when it succeeded. */
+    public String lastStairFailure() {
+        return lastStairFailure;
+    }
+
     /** Stairs down toward {@code y}, at most {@code steps} steps. False when every way down is blocked. */
     public boolean down(int y, int steps, Checkpoint checkpoint) {
-        return stairs(-1, y, steps, checkpoint);
+        lastStairFailure = null;
+        if (stairs(-1, y, steps, checkpoint)) {
+            return true;
+        }
+        if (lastStairFailure == null) {
+            lastStairFailure = "stair down made no progress toward y=" + y;
+        }
+        return false;
     }
 
     /** Stairs up toward {@code y}, at most {@code steps} steps. False when every way up is blocked. */
     public boolean up(int y, int steps, Checkpoint checkpoint) {
-        return stairs(1, y, steps, checkpoint);
+        lastStairFailure = null;
+        if (stairs(1, y, steps, checkpoint)) {
+            return true;
+        }
+        if (lastStairFailure == null) {
+            lastStairFailure = "stair up made no progress toward y=" + y;
+        }
+        return false;
     }
 
     /** A straight tunnel, at most {@code length} blocks. False when it cannot go on in any direction. */
@@ -114,11 +139,22 @@ public final class Tunneler {
                 continue;
             }
             turnClockwise();
-            if (++failedTurns >= HEADINGS.length) {
+            if (TunnelerStairObstaclePolicy.recoverAfterFullCardinalCycle(++failedTurns)) {
+                if (recoverStairObstacle(rise, checkpoint)) {
+                    failedTurns = 0;
+                    continue;
+                }
+                lastStairFailure = stairBlockedReason(rise);
                 return taken > 0;
             }
         }
         return true;
+    }
+
+    private String stairBlockedReason(int rise) {
+        int[] direction = HEADINGS[heading];
+        Pos next = mover.feet().offset(direction[0], rise, direction[1]);
+        return "all 4 DESCEND headings blocked at " + mover.feet() + " toward " + next + " (dig-down and sidestep failed)";
     }
 
     /**
@@ -132,6 +168,48 @@ public final class Tunneler {
         if (mover.stepTo(next)) {
             vision.touched(next);
             return true;
+        }
+        return false;
+    }
+
+    /** When every cardinal stair step fails, dig down safely or sidestep up to 3 blocks. */
+    private boolean recoverStairObstacle(int rise, Checkpoint checkpoint) {
+        if (TunnelerStairObstaclePolicy.tryDigDownOnRecovery(rise) && safeStairDigDown() && mover.digDown()) {
+            return true;
+        }
+        return sidestepPastStairBlock(checkpoint);
+    }
+
+    private boolean safeStairDigDown() {
+        Pos feet = mover.feet();
+        return body.main().call(() -> {
+            BlockReader live = body.live();
+            Pos under = feet.offset(0, -1, 0);
+            Material below = live.type(under.x(), under.y(), under.z());
+            if (below == Material.LAVA || below == Material.WATER || Blocks.water(below)) {
+                return false;
+            }
+            if (Digging.lavaBeside(live, under.x(), under.y(), under.z())
+                || Digging.floodsIfOpened(live, under.x(), under.y(), under.z())) {
+                return false;
+            }
+            Pos land = feet.offset(0, -2, 0);
+            return FallProbe.openFallBelow(live, land.x(), land.y(), land.z()) <= 3;
+        });
+    }
+
+    private boolean sidestepPastStairBlock(Checkpoint checkpoint) {
+        Pos start = mover.feet();
+        for (int[] direction : HEADINGS) {
+            for (int stride = 1; stride <= TunnelerStairObstaclePolicy.MAX_SIDESTEP_STRIDE; stride++) {
+                checkpoint.check();
+                Pos along = start.offset(direction[0] * stride, 0, direction[1] * stride);
+                if (mover.stepTo(along)) {
+                    face(direction[0], direction[1]);
+                    vision.touched(along);
+                    return true;
+                }
+            }
         }
         return false;
     }

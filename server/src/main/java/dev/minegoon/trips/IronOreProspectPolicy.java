@@ -13,8 +13,27 @@ public final class IronOreProspectPolicy {
     /** Above this feet y, iron search should descend — not roam horizontally at y ~62. */
     public static final int HIGH_BAND_DESCEND_Y = 45;
     public static final int SHORT_STAIR_LEG = 8;
+    /** Mined stair target band for iron search when still on the surface band. */
+    public static final int HIGH_BAND_STAIR_FLOOR = 28;
+    public static final int HIGH_BAND_STAIR_STALL_LIMIT = 4;
 
     private IronOreProspectPolicy() {
+    }
+
+    /** Feet y to reach with one mined stair leg from high surface feet. */
+    public static int highBandStairFloor(int feetY) {
+        if (feetY <= HIGH_BAND_STAIR_FLOOR) {
+            return feetY;
+        }
+        return HIGH_BAND_STAIR_FLOOR;
+    }
+
+    public static int highBandStairSteps(int feetY) {
+        int floor = highBandStairFloor(feetY);
+        if (feetY <= floor) {
+            return 0;
+        }
+        return Math.min(DepthDescentPolicy.STAIR_LEG, feetY - floor);
     }
 
     public static boolean shallowIronGather(Step.Gather gather) {

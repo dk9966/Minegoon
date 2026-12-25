@@ -141,8 +141,9 @@ public final class DepthDescent {
                 return true;
             }
         }
+        String reason = tunneler.lastStairFailure();
         LOG.info("depth descent (mined) stair leg failed at " + mover.feet() + " "
-            + DepthDescentPickLog.summary(tunneler.body()));
+            + DepthDescentPickLog.summary(tunneler.body()) + (reason != null ? " reason=" + reason : ""));
         return false;
     }
 }
