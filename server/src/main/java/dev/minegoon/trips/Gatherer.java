@@ -303,11 +303,9 @@ public final class Gatherer {
 
     private boolean walkToNearbyDryStone(Step.Gather step, Set<Material> minable, Set<Pos> skipped,
                                          Checkpoint checkpoint) {
-        List<Pos> exposed = body.main().call(() -> {
-            Pos feet = mover.feet();
-            return Digging.exposedShallowStones(body.live(), feet.x(), feet.y(), feet.z(),
-                Digging.SHALLOW_COBBLE_COLUMN_RADIUS * 2, Digging.SHALLOW_STONE_MAX_BELOW_FEET);
-        });
+        Pos feet = mover.feet();
+        List<Pos> exposed = body.main().call(() -> Digging.exposedShallowStones(body.live(), feet.x(), feet.y(),
+            feet.z(), Digging.SHALLOW_COBBLE_COLUMN_RADIUS * 2, Digging.SHALLOW_STONE_MAX_BELOW_FEET));
         for (Pos stone : exposed) {
             if (skipped.contains(stone)) {
                 continue;
