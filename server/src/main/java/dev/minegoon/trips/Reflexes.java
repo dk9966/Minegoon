@@ -4,6 +4,7 @@ import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Look;
 import dev.minegoon.actions.Placer;
 import dev.minegoon.actions.Surfacing;
+import org.bukkit.event.entity.EntityDamageEvent;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.spawn.FakePlayer.Controls;
 import dev.minegoon.spawn.Helper;
@@ -80,6 +81,7 @@ public final class Reflexes {
     private static final int HOSTILE_HIT_WINDOW = 140;
     /** Came up short of air, and stays up until it has its breath back. */
     private boolean winded;
+    private final SuffocationMiningProgress suffocationDig = new SuffocationMiningProgress();
 
     public Reflexes(Helper helper, BooleanSupplier fighting, BooleanSupplier running) {
         this.helper = helper;
@@ -92,6 +94,7 @@ public final class Reflexes {
         if (player == null || player.isDead()) {
             poured = null;
             winded = false;
+            suffocationDig.reset();
             return;
         }
         if (player.getFireTicks() > 0 && !player.isInWater()) {
@@ -304,22 +307,25 @@ public final class Reflexes {
         if (fighting.getAsBoolean() || running.getAsBoolean()) {
             return false;
         }
-        var cause = player.getLastDamageCause();
-        boolean choking = cause != null && cause.getCause() == EntityDamageEvent.DamageCause.SUFFOCATION;
-        Block head = player.getEyeLocation().getBlock();
-        Block body = player.getLocation().getBlock();
-        boolean embedded = SuffocationReflexPolicy.embedded(head.getType(), body.getType());
-        if (!choking && !embedded) {
+        Block eye = player.getEyeLocation().getBlock();
+        EntityDamageEvent cause = player.getLastDamageCause();
+        if (!SuffocationReflexPolicy.shouldRelieve(cause, player.getNoDamageTicks(), eye)) {
+            suffocationDig.reset();
             return false;
         }
-        Block target = !Blocks.passable(head.getType()) ? head : body;
+        Block target = SuffocationReflexPolicy.blockToMine(eye);
+        if (target == null) {
+            suffocationDig.reset();
+            return false;
+        }
         Look.at(player, target.getLocation().add(0.5, 0.5, 0.5));
         player.swingMainHand();
-        if (player.breakBlock(target)) {
+        if (!suffocationDig.readyToBreak(player, target)) {
             helper.override(new Controls(0, 0, false, false));
             return true;
         }
-        if (!Blocks.passable(head.getType()) && head != target && player.breakBlock(head)) {
+        suffocationDig.reset();
+        if (player.breakBlock(target)) {
             helper.override(new Controls(0, 0, false, false));
             return true;
         }

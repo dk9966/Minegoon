@@ -26,9 +26,9 @@ public final class MiningProgress {
     }
 
     /**
-     * Paper's break speed for this block and player.
+     * Paper's break speed for this block and player (prepare checks and suffocation reflex).
      */
-    static float vanillaPerTick(Player player, Block block) {
+    public static float vanillaPerTick(Player player, Block block) {
         float speed = block.getBreakSpeed(player);
         return speed < 0 ? 0f : speed;
     }
