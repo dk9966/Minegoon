@@ -6,7 +6,10 @@ import dev.minegoon.actions.Boating;
 import dev.minegoon.actions.Body;
 import dev.minegoon.actions.WalkBudget;
 import dev.minegoon.actions.Checkpoint;
+import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Digging;
+import dev.minegoon.actions.PickaxeReplenish;
+import dev.minegoon.jobs.IronGatherPreparePolicy;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.actions.Receipt;
 import dev.minegoon.actions.Look;
@@ -80,12 +83,13 @@ public final class Gatherer {
     private final Prospector prospector;
     private final Tunneler tunneler;
     private final Fighter fighter;
+    private final Crafter crafter;
     /** Looks for a detour when a scan finds nothing. May take one, then returns. */
     private Runnable glance = () -> {
     };
 
     public Gatherer(Body body, Mover mover, Miner miner, Pickup pickup, Retreat retreat, Vision vision,
-                    Prospector prospector, Tunneler tunneler, Fighter fighter) {
+                    Prospector prospector, Tunneler tunneler, Fighter fighter, Crafter crafter) {
         this.body = body;
         this.mover = mover;
         this.miner = miner;
@@ -95,6 +99,7 @@ public final class Gatherer {
         this.prospector = prospector;
         this.tunneler = tunneler;
         this.fighter = fighter;
+        this.crafter = crafter;
     }
 
     /** Called when a scan of the current step finds nothing, before walking on. */
@@ -117,6 +122,7 @@ public final class Gatherer {
         mover.mergeReservedPlaceMaterials(reserve);
         mover.setFragileStoneGatherWalk(body.main().call(() -> fragileStoneGatherWalk(step)));
         try {
+            maybeReplenishStonePickForIron(step, target);
             gatherLoop(step, target);
         } finally {
             mover.setFragileStoneGatherWalk(false);
@@ -202,7 +208,8 @@ public final class Gatherer {
                 boolean shallowCobble = Digging.wantsShallowCobbleGather(step.blocks());
                 List<Pos> found = vision.blocks(minable, MAX_CANDIDATES,
                     takeable(skipped, step.ripe(), shallowCobble).and(candidate -> search.reachable(candidate.pos()))
-                        .and(this::ironOreHeightOk).and(candidate -> shallowStoneFor(step, candidate)));
+                        .and(this::ironOreHeightOk).and(candidate -> shallowStoneFor(step, candidate))
+                        .and(candidate -> wantedBlockForGather(step, candidate)));
                 found.sort(Comparator.comparingDouble(p -> gatherCandidateScore(p, shallowCobble)));
                 candidates.addAll(found);
                 minedSinceLook = 0;
@@ -608,6 +615,12 @@ public final class Gatherer {
             skipped.add(block);
             return false;
         }
+        Material blockType = body.main().call(() -> body.live().type(block.x(), block.y(), block.z()));
+        if (StonePickaxeGatherPolicy.skipCopperWhenGatheringIron(blockType,
+            step.item().contains(Material.RAW_IRON))) {
+            skipped.add(block);
+            return false;
+        }
         ensureHarvestTool(step);
         int before = count(step.item());
         MinedBlock mined = mineAt(block);
@@ -660,6 +673,7 @@ public final class Gatherer {
         return () -> {
             ensureHarvestTool(step);
             int items = count(step.item());
+            maybeReplenishStonePickForIron(step, Math.max(items, step.count()));
             try {
                 watch.checkpoint(items);
             } catch (GatherProgressWatch.GatherTargetTimedOut timedOut) {
@@ -1572,6 +1586,36 @@ public final class Gatherer {
             return false;
         }
         return candidate.pos().y() >= -8 || mover.feet().y() >= 40;
+    }
+
+    private boolean wantedBlockForGather(Step.Gather step, Vision.Candidate candidate) {
+        Material type = candidate.view().type(candidate.pos().x(), candidate.pos().y(), candidate.pos().z());
+        return !StonePickaxeGatherPolicy.skipCopperWhenGatheringIron(type,
+            step.item().contains(Material.RAW_IRON));
+    }
+
+    private void maybeReplenishStonePickForIron(Step.Gather step, int gatherTarget) {
+        if (crafter == null || !IronGatherPreparePolicy.gathersIronOre(step)) {
+            return;
+        }
+        if (!body.main().call(() -> DefendUnderFirePolicy.safeToCraftReplacement(body.player()))) {
+            return;
+        }
+        if (body.main().call(() -> StonePickaxeGatherPolicy.hasIronOrDiamondPick(
+            body.player().getInventory().getStorageContents()))) {
+            return;
+        }
+        StonePickaxeGatherPolicy.StonePickState stone = body.main().call(() -> StonePickaxeGatherPolicy.fromInventory(
+            body.player().getInventory().getStorageContents()));
+        boolean need = StonePickaxeGatherPolicy.shouldReplaceDuringGather(stone, false)
+            || StonePickaxeGatherPolicy.needsSpareBeforeIronDescent(Math.max(gatherTarget,
+                StonePickaxeGatherPolicy.IRON_GATHER_MIN_COUNT), stone, false);
+        if (!need) {
+            return;
+        }
+        if (PickaxeReplenish.ensurePickaxe(body, crafter)) {
+            ensureHarvestTool(step);
+        }
     }
 
     private boolean ironOreHeightOk(Vision.Candidate candidate) {

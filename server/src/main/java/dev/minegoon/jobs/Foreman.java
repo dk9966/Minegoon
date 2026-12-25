@@ -33,6 +33,7 @@ import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Reflexes;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.trips.StonePickaxeGatherPolicy;
 import dev.minegoon.trips.Vitals;
 import dev.minegoon.harness.HarnessVerifier;
 import dev.minegoon.harness.SnapshotExporter;
@@ -703,6 +704,15 @@ public final class Foreman {
             return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
                 "I need a stone pickaxe before mining iron.");
         }
+        if (job.step() instanceof Step.Gather gather) {
+            StonePickRuntime picks = stonePickRuntime();
+            if (IronGatherPreparePolicy.shouldPrependSpareStonePickaxe(task.goal(), job.step(), gather.count(),
+                picks.ironOrDiamondPick(), picks.stone().stonePickCount(),
+                picks.stone().totalRemainingDurability(), pending) && inTheWorld(job.step())) {
+                return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
+                    "I need a spare stone pickaxe before descending for iron.");
+            }
+        }
         if (task.goal() == Material.COBBLESTONE && job.step() instanceof Step.Gather gather
             && gather.count() >= 12 && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
             && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1
@@ -760,8 +770,27 @@ public final class Foreman {
         return ItemSet.of(worn);
     }
 
+    private record StonePickRuntime(StonePickaxeGatherPolicy.StonePickState stone, boolean ironOrDiamondPick) {
+    }
+
+    private StonePickRuntime stonePickRuntime() {
+        return body.main().call(() -> {
+            org.bukkit.inventory.ItemStack[] storage = body.player().getInventory().getStorageContents();
+            return new StonePickRuntime(StonePickaxeGatherPolicy.fromInventory(storage),
+                StonePickaxeGatherPolicy.hasIronOrDiamondPick(storage));
+        });
+    }
+
     /** A replacement for a tool about to break: borrowed, or made if what is held can make one. */
     private boolean replace(Task task, Material worn) {
+        if (worn == Material.STONE_PICKAXE && task.goal() == Material.IRON_INGOT) {
+            List<Step> spare = provision(ItemSet.of(Material.STONE_PICKAXE), held(worn) + 1);
+            if (spare != null && !spare.isEmpty()) {
+                board.addAllFront(task.id(), spare);
+                say("My stone pick is nearly gone — making another before more iron.");
+                return true;
+            }
+        }
         String name = ItemSet.key(worn).replace('_', ' ');
         Set<Lender.Kind> kind = kinds(Set.of(worn));
         if (inspector.have(ItemSet.of(worn)) < 1 && Tag.ITEMS_PICKAXES.isTagged(worn)) {
@@ -784,6 +813,11 @@ public final class Foreman {
             }
         }
         List<Step> steps = provision(craft, held(worn) + 1);
+        if (steps != null && !steps.isEmpty() && worn == Material.STONE_PICKAXE && task.goal() == Material.IRON_INGOT) {
+            board.addAllFront(task.id(), steps);
+            say("My stone pick is nearly gone — making another before more iron.");
+            return true;
+        }
         if (steps == null && undecided(kind).isEmpty()) {
             say("My " + name + " is about to break and I can't make another yet, so I'll use it up.");
             return false;

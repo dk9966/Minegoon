@@ -536,7 +536,8 @@ public final class Session {
         prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helper::name, log);
         fighter = new Fighter(body, mover);
         retreat = new Retreat(main, helper, fighter);
-        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, tunneler, fighter);
+        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, tunneler, fighter,
+            crafter);
         mover.craftBoatsWith(new Shipwright(body, new Planner(shared.cookbook()), crafter));
         SkillProgress skillProgress = new SkillProgress();
         Homecoming homecoming = new Homecoming(body, mover, tunneler, miner, pickup, fighter, retreat.homeward());

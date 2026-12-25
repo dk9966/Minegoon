@@ -184,7 +184,20 @@ public final class Fighter {
             if (odds == null) {
                 return;
             }
-            UUID foe = odds.wins() && odds.persistent() ? odds.first() : getaway(odds);
+            boolean engage = odds.wins() || odds.persistent()
+                || body.main().call(() -> {
+                    Player self = body.helper().player();
+                    if (self == null) {
+                        return false;
+                    }
+                    List<LivingEntity> hostiles = odds.foes().stream()
+                        .map(Bukkit::getEntity)
+                        .filter(entity -> entity instanceof LivingEntity living && !living.isDead())
+                        .map(LivingEntity.class::cast)
+                        .toList();
+                    return DefendUnderFirePolicy.mustEngageNotFlee(self, hostiles);
+                });
+            UUID foe = engage ? odds.first() : getaway(odds);
             if (foe == null) {
                 continue;
             }

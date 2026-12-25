@@ -35,4 +35,11 @@ class IronGatherPreparePolicyTest {
         assertFalse(IronGatherPreparePolicy.shouldPrependStonePickaxe(Material.IRON_INGOT, rawIron, 0, 0,
             List.of(stonePick, rawIron)));
     }
+
+    @Test
+    void spareStonePickPrependsWhenOnePickLowDurability() {
+        Step.Gather rawIron = new Step.Gather(ItemSet.of(Material.RAW_IRON), Set.of(Material.IRON_ORE), 12, false);
+        assertTrue(IronGatherPreparePolicy.shouldPrependSpareStonePickaxe(Material.IRON_INGOT, rawIron, 12, false, 1,
+            20, List.of()));
+    }
 }

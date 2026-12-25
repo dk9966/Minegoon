@@ -52,19 +52,35 @@ public final class ShallowIronStairDryGroundPolicy {
     }
 
     public static int horizontalWaterDistance(BlockReader live, Pos feet) {
-        int best = Integer.MAX_VALUE;
-        for (int dx = -DRY_SCAN_RADIUS; dx <= DRY_SCAN_RADIUS; dx++) {
-            for (int dz = -DRY_SCAN_RADIUS; dz <= DRY_SCAN_RADIUS; dz++) {
-                for (int dy = -2; dy <= 2; dy++) {
-                    if (!liquid(live.type(feet.x() + dx, feet.y() + dy, feet.z() + dz))) {
-                        continue;
+        for (int horiz = 0; horiz <= MIN_WATER_CLEARANCE; horiz++) {
+            if (horiz == 0) {
+                if (liquid(live.type(feet.x(), feet.y(), feet.z()))
+                    || liquid(live.type(feet.x(), feet.y() - 1, feet.z()))) {
+                    return 0;
+                }
+                continue;
+            }
+            if (ringHasLiquid(live, feet, horiz)) {
+                return horiz;
+            }
+        }
+        return MIN_WATER_CLEARANCE;
+    }
+
+    private static boolean ringHasLiquid(BlockReader live, Pos feet, int horiz) {
+        for (int dx = -horiz; dx <= horiz; dx++) {
+            for (int dz = -horiz; dz <= horiz; dz++) {
+                if (Math.max(Math.abs(dx), Math.abs(dz)) != horiz) {
+                    continue;
+                }
+                for (int dy = -1; dy <= 2; dy++) {
+                    if (liquid(live.type(feet.x() + dx, feet.y() + dy, feet.z() + dz))) {
+                        return true;
                     }
-                    int horiz = Math.max(Math.abs(dx), Math.abs(dz));
-                    best = Math.min(best, horiz);
                 }
             }
         }
-        return best;
+        return false;
     }
 
     public static boolean mineableDryUnderfoot(BlockReader live, Pos stand) {

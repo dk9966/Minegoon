@@ -1,6 +1,7 @@
 package dev.minegoon.jobs;
 
 import dev.minegoon.ItemSet;
+import dev.minegoon.trips.StonePickaxeGatherPolicy;
 import java.util.List;
 import org.bukkit.Material;
 
@@ -23,6 +24,22 @@ public final class IronGatherPreparePolicy {
      * iron. False while bootstrap steps (logs, cobble, craft stone pick) are
      * already on the board.
      */
+    public static boolean shouldPrependSpareStonePickaxe(Material taskGoal, Step step, int gatherCount,
+                                                        boolean ironOrDiamondPick, int stonePickCount,
+                                                        int totalStonePickDurability, List<Step> pendingSteps) {
+        if (taskGoal != Material.IRON_INGOT || !(step instanceof Step.Gather gather)) {
+            return false;
+        }
+        if (!gathersIronOre(gather)) {
+            return false;
+        }
+        if (pendingStepsStonePickaxe(pendingSteps)) {
+            return false;
+        }
+        return StonePickaxeGatherPolicy.needsSpareBeforeIronDescent(gatherCount, new StonePickaxeGatherPolicy.StonePickState(
+            stonePickCount, totalStonePickDurability, totalStonePickDurability), ironOrDiamondPick);
+    }
+
     public static boolean shouldPrependStonePickaxe(Material taskGoal, Step step, int stonePicksHeld,
                                                     int ironPicksHeld, List<Step> pendingSteps) {
         if (taskGoal != Material.IRON_INGOT || !(step instanceof Step.Gather gather)) {
