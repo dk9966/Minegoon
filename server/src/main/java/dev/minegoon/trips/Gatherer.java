@@ -279,7 +279,7 @@ public final class Gatherer {
                 continue;
             }
             int beforeMine = count(step.item());
-            MinedBlock mined = mineAt(block);
+            MinedBlock mined = mineAt(block, checkpoint);
             if (mined.dug().confirmed()) {
                 minedSinceLook++;
                 search.found();
@@ -623,7 +623,7 @@ public final class Gatherer {
         }
         ensureHarvestTool(step);
         int before = count(step.item());
-        MinedBlock mined = mineAt(block);
+        MinedBlock mined = mineAt(block, checkpoint);
         if (!mined.dug().confirmed()) {
             if (Digging.liquidBehindFailure(mined.dug().observed())) {
                 blacklistColumn(block, skipped);
@@ -650,10 +650,10 @@ public final class Gatherer {
         return true;
     }
 
-    private MinedBlock mineAt(Pos pos) {
+    private MinedBlock mineAt(Pos pos, Checkpoint checkpoint) {
         Material type = body.main().call(() -> body.live().type(pos.x(), pos.y(), pos.z()));
         long start = System.currentTimeMillis();
-        Receipt dug = miner.mine(pos);
+        Receipt dug = miner.mine(pos, false, false, checkpoint);
         long mineMs = System.currentTimeMillis() - start;
         Material held = body.main().call(() -> body.player().getInventory().getItemInMainHand().getType());
         return new MinedBlock(type, held, mineMs, dug);
@@ -1407,7 +1407,7 @@ public final class Gatherer {
             return false;
         }
         int before = count(step.item());
-        MinedBlock mined = mineAt(stone);
+        MinedBlock mined = mineAt(stone, checkpoint);
         if (!mined.dug().confirmed()) {
             ensureHarvestTool(step);
             if (Digging.liquidBehindFailure(mined.dug().observed())) {

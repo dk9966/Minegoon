@@ -45,6 +45,10 @@ public final class Miner {
      * {@code allowAdjacentWater} allows shallow surface water beside tillable blocks when opening a farm hole.
      */
     public Receipt mine(Pos pos, boolean throughWater, boolean allowAdjacentWater) {
+        return mine(pos, throughWater, allowAdjacentWater, Checkpoint.NONE);
+    }
+
+    public Receipt mine(Pos pos, boolean throughWater, boolean allowAdjacentWater, Checkpoint checkpoint) {
         String action = "mine " + pos;
         Material target;
         try {
@@ -59,6 +63,7 @@ public final class Miner {
         double progress = 0;
         int ticks = 0;
         while (progress < 1) {
+            checkpoint.check();
             double shown = progress;
             int tick = ticks;
             float speed = body.main().tick(() -> hit(pos, target, shown, tick));

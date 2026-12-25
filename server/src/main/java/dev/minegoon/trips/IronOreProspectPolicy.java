@@ -19,6 +19,11 @@ public final class IronOreProspectPolicy {
     /** Shallow iron never walks to cave targets above this y or above current feet. */
     public static final int SHALLOW_IRON_CAVE_MAX_Y = 40;
     public static final int SHALLOW_IRON_MINE_FLOOR = 22;
+    /** While still above the iron band, cave walks must drop at least this many levels. */
+    public static final int SHALLOW_IRON_MIN_CAVE_DROP = 3;
+    /** Wall-clock cap on one shallow-iron prospect walk leg. */
+    public static final long SHALLOW_IRON_PROSPECT_LEG_MS = 45_000;
+    public static final long SHALLOW_IRON_PROSPECT_POCKET_MS = 12_000;
 
     private IronOreProspectPolicy() {
     }
@@ -28,11 +33,29 @@ public final class IronOreProspectPolicy {
     }
 
     public static boolean allowShallowIronCaveTarget(Pos feet, Pos target) {
+        int feetY = feet.y();
         int targetY = target.y();
         if (targetY > SHALLOW_IRON_CAVE_MAX_Y) {
             return false;
         }
-        return targetY <= feet.y();
+        if (targetY > feetY) {
+            return false;
+        }
+        if (stillAboveIronSearchBand(feetY) && targetY > feetY - SHALLOW_IRON_MIN_CAVE_DROP) {
+            return false;
+        }
+        return true;
+    }
+
+    /** After a cave prospect walk, reject same-Y shuffles that climbed back toward the surface. */
+    public static boolean shallowIronCaveProgressOk(Pos beforeFeet, Pos afterFeet) {
+        if (afterFeet.y() < beforeFeet.y()) {
+            return true;
+        }
+        if (afterFeet.y() > beforeFeet.y()) {
+            return false;
+        }
+        return !stillAboveIronSearchBand(beforeFeet.y());
     }
 
     public static int shallowIronMineFloor(int feetY) {

@@ -62,4 +62,25 @@ class IronOreProspectPolicyTest {
         assertTrue(IronOreProspectPolicy.stillAboveIronSearchBand(56));
         assertFalse(IronOreProspectPolicy.stillAboveIronSearchBand(22));
     }
+
+    @Test
+    void shallowIronRejectsSameYCaveShuffleAtThirtySeven() {
+        Pos feet = new Pos(-27, 37, -49);
+        assertFalse(IronOreProspectPolicy.allowShallowIronCaveTarget(feet, new Pos(-28, 37, -50)));
+        assertTrue(IronOreProspectPolicy.allowShallowIronCaveTarget(feet, new Pos(-28, 34, -50)));
+    }
+
+    @Test
+    void shallowIronRejectsUpwardCaveTarget() {
+        Pos feet = new Pos(-30, 35, -50);
+        assertFalse(IronOreProspectPolicy.allowShallowIronCaveTarget(feet, new Pos(-28, 37, -50)));
+    }
+
+    @Test
+    void shallowIronCaveProgressRejectsClimb() {
+        Pos before = new Pos(-30, 35, -50);
+        Pos after = new Pos(-28, 37, -50);
+        assertFalse(IronOreProspectPolicy.shallowIronCaveProgressOk(before, after));
+        assertTrue(IronOreProspectPolicy.shallowIronCaveProgressOk(before, new Pos(-28, 33, -50)));
+    }
 }

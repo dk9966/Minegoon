@@ -308,7 +308,7 @@ public final class PathExecutor {
                 case Go go -> {
                 }
                 case Dig dig -> {
-                    Receipt receipt = mineOnRoute(dig.cell());
+                    Receipt receipt = mineOnRoute(dig.cell(), checkpoint);
                     if (!receipt.confirmed()) {
                         legRefused.add(dig.cell());
                         if (routeMemory != null) {
@@ -362,18 +362,18 @@ public final class PathExecutor {
         return false;
     }
 
-    private Receipt mineOnRoute(Pos cell) {
+    private Receipt mineOnRoute(Pos cell, Checkpoint checkpoint) {
         if (routeMemory != null && routeMemory.pickaxeMiningBlocked()
             && body.main().call(() -> Digging.requiresPickaxeToMine(body.live(), cell.x(), cell.y(), cell.z()))) {
             return new Receipt("mine", false, "needs a pickaxe to mine deepslate");
         }
-        Receipt receipt = miner.mine(cell);
+        Receipt receipt = miner.mine(cell, false, false, checkpoint);
         if (receipt.confirmed() || !PickaxeReplenish.needsPickaxeFailure(receipt.observed())) {
             return receipt;
         }
         if (!pickaxeReplenishAttempted && crafter != null && PickaxeReplenish.ensurePickaxe(body, crafter)) {
             pickaxeReplenishAttempted = true;
-            return miner.mine(cell);
+            return miner.mine(cell, false, false, checkpoint);
         }
         pickaxeReplenishAttempted = true;
         if (!PickaxeReplenish.canReplenish(body, crafter)) {

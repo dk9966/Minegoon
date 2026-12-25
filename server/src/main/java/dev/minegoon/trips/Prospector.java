@@ -444,6 +444,10 @@ public final class Prospector {
                     return;
                 }
                 dryPasses++;
+                String stair = tunneler.lastStairFailure();
+                log.info(who.get() + " shallow iron descent idle " + dryPasses + "/"
+                    + IronOreProspectPolicy.HIGH_BAND_STAIR_STALL_LIMIT + " at " + mover.feet()
+                    + (stair != null ? ": " + stair : ""));
                 if (dryPasses < IronOreProspectPolicy.HIGH_BAND_STAIR_STALL_LIMIT) {
                     return;
                 }
@@ -599,15 +603,18 @@ public final class Prospector {
                 return true;
             }
             if (!tunneler.armed()) {
+                log.info(who.get() + " shallow iron descend: no pickaxe at " + mover.feet());
                 return false;
             }
             int feetY = mover.feet().y();
             int floor = IronOreProspectPolicy.shallowIronMineFloor(feetY);
             int steps = IronOreProspectPolicy.shallowIronMineSteps(feetY);
             if (steps <= 0) {
+                log.info(who.get() + " shallow iron descend: already at floor y=" + feetY);
                 return false;
             }
             if (!ensureDryGroundForShallowIronStairs(checkpoint)) {
+                log.info(who.get() + " shallow iron descend: wet shore blocked stairs at " + mover.feet());
                 return false;
             }
             if (tunneler.down(floor, steps, checkpoint)) {
@@ -617,6 +624,9 @@ public final class Prospector {
                 log.info(who.get() + " looking for " + what + ": shallow iron stairs to " + mover.feet());
                 return true;
             }
+            String fail = tunneler.lastStairFailure();
+            log.info(who.get() + " shallow iron stairs failed at " + mover.feet()
+                + (fail != null ? ": " + fail : ""));
             return false;
         }
 
@@ -651,7 +661,7 @@ public final class Prospector {
             Comparator<Pos> down = worthTheWalk(feet, pos -> feet.y() - pos.y());
             openings.sort(down);
             List<Pos> deeper = openings.stream().filter(pos -> pos.y() < feet.y()).toList();
-            if (caveProspectWalk(deeper, checkpoint)) {
+            if (shallowIronCaveProspectWalk(deeper, checkpoint, feet)) {
                 return true;
             }
             List<Pos> remembered = knownOpenings.stream()
@@ -660,10 +670,21 @@ public final class Prospector {
                 .filter(pos -> Math.hypot(pos.x() - feet.x(), pos.z() - feet.z()) <= OPENING_WITHIN)
                 .sorted(down)
                 .toList();
-            if (caveProspectWalk(remembered, checkpoint)) {
+            if (shallowIronCaveProspectWalk(remembered, checkpoint, feet)) {
                 return true;
             }
             return shallowIronCavernFloor(checkpoint);
+        }
+
+        private boolean shallowIronCaveProspectWalk(List<Pos> targets, Checkpoint checkpoint, Pos feetBefore) {
+            if (!caveProspectWalk(targets, checkpoint)) {
+                return false;
+            }
+            if (IronOreProspectPolicy.shallowIronCaveProgressOk(feetBefore, mover.feet())) {
+                return true;
+            }
+            log.info(who.get() + " shallow iron cave lacked descent " + feetBefore + " -> " + mover.feet());
+            return false;
         }
 
         private boolean shallowIronCavernFloor(Checkpoint checkpoint) {
@@ -675,7 +696,7 @@ public final class Prospector {
             List<Pos> floors = vision.floors(find.low(), feet.y(), at -> nearest(lookouts(), at), TARGETS).stream()
                 .filter(pos -> IronOreProspectPolicy.allowShallowIronCaveTarget(feet, pos))
                 .toList();
-            return caveProspectWalk(floors, checkpoint);
+            return shallowIronCaveProspectWalk(floors, checkpoint, feet);
         }
 
         private boolean move(Way way, Checkpoint checkpoint) {
@@ -1005,6 +1026,8 @@ public final class Prospector {
                 Pos start = mover.feet();
                 Checkpoint bounded = surfaceLogs
                     ? WalkBudget.gatherTarget(checkpoint, target, mover::feet)
+                    : shallowIron
+                    ? WalkBudget.shallowIronProspect(checkpoint, target, mover::feet)
                     : controlledDescent
                     ? WalkBudget.controlledDescentProspect(checkpoint, target, mover::feet,
                     Prospector.this::touchControlledDescentFloorY)

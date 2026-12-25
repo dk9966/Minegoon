@@ -32,6 +32,15 @@ public final class WalkBudget {
         return toward(outer, target, feet, WalkProgressGuard.prospect(feet.get(), target));
     }
 
+    /** Shorter cap while descending for iron so path mining cannot sit silent for minutes. */
+    public static Checkpoint shallowIronProspect(Checkpoint outer, Pos target, Supplier<Pos> feet) {
+        return toward(outer, target, feet,
+            new WalkProgressGuard(feet.get(), target,
+                dev.minegoon.trips.IronOreProspectPolicy.SHALLOW_IRON_PROSPECT_LEG_MS,
+                dev.minegoon.trips.IronOreProspectPolicy.SHALLOW_IRON_PROSPECT_POCKET_MS,
+                System::currentTimeMillis));
+    }
+
     /** Controlled depth descent: abort cave walks that climb far above the deepest floor reached. */
     public static Checkpoint controlledDescentProspect(Checkpoint outer, Pos target, Supplier<Pos> feet,
                                                        IntSupplier descentFloorY) {
