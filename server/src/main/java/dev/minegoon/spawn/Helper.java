@@ -181,6 +181,10 @@ public final class Helper implements Listener {
     }
 
     public void say(String text) {
+        if (text != null && text.contains(dev.minegoon.harness.HarnessMarks.CHECK_PREFIX)) {
+            org.bukkit.Bukkit.getLogger().info("<" + name + "> " + text);
+            return;
+        }
         Component line = Component.text("<" + name + "> " + text);
         if (Bukkit.isPrimaryThread()) {
             Bukkit.broadcast(line);

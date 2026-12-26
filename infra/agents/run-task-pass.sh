@@ -11,7 +11,7 @@ set -euo pipefail
 
 PASS_ID="${1:?pass id}"
 shift || true
-MODE="quick"
+MODE=""
 EXTRA=()
 if [[ $# -gt 0 && "$1" != --* ]]; then
   MODE="$1"
@@ -61,6 +61,7 @@ fi
 run_tests_cmd="cd \"${REPO}\" && case \"${MODE}\" in
   quick) scripts/task-tests.sh quick${quoted_extra} ;;
   full-steps) scripts/task-tests.sh \"${PASS_ID}\"${quoted_extra} ;;
+  \"\") scripts/task-tests.sh \"${PASS_ID}\"${quoted_extra} ;;
   *) scripts/task-tests.sh \"${PASS_ID}\" \"${MODE}\"${quoted_extra} ;;
 esac"
 

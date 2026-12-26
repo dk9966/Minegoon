@@ -1,10 +1,13 @@
 package dev.minegoon.actions;
 
 import dev.minegoon.ItemSet;
+import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Pos;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
@@ -24,6 +27,7 @@ import org.bukkit.inventory.RecipeChoice;
 public final class Crafter {
 
     private static final int STATION_REACH = 4;
+    static final int PACKUP_BUDGET_MS = 8_000;
     private static final int TICKS_PER_ITEM = 200;
     private static final List<Material> PREFERRED_FUEL = List.of(Material.COAL, Material.CHARCOAL);
 
@@ -31,12 +35,37 @@ public final class Crafter {
     private final Miner miner;
     private final Placer placer;
     private final Pickup pickup;
+    private final Mover mover;
 
-    public Crafter(Body body, Miner miner, Placer placer, Pickup pickup) {
+    public Crafter(Body body, Miner miner, Placer placer, Pickup pickup, Mover mover) {
         this.body = body;
         this.miner = miner;
         this.placer = placer;
         this.pickup = pickup;
+        this.mover = mover;
+    }
+
+    /**
+     * Crafts one inventory-grid batch of {@code planks} from a matching log using the
+     * server's 2x2 recipes. Main thread. False when no recipe fits what is in the bag.
+     */
+    public static boolean craftPlanksInInventory(Player player, Material planks) {
+        if (!Tag.PLANKS.isTagged(planks)) {
+            return false;
+        }
+        Iterator<Recipe> recipes = Bukkit.recipeIterator();
+        while (recipes.hasNext()) {
+            Recipe recipe = recipes.next();
+            if (!planks.equals(recipe.getResult().getType()) || CraftingGrid.needsTable(recipe)) {
+                continue;
+            }
+            if (plan(player.getInventory(), recipe) == null) {
+                continue;
+            }
+            craftOnce(player, recipe);
+            return true;
+        }
+        return false;
     }
 
     public Receipt craft(List<Recipe> candidates, ItemSet output, int times) {
@@ -204,18 +233,51 @@ public final class Crafter {
                 return new Station(placer.placeBeside(type), true);
             } catch (ActionFailed noRoom) {
                 lastFailure = noRoom;
-                Pos blocking = body.main().call(placer::blockInTheWay);
-                if (blocking == null || !miner.mine(blocking).confirmed()) {
-                    break;
+                boolean wet = body.main().call(this::feetInWaterForStation);
+                if (!wet) {
+                    Pos blocking = body.main().call(placer::blockInTheWay);
+                    if (blocking != null && miner.mine(blocking).confirmed()) {
+                        continue;
+                    }
                 }
+                Pos dry = body.main().call(this::nearestDryRelocateStand);
+                if (dry != null && mover.walk(StationSites.dryStandGoal(dry), Checkpoint.NONE)) {
+                    continue;
+                }
+                break;
             }
         }
         throw lastFailure == null ? new ActionFailed("no room to place " + ItemSet.key(type)) : lastFailure;
     }
 
+    /** Main thread only: whether station placement should treat the helper as in water. */
+    private boolean feetInWaterForStation() {
+        Player player = body.player();
+        Pos feet = Pos.of(player.getLocation());
+        return StationSites.feetInWater(player, body.live(), feet);
+    }
+
+    /** Main thread only: dry ground to walk to, not the feet cell the helper already stands in. */
+    private Pos nearestDryRelocateStand() {
+        Player player = body.player();
+        Pos feet = Pos.of(player.getLocation());
+        return StationSites.nearestRelocateStand(body.live(), feet, StationSites.defaultDryScanRadius()).orElse(null);
+    }
+
     private void packUp(Station station) {
-        if (station != null && station.placedHere() && miner.mine(station.pos()).confirmed()) {
-            pickup.collect(station.pos(), 3, Checkpoint.NONE);
+        if (station == null || !station.placedHere() || !miner.mine(station.pos()).confirmed()) {
+            return;
+        }
+        long deadline = System.currentTimeMillis() + PACKUP_BUDGET_MS;
+        Checkpoint deadlineCheck = () -> {
+            if (System.currentTimeMillis() > deadline) {
+                throw new ActionFailed("gave up picking up the station");
+            }
+        };
+        try {
+            pickup.collect(station.pos(), 3, deadlineCheck);
+        } catch (ActionFailed ignored) {
+            // Leave the drop; the task can continue with what is already in the bag.
         }
     }
 

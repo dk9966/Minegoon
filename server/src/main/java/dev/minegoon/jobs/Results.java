@@ -103,10 +103,31 @@ public final class Results {
         line.put("model_calls", mission.modelCalls());
         line.put("strong_calls", mission.strongCalls());
         line.put("cost", mission.cost());
-        line.put("calls", mission.log().stream().filter(Mission.Line::isCall).map(call -> Map.of(
-            "tool", call.tool(), "args", call.args().toString(),
-            "ok", call.receipt() != null && call.receipt().confirmed())).toList());
+        line.put("deaths", mission.deaths());
+        line.put("calls", mission.log().stream().filter(Mission.Line::isCall).map(call -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("tool", call.tool());
+            row.put("args", call.args().toString());
+            boolean ok = call.receipt() != null && call.receipt().confirmed();
+            row.put("ok", ok);
+            String observed = call.receipt() == null ? null : call.receipt().observed();
+            if (observed == null || observed.isBlank()) {
+                observed = ok ? "confirmed" : fallbackObserved(mission, call.tool());
+            }
+            row.put("observed", observed);
+            if (call.durationMs() != null) {
+                row.put("duration_ms", call.durationMs());
+            }
+            return row;
+        }).toList());
         append(line);
+    }
+
+    private static String fallbackObserved(Mission mission, String tool) {
+        if (mission.reason() != null && !mission.reason().isBlank()) {
+            return tool + " ended: " + mission.reason();
+        }
+        return tool + " failed with no detail";
     }
 
     private synchronized void append(Map<String, Object> line) {

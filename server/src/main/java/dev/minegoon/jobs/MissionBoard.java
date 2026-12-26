@@ -24,7 +24,7 @@ public final class MissionBoard {
 
     private static final String MISSION = """
         SELECT id, owner, owner_name, request, status, reason, world, home_x, home_y, home_z, plan, log,
-               model_calls, strong_calls, cost, created_at
+               model_calls, strong_calls, cost, deaths, created_at
         FROM missions
         """;
 
@@ -59,6 +59,9 @@ public final class MissionBoard {
     }
 
     public void setStatus(long id, Task.Status status, String reason) {
+        if (status.finished()) {
+            closeInterruptedCall(id, reason);
+        }
         db.update("UPDATE missions SET status = ?, reason = ?, finished_at = ? WHERE id = ?",
             status.name(), reason, status.finished() ? System.currentTimeMillis() : null, id);
         if (status.finished()) {
@@ -66,8 +69,19 @@ public final class MissionBoard {
         }
     }
 
+    private void closeInterruptedCall(long id, String reason) {
+        mission(id).flatMap(Mission::pending).ifPresent(line -> {
+            String detail = reason == null || reason.isBlank() ? "stopped before the tool finished" : reason.trim();
+            close(id, Receipt.refused(line.tool(), detail));
+        });
+    }
+
     public void setPlan(long id, Mission.Plan plan) {
         db.update("UPDATE missions SET plan = ? WHERE id = ?", gson.toJson(plan), id);
+    }
+
+    public void countDeath(long id) {
+        db.update("UPDATE missions SET deaths = deaths + 1 WHERE id = ?", id);
     }
 
     /**
@@ -93,7 +107,11 @@ public final class MissionBoard {
 
     /** Ends the call that is still running with its receipt. */
     public void close(long id, Receipt receipt) {
-        editPending(id, line -> line.closed(receipt));
+        close(id, receipt, 0);
+    }
+
+    public void close(long id, Receipt receipt, long durationMs) {
+        editPending(id, line -> line.closed(receipt, durationMs));
     }
 
     /** The running call is fetching this task, so it can carry on with it after a restart or a death. */
@@ -131,6 +149,15 @@ public final class MissionBoard {
             row.getDouble("home_x"), row.getDouble("home_y"), row.getDouble("home_z"),
             plan == null ? null : gson.fromJson(plan, Mission.Plan.class),
             log.isEmpty() ? List.of() : Arrays.stream(log.split("\n")).map(line -> gson.fromJson(line, Line.class)).toList(),
-            row.getInt("model_calls"), row.getInt("strong_calls"), row.getDouble("cost"), row.getLong("created_at"));
+            row.getInt("model_calls"), row.getInt("strong_calls"), row.getDouble("cost"), deathCount(row),
+            row.getLong("created_at"));
+    }
+
+    private static int deathCount(ResultSet row) throws SQLException {
+        try {
+            return row.getInt("deaths");
+        } catch (SQLException missing) {
+            return 0;
+        }
     }
 }

@@ -125,6 +125,34 @@ MOVES = (
 )
 
 
+def format_tool_call(call: dict) -> str:
+    status = "ok" if call.get("ok") else "failed"
+    args = call.get("args", "")
+    line = f"  {call.get('tool')} {args} -> {status}"
+    if call.get("duration_ms") is not None:
+        line += f" ({call['duration_ms']}ms)"
+    observed = call.get("observed")
+    if observed:
+        line += f"\n      {observed}"
+    return line
+
+
+def enrich_calls(calls: list[dict] | None) -> list[dict]:
+    if not calls:
+        return []
+    rows = []
+    for call in calls:
+        row = {
+            "tool": call.get("tool"),
+            "args": call.get("args"),
+            "ok": bool(call.get("ok")),
+            "observed": call.get("observed", ""),
+            "duration_ms": call.get("duration_ms"),
+        }
+        rows.append(row)
+    return rows
+
+
 def ended(record: dict, outcome: str) -> str:
     return "" if record["outcome"] == outcome else f"ended {record['outcome']}"
 
@@ -380,6 +408,13 @@ def rename_level(path: Path, name: str) -> None:
         handle.write(data)
 
 
+def sync_lab_config(path: Path) -> None:
+    """Always refresh the lab plugin config from git, then inject the lane list."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / "infra" / "lab-config.yml", path)
+    write_lanes(path)
+
+
 def write_lanes(path: Path) -> None:
     kept: list[str] = []
     skipping = False
@@ -467,7 +502,63 @@ def new_chat(data: Path, offset: int, helper: str) -> list[str]:
     with path.open("rb") as handle:
         handle.seek(offset)
         text = handle.read().decode("utf-8", "replace")
-    return [clean(line) for line in text.splitlines() if helper in line]
+    chat: list[str] = []
+    needle = f"<{helper}>"
+    for line in text.splitlines():
+        if needle not in line:
+            continue
+        if "[harness] check:" in line or "[minegoon.harness]" in line:
+            continue
+        lower = line.lower()
+        if "failed to mine" in lower or "could not break" in lower or "mine at" in lower:
+            continue
+        if "/warn]" in lower or "/error]" in lower:
+            continue
+        chat.append(clean(line))
+    return chat
+
+
+def harness_checks_in_log(data: Path, offset: int) -> list[str]:
+    path = data / "logs" / "latest.log"
+    if not path.exists():
+        return []
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        text = handle.read().decode("utf-8", "replace")
+    found: list[str] = []
+    for line in text.splitlines():
+        if "[harness] check:" not in line:
+            continue
+        tail = line.split("[harness] check:", 1)[-1].strip()
+        check_id = tail.split()[0] if tail else ""
+        if check_id and check_id not in found:
+            found.append(check_id)
+    return found
+
+
+def attach_harness_verify(record: dict, task: Task, lane: Lane, offset: int) -> None:
+    record["harness_checks"] = harness_checks_in_log(lane.data, offset)
+    if not task.harness_verify:
+        return
+    response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
+    verify_text = clean(response.stdout or response.stderr)
+    if "Harness check failed" in verify_text:
+        record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
+    elif "Harness check OK" in verify_text:
+        check_id = task.harness_verify
+        record["events"] = [
+            *record["events"],
+            {
+                "kind": "harness_check_pass",
+                "id": check_id,
+                "detail": verify_text.strip() or f"Harness check OK: {check_id}",
+            },
+        ]
+        if task.harness_verify not in record["harness_checks"]:
+            record["harness_checks"].append(task.harness_verify)
+    time.sleep(0.3)
+    record["chat"] = new_chat(lane.data, offset, lane.helper)
+    record["harness_checks"] = harness_checks_in_log(lane.data, offset)
 
 
 def read_db(data: Path, lane: str | None, read: Callable[[sqlite3.Connection], object]) -> object:
@@ -852,7 +943,8 @@ def ensure_template(jar: Path) -> None:
     wipe_plugin_state(TEMPLATE)
     install_jar(TEMPLATE, jar)
     config = TEMPLATE / "plugins" / "Minegoon" / "config.yml"
-    if not config.exists() or "lab: true" not in config.read_text():
+    sync_lab_config(config)
+    if "lab: true" not in config.read_text():
         raise SystemExit("The practice config is missing lab: true, so reset would not work.")
 
     name = "minegoon-lab-template"
@@ -926,6 +1018,12 @@ def trip_dir(out: Path, record: dict) -> Path:
 def write_trip(out: Path, record: dict) -> None:
     stem = f"{record['task']}-r{record['repeat']}"
     folder = trip_dir(out, record)
+    record["calls"] = enrich_calls(record.get("calls"))
+    if record.get("mission") and isinstance(record["mission"], dict) and record["mission"].get("calls"):
+        mission = dict(record["mission"])
+        mission["calls"] = enrich_calls(mission.get("calls"))
+        record["mission"] = mission
+    (folder / "tool-calls.json").write_text(json.dumps(record["calls"], indent=2) + "\n")
     (folder / "trip.json").write_text(json.dumps(record, indent=2) + "\n")
     (out / f"{stem}.json").write_text(json.dumps(record, indent=2) + "\n")
     talk = [
@@ -933,7 +1031,7 @@ def write_trip(out: Path, record: dict) -> None:
         f"turns {record['turns']}, planner calls {record['strong_calls']}, cost ${record['cost']:.4f}",
         f"problem: {record['problem'] or '-'}",
         "calls:",
-        *(f"  {call['tool']} {call['args']} -> {'ok' if call['ok'] else 'failed'}" for call in record["calls"]),
+        *(format_tool_call(call) for call in record["calls"]),
     ] if record.get("said") else []
     lines = [
         f"{record['task']} repeat {record['repeat']} on {record['worker']}",
@@ -950,7 +1048,7 @@ def write_trip(out: Path, record: dict) -> None:
     lines.extend(f"  {line}" for line in chat) if chat else lines.append("  (nothing)")
     lines.extend(["", "events:"])
     events = record["events"]
-    lines.extend(f"  {event['kind']}: {event['detail']}" for event in events) if events else lines.append("  (none)")
+    lines.extend(f"  {event['kind']}: {event.get('detail', '')}" for event in events) if events else lines.append("  (none)")
     lines.extend(["", "where it was:"])
     for point in record["samples"]:
         lines.append(
@@ -1128,13 +1226,7 @@ def run_one(
         "events": events,
         "samples": samples,
     }
-    if task.harness_verify:
-        response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
-        verify_text = clean(response.stdout or response.stderr)
-        if "Harness check failed" in verify_text:
-            record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
-        time.sleep(0.3)
-        record["chat"] = new_chat(lane.data, offset, lane.helper)
+    attach_harness_verify(record, task, lane, offset)
     from task_testing.goal_check import inventory_goal_problem
 
     if task.check:
@@ -1270,7 +1362,7 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "worker": lane.name,
         "outcome": status,
         "seconds": end.get("seconds", round(time.time() - started)),
-        "deaths": sum(line.get("deaths", 0) for line in tasks),
+        "deaths": sum(line.get("deaths", 0) for line in tasks) + (mission or {}).get("deaths", 0),
         "model_calls": (mission or {}).get("model_calls", 0) + len(desk),
         "turns": (mission or {}).get("turns", 0),
         "strong_calls": (mission or {}).get("strong_calls", 0),
@@ -1279,20 +1371,14 @@ def talk_record(lane: Lane, task: Task, repeat: int, spot: tuple[int, int], out:
         "reason": reason,
         "mission": mission,
         "desk": desk,
-        "calls": (mission or {}).get("calls", []),
+        "calls": enrich_calls((mission or {}).get("calls", [])),
         "stood_still": stood_still(samples),
         "inventory": inventory(lane.helper),
         "chat": new_chat(lane.data, offset, lane.helper),
         "events": events,
         "samples": samples,
     }
-    if task.harness_verify:
-        response = rcon(CONTAINER, "minegoon", "lane", lane.name, "verify", task.harness_verify)
-        verify_text = clean(response.stdout or response.stderr)
-        if "Harness check failed" in verify_text:
-            record["events"] = [*record["events"], {"kind": "verify", "detail": verify_text}]
-        time.sleep(0.3)
-        record["chat"] = new_chat(lane.data, offset, lane.helper)
+    attach_harness_verify(record, task, lane, offset)
     if outcome != "finished" and task.check:
         check_problem = task.check(record)
         if check_problem == "":
@@ -1458,7 +1544,7 @@ def main() -> None:
     wipe_plugin_state(data)
     restore(data, carried)
     install_jar(data, jar)
-    write_lanes(data / "plugins" / "Minegoon" / "config.yml")
+    sync_lab_config(data / "plugins" / "Minegoon" / "config.yml")
     disable_end(data / "bukkit.yml")
     (data / ".ready").unlink(missing_ok=True)
     STARTED.append((CONTAINER, data, SUITE_ENV))

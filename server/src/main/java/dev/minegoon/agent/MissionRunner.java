@@ -10,6 +10,7 @@ import dev.minegoon.jobs.Mission.Check;
 import dev.minegoon.jobs.Mission.Line;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Task;
+import dev.minegoon.knowledge.Playbook;
 import dev.minegoon.memory.Notebook;
 import dev.minegoon.models.ModelClient;
 import dev.minegoon.world.Pos;
@@ -20,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -56,9 +57,11 @@ public final class MissionRunner {
         Each turn you call exactly one tool. The helper does it, and you read a receipt: what the game shows
         happened. Receipts are the truth, not what was hoped.
         First write the plan with write_plan. A plan is not the goal said again: it gets the helper from where
-        it stands now, with what it holds now, to the goal. Before writing it, call plan_preview for what the
+        it stands now, with what it holds now, to the goal. Before writing it, call plan_preview at most once or twice for what the
         player wants (for a set of armor or tools, the shared material is enough) to see every step from the current
-        inventory and where each raw material is found; use inventory or look_around if you need more. Then
+        inventory and where each raw material is found; use inventory or look_around if you need more. For multi-item
+        kit requests (several tools, food, and blocks in one ask), do not chain three separate plan_preview calls —
+        preview once, then call write_plan promptly in the next tool turn. Then
         write stages in order, each with:
         - aim: what the stage achieves, such as "a stone pickaxe and a sword" or "24 diamonds";
         - get: every item the stage gathers, crafts, smelts or hunts, with counts, including tools, fuel, food
@@ -70,22 +73,27 @@ public final class MissionRunner {
         Then if_then: what the helper does when things change along the way, at least for night, hunger, low
         health, a tool wearing out, creepers, skeletons and crowds of monsters, endermen (never look at them),
         lava and water underground, no way down found, getting lost, and dying with items on the ground.
-        Survival facts to plan with: wood, then a crafting table and wooden pickaxe; stone for stone tools and a
-        furnace; iron (best near y=16, exposed in shallow cave walls) smelted for an iron pickaxe, which diamond needs;
-        diamonds near y=-59 in small exposed ore in narrow bottom tunnels: walk toward mountains, enter a large cave
-        on their base or sides, follow it down to about y=-58, then scan those tunnels (never strip or branch mine
-        for ore); coal or wood for fuel; cooked meat for food; the helper does not dig tunnels or stairs for ore;
-        it never breaks or hunts anything in a player's base, their builds and about 12 blocks around them, so
-        plan to gather beyond it;
-        the helper runs from monsters and fights only one that keeps up, so plan around them, not to kill them.
+        Survival tactics for the current turn appear under Playbook in the briefing; use those with receipts.
+        For depth, stairs and descents through stone are fine when caves do not reach ore level; never strip or
+        branch mine. Fight monsters that threaten the helper (shield, cover, recover); do not grind unrelated kills.
+        The helper never breaks or hunts anything in a player's base, their builds and about 12 blocks around them,
+        so plan to gather beyond that.
         Last, done_when: checks the game can test once the whole request is done (the helper has N of an item,
         or is within R blocks of a player). Choose checks that all hold at the end, after anything is handed
         over. Players read the plan in chat, so write it in plain words.
         get_items does long work on its own: it plans, gathers, crafts, smelts, and fights for everything an
         item needs, and packs what a dangerous trip takes before it goes. Ask it for the item the player wants,
-        not for the parts, with one exception: when several items need the same material from a long trip, such
+        not for the parts; pass count exactly what done_when asks for (for example 6 cooked_beef when the check
+        says at least 6 — not 10), with one exception: when several items need the same material from a long trip, such
         as diamonds for a set of diamond armor, first ask for all of that material in one call, so the helper
-        goes down once, then ask for each item.
+        goes down once, then ask for each item. When several stone tools and a furnace share wood and cobble
+        (such as three stone pickaxes, a stone axe, and a furnace), use one get_items that gathers every log and
+        cobble those stages need before separate craft stages — not three log hunts that repeat the same trees.
+        For a starter kit with wood tools, furnace, iron, and cooked beef: gather only the cobblestone needed for stone
+        picks and a furnace first, then raw iron and smelting (underground iron mining yields cobble as a side product),
+        then top up any remaining cobblestone — not dozens of surface cobble blocks before descending for iron. Plan stone
+        tools and iron before any hunt for beef; hunt animals only on the way when nearby, never as the first long roam
+        before mining is ready.
         For nether portals use build_nether_portal when carrying obsidian and flint and steel — even if short on
         obsidian, do not plan a diamond pickaxe detour; gather lava and water to make more, or use what the kit
         provides. In the Nether, blaze rods come from blazes in a fortress (use spawner_profiler to find one);
@@ -93,9 +101,11 @@ public final class MissionRunner {
         follow_ender_eye with the eyes you hold — walk toward each throw, do not mine stone for filler work.
         For the End use activate_end_portal. To bring items back to spawn after a deep trip, use come_to — not
         another get_items diamond run.
-        For starter shelters use build_hollow_box around the trip start, not fill_box. Bridge gaps with bridge_gap
-        (omit axis to auto-detect the span direction). For crop tasks use setup_crop_plot within three blocks of the
-        trip start before individual till_soil or plant_crop; you may still use use_bucket to pour or scoop water.
+        For starter shelters use build_hollow_box around the trip start with the planks and logs already in the kit \
+        (a 5×5×3 hollow box needs about 64 oak planks — craft from oak_log in the inventory; never get_items for \
+        dozens of planks or set done_when to torch). Bridge gaps with bridge_gap (omit axis to auto-detect the span \
+        direction). For crop tasks use setup_crop_plot within three blocks of the trip start before individual \
+        till_soil or plant_crop; you may still use use_bucket to pour or scoop water.
         For armor stands and moving markers, call nearby_entities then follow_entity with no seconds argument so it
         keeps running until the mission ends or the harness check passes — never pass seconds: 60 on an escort.
         come_to only names online players.
@@ -108,7 +118,8 @@ public final class MissionRunner {
         food with a food bar under 18. Do not hunt or get cooked meat when the bar is 14 or higher and food is already
         in the inventory. For nether portals with obsidian and flint and steel, call build_nether_portal — do not
         get_items for more obsidian. For strongholds use follow_ender_eye; for the End use activate_end_portal. For
-        reaching mining depth, use get_items with search cave and peak only — never strip or branch mine for ore.
+        reaching mining depth, use go_to_depth with the y from done_when — not get_items for diamond or other ore. After \
+        depth is reached, use get_items with search cave and peak for diamonds. Never strip or branch mine for ore.
         When the request leaves a choice open that changes the plan, such as where to take it from, and a wrong
         guess would waste a long trip, ask_player, best before write_plan; otherwise decide yourself. Never ask
         what look_around, inventory or plan_preview can tell, or what the player already answered.
@@ -133,6 +144,9 @@ public final class MissionRunner {
     private final Notebook notebook;
     private final Supervisor supervisor;
     private final Supplier<Optional<Location>> here;
+    private final Runnable onMissionStart;
+    private final Playbook playbook;
+    private final BiFunction<Mission, String, Playbook.BodySnapshot> playbookBody;
 
     /**
      * {@code tools} are what the helper can do; the runner adds write_plan,
@@ -142,13 +156,22 @@ public final class MissionRunner {
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
                          LongSupplier clock, Supplier<String> helperName, ModelFires fires) {
         this(model, agent, missions, tools, state, met, say, clock, helperName, fires, null, null,
-            Optional::empty);
+            Optional::empty, () -> { }, null, null);
     }
 
     public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
                          Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
                          LongSupplier clock, Supplier<String> helperName, ModelFires fires, Notebook notebook,
-                         Supervisor supervisor, Supplier<Optional<Location>> here) {
+                         Supervisor supervisor, Supplier<Optional<Location>> here, Runnable onMissionStart) {
+        this(model, agent, missions, tools, state, met, say, clock, helperName, fires, notebook, supervisor, here,
+            onMissionStart, null, null);
+    }
+
+    public MissionRunner(ModelClient model, Settings.Agent agent, MissionBoard missions, List<Tool<Mission>> tools,
+                         Supplier<String> state, BiPredicate<Check, Mission> met, Consumer<String> say,
+                         LongSupplier clock, Supplier<String> helperName, ModelFires fires, Notebook notebook,
+                         Supervisor supervisor, Supplier<Optional<Location>> here, Runnable onMissionStart,
+                         Playbook playbook, BiFunction<Mission, String, Playbook.BodySnapshot> playbookBody) {
         this.model = model;
         this.agent = agent;
         this.missions = missions;
@@ -163,10 +186,14 @@ public final class MissionRunner {
         this.notebook = notebook;
         this.supervisor = supervisor;
         this.here = here == null ? Optional::empty : here;
+        this.onMissionStart = onMissionStart == null ? () -> { } : onMissionStart;
+        this.playbook = playbook;
+        this.playbookBody = playbookBody;
     }
 
     /** Runs a mission until it ends, pauses, or the worker is interrupted. */
     public void run(long id) {
+        onMissionStart.run();
         try {
             carryOn(mission(id));
             while (turn(mission(id))) {
@@ -206,7 +233,7 @@ public final class MissionRunner {
         Optional<String> over = overLimit(mission, strong);
         if (over.isPresent()) {
             end(mission.id(), Task.Status.BLOCKED, over.get());
-            say.accept("I'm stopping " + mission.describe() + ": " + over.get() + ".");
+            say.accept(PlayerMessages.missionStopped(mission, over.get()));
             return false;
         }
         String chosen = strong ? agent.plannerModel() : agent.deskModel();
@@ -221,7 +248,7 @@ public final class MissionRunner {
         missions.append(mission.id(), Line.call(call.name(), call.arguments()));
         String who = (strong ? "big " : "small ") + role;
         if (planning && !PLANNING.contains(call.name())) {
-            close(mission.id(), call, Receipt.refused(call.name(), "Write the plan first, with write_plan."), who);
+            close(mission.id(), call, Receipt.refused(call.name(), "Write the plan first, with write_plan."), who, 0);
         } else {
             act(mission.id(), call, who);
         }
@@ -230,8 +257,17 @@ public final class MissionRunner {
 
     /** Runs a call and saves its receipt. A finish or give_up that went through then ends the mission. */
     private void act(long id, ToolCall call, String by) {
-        Receipt receipt = toolbox.run(call, mission(id));
-        close(id, call, receipt, by);
+        long started = System.nanoTime();
+        Receipt receipt;
+        try {
+            receipt = toolbox.run(call, mission(id));
+        } catch (Cancelled stopped) {
+            receipt = Receipt.refused(call.name(), "Interrupted before it finished.");
+            close(id, call, receipt, by, (System.nanoTime() - started) / 1_000_000L);
+            throw stopped;
+        }
+        long durationMs = (System.nanoTime() - started) / 1_000_000L;
+        close(id, call, receipt, by, durationMs);
         if (!receipt.confirmed()) {
             return;
         }
@@ -239,7 +275,7 @@ public final class MissionRunner {
             case FINISH -> {
                 String summary = new Args(call.arguments()).text("summary");
                 end(id, Task.Status.DONE, summary);
-                say.accept(summary);
+                say.accept(PlayerMessages.polishFinish(summary));
             }
             case GIVE_UP -> {
                 String reason = new Args(call.arguments()).text("reason");
@@ -252,7 +288,11 @@ public final class MissionRunner {
     }
 
     private void close(long id, ToolCall call, Receipt receipt, String by) {
-        missions.close(id, receipt);
+        close(id, call, receipt, by, 0);
+    }
+
+    private void close(long id, ToolCall call, Receipt receipt, String by, long durationMs) {
+        missions.close(id, receipt, durationMs);
         String usage = call.usage() == null ? "" : ", %d+%d tokens, cost %.5f".formatted(call.usage().promptTokens(),
             call.usage().completionTokens(), call.usage().cost());
         missions.event(id, by + ": " + call.name() + " " + shorten(call.arguments().toString()) + " -> "
@@ -271,7 +311,7 @@ public final class MissionRunner {
                 }
                 if (attempt == MODEL_TRIES) {
                     end(mission.id(), Task.Status.BLOCKED, "the model could not be reached: " + e.getMessage());
-                    say.accept("I'm stopping " + mission.describe() + ": I can't reach the model.");
+                    say.accept(PlayerMessages.missionStopped(mission, "the model could not be reached"));
                     return null;
                 }
             }
@@ -339,6 +379,13 @@ public final class MissionRunner {
             text.append("So far:\n").append(mission.log().stream().map(Line::describe)
                 .collect(Collectors.joining("\n"))).append('\n');
         }
+        if (playbook != null && playbookBody != null) {
+            Playbook.BodySnapshot body = playbookBody.apply(mission, upcoming);
+            String section = playbook.select(mission.describe(), upcoming, body);
+            if (!section.isBlank()) {
+                text.append(section).append('\n');
+            }
+        }
         if (supervisor != null) {
             String advisories = supervisor.advisoryBlock();
             if (!advisories.isBlank()) {
@@ -389,6 +436,7 @@ public final class MissionRunner {
                     throw new Args.Refused("a plan needs at least one stage");
                 }
                 List<Check> checks = new ArrayList<>();
+                Mission.Plan previous = mission.plan();
                 for (Args check : args.objects("done_when")) {
                     checks.add(switch (check.text("kind")) {
                         case "have" -> Check.have(ItemSet.key(check.item("item")), check.count("count"));
@@ -400,9 +448,25 @@ public final class MissionRunner {
                         default -> throw new Args.Refused("a check is have, near, y_at_most, in_dimension, or milestone");
                     });
                 }
+                if (previous != null) {
+                    for (Check kept : previous.doneWhen()) {
+                        if (kept.kind() != Mission.Check.Kind.MILESTONE) {
+                            continue;
+                        }
+                        boolean listed = checks.stream()
+                            .anyMatch(c -> c.kind() == Mission.Check.Kind.MILESTONE
+                                && c.item() != null && c.item().equalsIgnoreCase(kept.item()));
+                        if (!listed && !met.test(kept, mission)) {
+                            checks.add(kept);
+                        }
+                    }
+                }
+                boolean firstPlan = previous == null;
                 missions.setPlan(mission.id(), new Mission.Plan(steps, checks));
-                List<String> outline = stages.isEmpty() ? steps : stages.stream().map(s -> s.text("aim")).toList();
-                say.accept("My plan for " + mission.describe() + ": " + String.join("; ", outline));
+                if (firstPlan) {
+                    String firstAim = stages.isEmpty() ? steps.getFirst() : stages.getFirst().text("aim");
+                    say.accept(PlayerMessages.missionOpening(mission, firstAim));
+                }
                 return Receipt.confirmed(WRITE_PLAN, "Plan saved: " + stages.size() + " stages, "
                     + (steps.size() - stages.size()) + " if-thens, " + checks.size() + " checks.");
             });

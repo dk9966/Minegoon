@@ -57,6 +57,9 @@ public final class Blocks {
      * such as cocoa pods and lanterns are in the way even though they are not solid.
      */
     public static boolean passable(Material material) {
+        if (material == Material.AIR || material == Material.CAVE_AIR || material == Material.VOID_AIR) {
+            return true;
+        }
         if (material.isAir()) {
             return true;
         }

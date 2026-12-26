@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -44,6 +45,8 @@ public final class Pathfinder {
      * of strokes or not: the same block is a different place to go on from in
      * each, since a body short of breath cannot go on as far as one that just breathed.
      */
+    private static final Set<Pos> NO_FLOORS = Set.of();
+
     private static final class Node {
         final Pos pos;
         final boolean afloat;
@@ -53,6 +56,8 @@ public final class Pathfinder {
         Move move;
         double stepCost;
         boolean onPlaced;
+        Set<Pos> bridgeFloors = NO_FLOORS;
+        Set<Pos> pillarFloors = NO_FLOORS;
         double air;
         /** Ticks with the head under water since the last breath; zero while it breathes. */
         double under;
@@ -130,7 +135,7 @@ public final class Pathfinder {
                 }
             }
             Pos p = current.pos;
-            moves.expand(p.x(), p.y(), p.z(), current.onPlaced, current.afloat,
+            moves.expand(p.x(), p.y(), p.z(), current.onPlaced, current.afloat, current.bridgeFloors, current.pillarFloors,
                 (move, x, y, z, stepCost, placed) -> offer(current, move, x, y, z, stepCost, placed));
         }
         Node partial = partial(start, best);
@@ -161,10 +166,32 @@ public final class Pathfinder {
             next.move = move;
             next.stepCost = stepCost;
             next.onPlaced = placed;
+            next.bridgeFloors = from.bridgeFloors;
+            next.pillarFloors = from.pillarFloors;
+            if (placed) {
+                Pos floor = placedFloor(move, from.pos, pos);
+                if (floor != null) {
+                    if (move == Move.PILLAR) {
+                        next.pillarFloors = withFloor(from.pillarFloors, floor);
+                    } else {
+                        next.bridgeFloors = withFloor(from.bridgeFloors, floor);
+                    }
+                }
+            }
             next.air = air;
             next.under = under;
             open.add(new Queued(next, cost + next.estimate));
         }
+    }
+
+    private static Pos placedFloor(Move move, Pos from, Pos to) {
+        return move == Move.PILLAR ? from : to.offset(0, -1, 0);
+    }
+
+    private static Set<Pos> withFloor(Set<Pos> base, Pos floor) {
+        Set<Pos> floors = base.isEmpty() ? new HashSet<>() : new HashSet<>(base);
+        floors.add(floor);
+        return floors;
     }
 
     /** The first weighting's best node that is at least {@link #MIN_PARTIAL} blocks from the start. */

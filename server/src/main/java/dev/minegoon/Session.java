@@ -8,6 +8,7 @@ import dev.minegoon.agent.FrontDesk;
 import dev.minegoon.agent.GearTools;
 import dev.minegoon.agent.Inbox;
 import dev.minegoon.agent.MissionRunner;
+import dev.minegoon.agent.SkillProgress;
 import dev.minegoon.agent.MissionTools;
 import dev.minegoon.agent.Questions;
 import dev.minegoon.agent.Reactions;
@@ -37,9 +38,11 @@ import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.JobBoard;
 import dev.minegoon.jobs.MissionBoard;
 import dev.minegoon.jobs.Results;
+import dev.minegoon.actions.GuardingBoatwright;
 import dev.minegoon.jobs.Shipwright;
 import dev.minegoon.jobs.Tutor;
 import dev.minegoon.knowledge.Knowledge;
+import dev.minegoon.knowledge.Playbook;
 import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Lessons;
 import dev.minegoon.knowledge.Rulings;
@@ -117,7 +120,8 @@ public final class Session {
 
     /** What every helper on the server uses alike. Lessons are shared, so one helper's lesson helps all. */
     public record Shared(Settings settings, MainThread main, ModelClient router, Cookbook cookbook,
-                         Knowledge knowledge, RoutePlans routePlans, Lessons lessons, Rulings rulings) {
+                         Knowledge knowledge, Playbook playbook, RoutePlans routePlans, Lessons lessons,
+                         Rulings rulings) {
     }
 
     private final Plugin plugin;
@@ -317,22 +321,8 @@ public final class Session {
             sender.sendMessage(helper.name() + " is not in the world.");
             return;
         }
-        org.bukkit.Location anchor = helper.player().getLocation();
         Path spec = folder.resolve("trip-setup.json");
-        if (Files.exists(spec)) {
-            try {
-                com.google.gson.JsonObject json = com.google.gson.JsonParser.parseString(Files.readString(spec))
-                    .getAsJsonObject();
-                if (json.has("position")) {
-                    com.google.gson.JsonObject pos = json.getAsJsonObject("position");
-                    org.bukkit.World world = helper.player().getWorld();
-                    anchor = new org.bukkit.Location(world, pos.get("x").getAsDouble(), pos.get("y").getAsDouble(),
-                        pos.get("z").getAsDouble());
-                }
-            } catch (Exception ignored) {
-                // Fall back to the helper's current position.
-            }
-        }
+        org.bukkit.Location anchor = dev.minegoon.harness.HarnessAnchor.resolve(helper.player(), spec);
         java.util.List<String> errors = dev.minegoon.harness.HarnessVerifier.run(helper, checkId, anchor);
         if (errors.isEmpty()) {
             sender.sendMessage("Harness check OK: " + checkId);
@@ -543,16 +533,23 @@ public final class Session {
         Structures structures = new Structures(vision, knowledge.structures(), folder.resolve("structures.json"), log);
         Tunneler tunneler = new Tunneler(body, mover, vision);
         mover.setTunneler(tunneler);
+        Crafter crafter = new Crafter(body, miner, placer, pickup, mover);
+        tunneler.setCrafter(crafter);
+        mover.setCrafter(crafter);
         prospector = new Prospector(knowledge, shared.lessons(), mover, vision, structures, tunneler, helper::name, log);
         fighter = new Fighter(body, mover);
         retreat = new Retreat(main, helper, fighter);
-        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, tunneler, fighter);
-        Crafter crafter = new Crafter(body, miner, placer, pickup);
-        mover.craftBoatsWith(new Shipwright(body, new Planner(shared.cookbook()), crafter));
+        Gatherer gatherer = new Gatherer(body, mover, miner, pickup, retreat, vision, prospector, tunneler, fighter,
+            crafter);
+        mover.craftBoatsWith(new GuardingBoatwright(
+            new Shipwright(body, new Planner(shared.cookbook()), crafter), mover::forbidBoatCrossing));
+        SkillProgress skillProgress = new SkillProgress();
+        Homecoming homecoming = new Homecoming(body, mover, tunneler, miner, pickup, fighter, retreat.homeward());
+        homecoming.attachSkillProgress(skillProgress);
         Foreman.Crew crew = new Foreman.Crew(
             gatherer,
             crafter,
-            new Homecoming(body, mover, tunneler, pickup, fighter, retreat.homeward()),
+            homecoming,
             retreat,
             new Farmer(body, mover, miner, pickup, retreat, vision, prospector),
             new Farmhand(body, mover, pickup, retreat),
@@ -587,7 +584,7 @@ public final class Session {
                 HarnessMarks.milestone(helper, sighting.name());
             }
         }, worldName);
-        foreman = new Foreman(body, board, missions, inspector, new Planner(shared.cookbook()),
+        foreman = new Foreman(body, mover, board, missions, inspector, new Planner(shared.cookbook()),
             shared.routePlans(), crew, steward, tutor, zones, results, db, notebook, log, settings.lab());
         gatherer.whenIdle(foreman::glance);
         questions = new Questions(new Choices(helper)::show);
@@ -595,15 +592,31 @@ public final class Session {
             System::currentTimeMillis);
         WorldTravel worldTravel = new WorldTravel(body, mover, pickup, vision, structures, helper, miner, tunneler);
         Builder structural = new Builder(body, mover, survivalPlace, miner);
-        Interactor interactor = new Interactor(body, mover);
+        Interactor interactor = new Interactor(body, mover, miner);
         CropPlot cropPlot = new CropPlot(body, mover, miner, interactor);
         EntitySight entitySight = new EntitySight(main, helper);
+        DoneWhen doneWhen = new DoneWhen(main, helper, inspector, structures, skillProgress, body::live);
+        Playbook playbook = shared.playbook();
         MissionRunner runner = new MissionRunner(shared.router(), settings.agent(), missions,
             new MissionTools(foreman, shared.routePlans(), crew, missions, inspector, vision, senses, helper, questions,
-                reactions, Names::biome, notebook, worldTravel, structural, interactor, entitySight, cropPlot).all(),
-            senses::state, new DoneWhen(main, helper, inspector)::met, helper::say, System::currentTimeMillis,
+                reactions, Names::biome, notebook, worldTravel, structural, interactor, entitySight, cropPlot,
+                skillProgress).all(),
+            senses::state, doneWhen::met, helper::say, System::currentTimeMillis,
             helper::name, fires, notebook, supervisor,
-            () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty());
+            () -> helper.online() ? Optional.of(helper.player().getLocation()) : Optional.empty(),
+            () -> {
+                mover.clearRouteMemory();
+                skillProgress.clear();
+            },
+            playbook,
+            (mission, tool) -> {
+                if (!helper.online()) {
+                    return Playbook.BodySnapshot.forTest(Playbook.BodySnapshot.Dimension.OVERWORLD, 64, 20, false,
+                        false, false, true, false);
+                }
+                return main.call(() -> Playbook.snapshot(helper.player(), crew.sleeper().night(), mission.ownerName(),
+                    16));
+            });
         foreman.runMissionsWith(runner::run);
         helper.onDeath(spot -> {
             diedAt = Bukkit.getCurrentTick();

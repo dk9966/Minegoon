@@ -4,12 +4,14 @@ import dev.minegoon.ItemSet;
 import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.BuildingBlocks;
 import dev.minegoon.world.Goal;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.VoidEdge;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -29,9 +31,14 @@ public final class Placer {
     private static final int[][] FACES = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
 
     private final Body body;
+    private volatile Set<Material> reservedFromRoutes = Set.of();
 
     public Placer(Body body) {
         this.body = body;
+    }
+
+    public void setReservedFromRoutes(Set<Material> reserved) {
+        reservedFromRoutes = reserved == null || reserved.isEmpty() ? Set.of() : Set.copyOf(reserved);
     }
 
     public Pos placeBeside(Material material) {
@@ -86,11 +93,12 @@ public final class Placer {
 
     /** How many blocks a route may place. Main thread. */
     public static int throwaways(Player player) {
-        int count = 0;
-        for (Material material : THROWAWAY) {
-            count += Hands.count(player, ItemSet.of(material));
-        }
-        return count;
+        return BuildingBlocks.countInInventory(player);
+    }
+
+    /** How many blocks this placer may place, honouring gather reserves. Main thread. */
+    public int throwawaysForRoutes(Player player) {
+        return BuildingBlocks.countInInventory(player, reservedFromRoutes);
     }
 
     /**
@@ -105,7 +113,9 @@ public final class Placer {
         if (VoidEdge.exposed(body.live(), player.getWorld(), feet)) {
             return false;
         }
-        Material block = THROWAWAY.stream().filter(material -> Hands.hold(player, material)).findFirst().orElse(null);
+        Material block = BuildingBlocks.held(player, reservedFromRoutes).stream()
+            .filter(material -> Hands.hold(player, material))
+            .findFirst().orElse(null);
         if (block == null) {
             return false;
         }

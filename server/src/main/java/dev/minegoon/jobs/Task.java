@@ -37,6 +37,6 @@ public record Task(long id, UUID owner, String ownerName, String goalKey, int co
     }
 
     public String describe() {
-        return count + " " + goalItems().name();
+        return goalItems().describeGoal(count);
     }
 }

@@ -11,7 +11,6 @@ import dev.minegoon.trips.Sleeper;
 import dev.minegoon.trips.SpawnerSense;
 import dev.minegoon.trips.Vitals;
 import dev.minegoon.world.Pos;
-import dev.minegoon.world.Pos;
 import dev.minegoon.world.Structures;
 import dev.minegoon.world.Vision;
 import java.util.ArrayList;
@@ -73,9 +72,13 @@ public final class Senses {
             List<String> needs = vitals.needs();
             String base = policy.inBase(at.getWorld().getName(), at.getBlockX(), at.getBlockZ())
                 ? " in a player's base" : "";
-            return "at %d %d %d in %s%s, %s, %s, %s. Body: %s".formatted(at.getBlockX(), at.getBlockY(),
+            String local = LocalSituation.compact(player);
+            String place = local.isBlank()
+                ? ""
+                : ", " + local;
+            return "at %d %d %d in %s%s, %s, %s, %s%s. Body: %s".formatted(at.getBlockX(), at.getBlockY(),
                 at.getBlockZ(), biome, base, vitals.describe(), night ? "night" : "day", Bestiary.nearby(player, NEARBY),
-                needs.isEmpty() ? "fine" : String.join("; ", needs));
+                place, needs.isEmpty() ? "fine" : String.join("; ", needs));
         });
     }
 

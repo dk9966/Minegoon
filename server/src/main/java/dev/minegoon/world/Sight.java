@@ -1,5 +1,7 @@
 package dev.minegoon.world;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
@@ -16,6 +18,20 @@ public final class Sight {
 
     static final int[][] FACES = {
         {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
+    };
+
+    /**
+     * Points inside a block cell to aim at when checking survival reach: center plus inset
+     * points on each face (how a player clicks the bottom or side of a ceiling block).
+     */
+    private static final double[][] CELL_AIM_POINTS = {
+        {0.5, 0.5, 0.5},
+        {0.5, 0.05, 0.5},
+        {0.5, 0.95, 0.5},
+        {0.05, 0.5, 0.5},
+        {0.95, 0.5, 0.5},
+        {0.5, 0.5, 0.05},
+        {0.5, 0.5, 0.95},
     };
 
     private Sight() {
@@ -72,8 +88,99 @@ public final class Sight {
         return walk(world, x0, y0, z0, x1, y1, z1, false, true, blockX, blockY, blockZ);
     }
 
+    /**
+     * True when the eyes can interact with {@code (cx, cy, cz)}: within {@code maxReach} of at least
+     * one aim point on the cell and a clear sight line to that point (target cell ignored along the ray).
+     */
+    public static boolean canReachCell(BlockReader world, double eyeX, double eyeY, double eyeZ,
+                                       int cx, int cy, int cz, double maxReach) {
+        double reachSq = maxReach * maxReach;
+        for (double[] offset : CELL_AIM_POINTS) {
+            double tx = cx + offset[0];
+            double ty = cy + offset[1];
+            double tz = cz + offset[2];
+            double dx = tx - eyeX;
+            double dy = ty - eyeY;
+            double dz = tz - eyeZ;
+            if (dx * dx + dy * dy + dz * dz > reachSq) {
+                continue;
+            }
+            if (clearIgnoring(world, eyeX, eyeY, eyeZ, tx, ty, tz, cx, cy, cz)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Every block cell the segment crosses after its start cell, in order from the eyes toward
+     * the target. The ignored cell (usually the placement target) is omitted.
+     */
+    public static List<Pos> segmentCells(BlockReader world, double x0, double y0, double z0,
+                                         double x1, double y1, double z1, int ignoreX, int ignoreY, int ignoreZ) {
+        List<Pos> cells = new ArrayList<>();
+        int x = (int) Math.floor(x0);
+        int y = (int) Math.floor(y0);
+        int z = (int) Math.floor(z0);
+        int endX = (int) Math.floor(x1);
+        int endY = (int) Math.floor(y1);
+        int endZ = (int) Math.floor(z1);
+        double dx = x1 - x0;
+        double dy = y1 - y0;
+        double dz = z1 - z0;
+        int stepX = endX > x ? 1 : endX < x ? -1 : 0;
+        int stepY = endY > y ? 1 : endY < y ? -1 : 0;
+        int stepZ = endZ > z ? 1 : endZ < z ? -1 : 0;
+        double deltaX = stepX == 0 ? Double.POSITIVE_INFINITY : Math.abs(1 / dx);
+        double deltaY = stepY == 0 ? Double.POSITIVE_INFINITY : Math.abs(1 / dy);
+        double deltaZ = stepZ == 0 ? Double.POSITIVE_INFINITY : Math.abs(1 / dz);
+        double maxX = stepX == 0 ? Double.POSITIVE_INFINITY : deltaX * (stepX > 0 ? x + 1 - x0 : x0 - x);
+        double maxY = stepY == 0 ? Double.POSITIVE_INFINITY : deltaY * (stepY > 0 ? y + 1 - y0 : y0 - y);
+        double maxZ = stepZ == 0 ? Double.POSITIVE_INFINITY : deltaZ * (stepZ > 0 ? z + 1 - z0 : z0 - z);
+        int budget = Math.abs(endX - x) + Math.abs(endY - y) + Math.abs(endZ - z);
+        for (int step = 0; step < budget; step++) {
+            if (maxX < maxY && maxX < maxZ) {
+                x += stepX;
+                maxX += deltaX;
+            } else if (maxY < maxZ) {
+                y += stepY;
+                maxY += deltaY;
+            } else {
+                z += stepZ;
+                maxZ += deltaZ;
+            }
+            if (ignoreX == x && ignoreY == y && ignoreZ == z) {
+                continue;
+            }
+            cells.add(new Pos(x, y, z));
+        }
+        return cells;
+    }
+
     private static boolean seeThrough(Material material) {
-        return Blocks.passable(material) || Tag.LEAVES.isTagged(material);
+        return !blocksLeavesRay(material);
+    }
+
+    private static boolean blocksSolidRay(Material material) {
+        if (material == null || material == Material.AIR || material == Material.CAVE_AIR || material == Material.VOID_AIR) {
+            return false;
+        }
+        try {
+            return !Blocks.passable(material);
+        } catch (Throwable registryUnavailable) {
+            return !material.name().endsWith("_AIR");
+        }
+    }
+
+    private static boolean blocksLeavesRay(Material material) {
+        if (!blocksSolidRay(material)) {
+            return false;
+        }
+        try {
+            return !Tag.LEAVES.isTagged(material);
+        } catch (Throwable registryUnavailable) {
+            return !material.name().endsWith("_LEAVES");
+        }
     }
 
     /** Visits every cell the segment crosses after the one it starts in. */
@@ -114,7 +221,7 @@ public final class Sight {
                 continue;
             }
             Material type = world.type(x, y, z);
-            if (!(throughLeaves ? seeThrough(type) : Blocks.passable(type))) {
+            if (throughLeaves ? blocksLeavesRay(type) : blocksSolidRay(type)) {
                 return false;
             }
         }

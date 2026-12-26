@@ -83,7 +83,7 @@ class MissionRunnerTest {
         assertEquals(5, mission.modelCalls());
         assertEquals(2, mission.strongCalls());
         assertEquals(5 * ScriptedModel.COST, mission.cost(), 1e-9);
-        assertEquals(List.of("My plan for \"get 4 logs\": do the work", "All done."), said);
+        assertEquals(List.of("On it — do the work.", "All done."), said);
         assertEquals(List.of(id), ended.stream().map(Mission::id).toList());
     }
 
@@ -109,7 +109,7 @@ class MissionRunnerTest {
                 + "Do: mine iron; smelt it. Watch for: lava: step back.",
             "If night falls: dig in or sleep",
             "If health is low, back off and eat"), steps);
-        assertEquals(List.of("My plan for \"get 4 logs\": Wooden tools; Iron pickaxe", "All done."), said);
+        assertEquals(List.of("On it — Wooden tools.", "All done."), said);
     }
 
     @Test
@@ -128,6 +128,26 @@ class MissionRunnerTest {
         assertTrue(mission.log().getFirst().receipt().observed().startsWith("Write the plan first"));
         assertEquals(List.of("planner", "planner", "cheap"), model.models);
         assertEquals(Task.Status.DONE, mission.status());
+    }
+
+    @Test
+    void secondWritePlanKeepsUnmetMilestoneChecks() {
+        String withMilestone = """
+            {"stages": [{"aim": "Bridge", "get": [], "where": "here", "do": ["bridge"], "watch_for": []}],
+             "if_then": [], "done_when": [{"kind": "milestone", "item": "bridge_gap"}]}""";
+        String withoutMilestone = """
+            {"stages": [{"aim": "Wrap up", "get": [], "where": "", "do": [], "watch_for": []}],
+             "if_then": [], "done_when": [{"kind": "near", "within": 4}]}""";
+        met = (check, mission) -> !(check.kind() == Check.Kind.MILESTONE && "bridge_gap".equals(check.item()));
+        ScriptedModel model = new ScriptedModel()
+            .then("write_plan", withMilestone)
+            .then("write_plan", withoutMilestone)
+            .then("give_up", "{\"reason\": \"done testing\"}");
+        long id = run(model, AGENT);
+        Mission mission = missions.mission(id).orElseThrow();
+        List<Check> checks = mission.plan().doneWhen();
+        assertTrue(checks.stream().anyMatch(c -> c.kind() == Check.Kind.MILESTONE && "bridge_gap".equals(c.item())));
+        assertTrue(checks.stream().anyMatch(c -> c.kind() == Check.Kind.NEAR && c.within() == 4));
     }
 
     @Test
@@ -297,7 +317,8 @@ class MissionRunnerTest {
         Mission mission = missions.mission(id).orElseThrow();
         assertEquals(Task.Status.BLOCKED, mission.status());
         assertTrue(mission.reason().startsWith(reason), mission.reason());
-        assertTrue(said.getLast().startsWith("I'm stopping \"get 4 logs\""), said.getLast());
+        assertTrue(said.getLast().startsWith("I couldn't finish \"get 4 logs\""), said.getLast());
+        assertFalse(said.getLast().contains("rethink more than"), said.getLast());
     }
 
     private long run(ScriptedModel model, Settings.Agent agent) {

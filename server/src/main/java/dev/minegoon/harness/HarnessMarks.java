@@ -4,6 +4,7 @@ import dev.minegoon.spawn.Helper;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Bukkit;
 
 /**
  * Lab-only lines the task harness can grep from helper chat or mission records.
@@ -32,7 +33,8 @@ public final class HarnessMarks {
         if (id == null || id.isBlank() || !CHECKS.add(id.toLowerCase(Locale.ROOT))) {
             return;
         }
-        helper.say(CHECK_PREFIX + id.toLowerCase(Locale.ROOT));
+        String line = CHECK_PREFIX + id.toLowerCase(Locale.ROOT);
+        Bukkit.getLogger().info("[minegoon.harness] " + line);
     }
 
     /** Emits once per trip for {@code id} (e.g. nether_fortress, stronghold, ender_dragon). */
@@ -46,6 +48,10 @@ public final class HarnessMarks {
     /** @see #milestone(Helper, String) */
     public static boolean emitted(String id) {
         return id != null && !id.isBlank() && EMITTED.contains(id.toLowerCase(Locale.ROOT));
+    }
+
+    public static boolean checkEmitted(String id) {
+        return id != null && !id.isBlank() && CHECKS.contains(id.toLowerCase(Locale.ROOT));
     }
 
     public static void advancement(Helper helper, String advancementKey) {

@@ -25,6 +25,7 @@ import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.BlockHitResult;
@@ -278,6 +279,10 @@ public final class FakePlayer {
 
     /** Uses the main-hand item on one face of a block: a block placed this way goes on that side. */
     public static boolean useOn(Player player, Block block, BlockFace face) {
+        return useItemOn(player, block, face).consumesAction();
+    }
+
+    public static InteractionResult useItemOn(Player player, Block block, BlockFace face) {
         ServerPlayer handle = handle(player);
         BlockPos pos = new BlockPos(block.getX(), block.getY(), block.getZ());
         Vec3 hit = new Vec3(block.getX() + 0.5 + face.getModX() * 0.5, block.getY() + 0.5 + face.getModY() * 0.5,
@@ -285,7 +290,7 @@ public final class FakePlayer {
         Direction direction = Direction.valueOf(face.name());
         BlockHitResult at = new BlockHitResult(hit, direction, pos, false);
         var stack = handle.getItemInHand(InteractionHand.MAIN_HAND);
-        return handle.gameMode.useItemOn(handle, handle.level(), stack, InteractionHand.MAIN_HAND, at).consumesAction();
+        return handle.gameMode.useItemOn(handle, handle.level(), stack, InteractionHand.MAIN_HAND, at);
     }
 
     /**

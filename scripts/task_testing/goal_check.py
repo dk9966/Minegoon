@@ -87,6 +87,14 @@ def _harness_checks(record: dict[str, Any]) -> set[str]:
         m = _HARNESS_CHECK.search(str(line))
         if m:
             found.add(m.group(1))
+    for check_id in record.get("harness_checks") or []:
+        if check_id:
+            found.add(str(check_id))
+    for event in record.get("events") or []:
+        if isinstance(event, dict) and event.get("kind") == "harness_check_pass":
+            check_id = event.get("id")
+            if check_id:
+                found.add(str(check_id))
     return found
 
 

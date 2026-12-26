@@ -3,6 +3,7 @@ package dev.minegoon.actions;
 import static dev.minegoon.world.Traits.CLIMBABLE;
 import static dev.minegoon.world.Traits.FRAGILE;
 import static dev.minegoon.world.Traits.HARMFUL;
+import static dev.minegoon.world.Traits.LAVA;
 import static dev.minegoon.world.Traits.OPENABLE;
 import static dev.minegoon.world.Traits.PASSABLE;
 import static dev.minegoon.world.Traits.REPLACEABLE;
@@ -16,9 +17,12 @@ import dev.minegoon.spawn.FakePlayer.Controls;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Clearance;
 import dev.minegoon.world.Goal;
+import dev.minegoon.world.PillarHeadroom;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.Terrain;
 import dev.minegoon.world.Traits;
+import dev.minegoon.world.path.CaveSafety;
+import dev.minegoon.trips.StairMiningPolicy;
 import dev.minegoon.world.path.Move;
 import dev.minegoon.world.path.Path;
 import dev.minegoon.world.path.Step;
@@ -62,10 +66,15 @@ public final class PathExecutor {
     private static final int LOOK_AHEAD = 8;
     private static final int LOOK_BACK = 3;
     private static final int OFF_ROUTE_TICKS = 40;
+    private static final int OFF_ROUTE_TICKS_NEAR_SHAFT = 5;
     private static final double OFF_ROUTE_FAR = 3;
+    static final double LETHAL_DRIFT_ABORT = 1.5;
+    public static final int PILLAR_STEP_SLACK = 28;
     private static final int STEP_SLACK = 100;
     private static final int MAX_DIGS = 12;
     private static final int FLAKY_FAILS = 3;
+    /** Same move/cell failing this many times ends the walk leg instead of spinning on one step. */
+    static final int STEP_FAULT_LIMIT = 3;
     private static final int MAX_UNTRUSTED = 512;
     /** Closer than this to the centre, the 0.6-wide body is wholly inside its column, so nothing beside it catches it going up or down. */
     private static final double CENTERED = 0.15;
@@ -137,10 +146,16 @@ public final class PathExecutor {
     private final Miner miner;
     private final Placer placer;
     private final Boating boating;
-    /** Cells the live world would not let a route open, though the snapshot it was planned on did. */
-    private final Set<Pos> refused = ConcurrentHashMap.newKeySet();
+    /** Cells closed for the current route leg. */
+    private final Set<Pos> legRefused = ConcurrentHashMap.newKeySet();
+    private RouteMemory routeMemory;
+    private Crafter crafter;
+    private boolean pickaxeReplenishAttempted;
     private final Set<Pos> untrusted = ConcurrentHashMap.newKeySet();
     private final Map<Pos, Integer> failures = new ConcurrentHashMap<>();
+    private final Map<StepFault, Integer> stepFaults = new ConcurrentHashMap<>();
+    private volatile boolean pillarBlockedForWalk;
+    private volatile boolean lastFailureLiquidBehind;
     /** Doors and gates opened on the way, to close once the body is through, on this route or the next. Main thread. */
     private final List<Pos> opened = new ArrayList<>();
 
@@ -151,10 +166,24 @@ public final class PathExecutor {
         this.boating = boating;
     }
 
+    public void bindRouteMemory(RouteMemory memory) {
+        this.routeMemory = memory;
+    }
+
+    public void bindCrafter(Crafter crafter) {
+        this.crafter = crafter;
+    }
+
     /** {@code digging}, with every refused cell closed, so the next route goes round them. */
     public Clearance closing(Clearance digging) {
-        return (world, x, y, z) -> !refused.isEmpty() && refused.contains(new Pos(x, y, z))
-            ? Clearance.IMPOSSIBLE : digging.cost(world, x, y, z);
+        return (world, x, y, z) -> {
+            Pos cell = new Pos(x, y, z);
+            if (routeMemory != null && routeMemory.refused(cell)) {
+                return Clearance.IMPOSSIBLE;
+            }
+            return !legRefused.isEmpty() && legRefused.contains(cell)
+                ? Clearance.IMPOSSIBLE : digging.cost(world, x, y, z);
+        };
     }
 
     /** {@code terrain}, with every untrusted cell read as unknown, which no route enters or stands on. */
@@ -178,9 +207,76 @@ public final class PathExecutor {
         };
     }
 
-    /** Forgets the refused cells, for a walk somewhere new. Untrusted cells stay closed. */
-    public void reopen() {
-        refused.clear();
+    /** Starts a new route leg; skill-level {@link RouteMemory} stays until cleared. */
+    public void beginLeg() {
+        legRefused.clear();
+        stepFaults.clear();
+        pickaxeReplenishAttempted = false;
+        lastFailureLiquidBehind = false;
+        pillarBlockedForWalk = routeMemory != null && routeMemory.avoidPillar();
+    }
+
+    public boolean lastFailureLiquidBehind() {
+        return lastFailureLiquidBehind;
+    }
+
+    /** Persists this leg's refused cells into bound route memory. */
+    public void endLeg() {
+        if (routeMemory != null) {
+            routeMemory.refuseAll(legRefused);
+            if (pillarBlockedForWalk) {
+                routeMemory.setAvoidPillar(true);
+            }
+        }
+    }
+
+    /** When true, the current walk should plan routes without pillar steps. */
+    public boolean pillarsBlockedForWalk() {
+        return pillarBlockedForWalk;
+    }
+
+    record StepFault(Move move, Pos cell, String kind) {
+    }
+
+    static boolean tripCircuit(Map<StepFault, Integer> faults, StepFault key, int limit) {
+        return faults.merge(key, 1, Integer::sum) >= limit;
+    }
+
+    private void blockPillarsNow() {
+        pillarBlockedForWalk = true;
+        if (routeMemory != null) {
+            routeMemory.setAvoidPillar(true);
+        }
+    }
+
+    private boolean registerStepFault(Step step, String kind) {
+        StepFault key = new StepFault(step.move(), step.to(), kind);
+        legRefused.add(step.to());
+        if (routeMemory != null) {
+            routeMemory.refuse(step.to());
+        }
+        if ("vine".equals(kind)) {
+            legRefused.add(step.from());
+            if (routeMemory != null) {
+                routeMemory.refuse(step.from());
+            }
+        }
+        if (step.move() == Move.PILLAR || "pillar".equals(kind)) {
+            blockPillarsNow();
+        }
+        int limit = "vine".equals(kind) ? 1 : STEP_FAULT_LIMIT;
+        return tripCircuit(stepFaults, key, limit);
+    }
+
+    private Order failStep(Step step, String kind, String message) {
+        if (step.move() == Move.PILLAR || "pillar".equals(kind)) {
+            blockPillarsNow();
+        }
+        if (registerStepFault(step, kind)) {
+            return new Failed("route step blocked " + STEP_FAULT_LIMIT + " times on " + step + ": " + message);
+        }
+        flaky(step.to());
+        return new Failed(message);
     }
 
     /**
@@ -204,6 +300,7 @@ public final class PathExecutor {
         if (path.steps().isEmpty()) {
             return true;
         }
+        beginLeg();
         Run run = new Run(path.steps());
         Runnable pending = nearEnd;
         int sinceCheck = 0;
@@ -212,9 +309,23 @@ public final class PathExecutor {
                 case Go go -> {
                 }
                 case Dig dig -> {
-                    Receipt receipt = miner.mine(dig.cell());
+                    Receipt receipt = mineOnRoute(dig.cell(), checkpoint);
                     if (!receipt.confirmed()) {
-                        refused.add(dig.cell());
+                        legRefused.add(dig.cell());
+                        if (routeMemory != null) {
+                            routeMemory.refuse(dig.cell());
+                        }
+                        if (PickaxeReplenish.needsPickaxeFailure(receipt.observed())
+                            && (routeMemory != null && routeMemory.pickaxeMiningBlocked()
+                            || !PickaxeReplenish.canReplenish(body, crafter))) {
+                            return gaveUp("no pickaxe to mine");
+                        }
+                        if (dev.minegoon.actions.Digging.liquidBehindFailure(receipt.observed())) {
+                            return gaveUp(receipt.toString());
+                        }
+                        if (untrusted.size() < MAX_UNTRUSTED) {
+                            untrusted.add(dig.cell());
+                        }
                         flaky(dig.cell());
                         return gaveUp(receipt.toString());
                     }
@@ -227,9 +338,11 @@ public final class PathExecutor {
                 }
                 case Land land -> boating.land(land.toward());
                 case Done done -> {
+                    endLeg();
                     return true;
                 }
                 case Failed failed -> {
+                    endLeg();
                     return gaveUp(failed.why());
                 }
             }
@@ -245,8 +358,37 @@ public final class PathExecutor {
     }
 
     private boolean gaveUp(String why) {
+        lastFailureLiquidBehind = dev.minegoon.actions.Digging.liquidBehindFailure(why);
         LOG.info(body.helper().name() + " route: " + why);
         return false;
+    }
+
+    private Receipt mineOnRoute(Pos cell, Checkpoint checkpoint) {
+        if (routeMemory != null && routeMemory.pickaxeMiningBlocked()
+            && body.main().call(() -> Digging.requiresPickaxeToMine(body.live(), cell.x(), cell.y(), cell.z()))) {
+            return new Receipt("mine", false, "needs a pickaxe to mine deepslate");
+        }
+        Receipt receipt = miner.mine(cell, false, false, checkpoint);
+        if (receipt.confirmed() || !PickaxeReplenish.needsPickaxeFailure(receipt.observed())) {
+            return receipt;
+        }
+        if (!pickaxeReplenishAttempted && crafter != null && PickaxeReplenish.ensurePickaxe(body, crafter)) {
+            pickaxeReplenishAttempted = true;
+            return miner.mine(cell, false, false, checkpoint);
+        }
+        pickaxeReplenishAttempted = true;
+        if (!PickaxeReplenish.canReplenish(body, crafter)) {
+            if (routeMemory != null) {
+                routeMemory.setPickaxeMiningBlocked(true);
+            }
+        }
+        if (body.main().call(() -> Digging.requiresPickaxeToMine(body.live(), cell.x(), cell.y(), cell.z()))) {
+            if (routeMemory != null) {
+                routeMemory.refuse(cell);
+            }
+            legRefused.add(cell);
+        }
+        return receipt;
     }
 
     /** One route being driven. Every method but {@link #remaining} runs on the main thread. */
@@ -287,16 +429,29 @@ public final class PathExecutor {
             // but only over a floor: a body hanging on the vine would fall.
             Pos occupied = Pos.standing(at);
             if (!climbs(step) && !climbs(next(index)) && vine(body.live(), occupied)
-                && has(traits(body.live(), occupied.offset(0, -1, 0)), STANDABLE)) {
+                && step.move().horizontal() && solidGroundNearFeet(body.live(), occupied)) {
                 return new Dig(occupied);
             }
             Pos feet = feet(at, player);
             routeTicks++;
+            boolean shaftHazard = shaftHazard(body.live(), feet);
             if (sync(feet, Boating.ridden(player) != null)) {
                 offRoute = 0;
-            } else if (++offRoute > OFF_ROUTE_TICKS || away(at) > OFF_ROUTE_FAR) {
-                flaky(steps.get(index).to());
-                return new Failed("off the route on " + steps.get(index) + ", " + state(player));
+            } else {
+                double driftLimit = shaftHazard ? LETHAL_DRIFT_ABORT : OFF_ROUTE_FAR;
+                double lateral = lateralDrift(steps.get(index), at);
+                int tickLimit = shaftHazard ? OFF_ROUTE_TICKS_NEAR_SHAFT : OFF_ROUTE_TICKS;
+                if (shaftHazard && lateral > LETHAL_DRIFT_ABORT) {
+                    body.helper().drive(new Controls(0, 0, false, false, true));
+                    return new Failed("drifted off ledge on " + steps.get(index) + ", " + state(player));
+                }
+                if (++offRoute > tickLimit || away(at) > driftLimit) {
+                    flaky(steps.get(index).to());
+                    if (shaftHazard) {
+                        body.helper().drive(new Controls(0, 0, false, false, true));
+                    }
+                    return new Failed("off the route on " + steps.get(index) + ", " + state(player));
+                }
             }
             while (finished(steps.get(index), next(index), feet, at, player)) {
                 moveTo(index + 1);
@@ -305,10 +460,16 @@ public final class PathExecutor {
                 }
             }
             step = steps.get(index);
-            int slack = step.move() == Move.PILLAR ? 35 : STEP_SLACK;
+            int slack = switch (step.move()) {
+                case PILLAR -> PILLAR_STEP_SLACK;
+                case DOWNWARD, DESCEND -> 22;
+                case CLIMB_DOWN -> 28;
+                default -> 40;
+            };
             if (++stepTicks > steps.get(furthest).cost() + slack) {
-                flaky(step.to());
-                return new Failed("too long on " + step + ", " + state(player));
+                BlockReader live = body.live();
+                String kind = step.move() == Move.CLIMB_DOWN && vineOnStep(live, step) ? "vine" : "stuck";
+                return failStep(step, kind, "too long on " + step + ", " + state(player));
             }
             Order prepared = prepare(step, feet, at, player);
             if (prepared != null) {
@@ -410,6 +571,12 @@ public final class PathExecutor {
             return Math.hypot(to.x() + 0.5 - at.getX(), to.z() + 0.5 - at.getZ());
         }
 
+        private static double lateralDrift(Step step, Location at) {
+            double colX = step.from().x() + 0.5;
+            double colZ = step.from().z() + 0.5;
+            return Math.hypot(at.getX() - colX, at.getZ() - colZ);
+        }
+
         /**
          * In the step's end block and steady there; centred too, unless the route
          * goes straight on. A boat about to be left only has to come to rest near its end block.
@@ -420,6 +587,9 @@ public final class PathExecutor {
                     && Math.hypot(moved.getX(), moved.getZ()) <= RESTING;
             }
             if (!feet.equals(step.to()) || !settled(player)) {
+                return false;
+            }
+            if (!bridgeSupportReady(body.live(), step)) {
                 return false;
             }
             return !needsCentre(next) || offCentre(step.to(), at) <= CENTERED;
@@ -445,8 +615,18 @@ public final class PathExecutor {
             }
             BlockReader live = body.live();
             if (step.move() == Move.CLIMB_UP && !has(traits(live, step.to()), CLIMBABLE)) {
-                refused.add(step.to());
+                legRefused.add(step.to());
+                if (routeMemory != null) {
+                    routeMemory.refuse(step.to());
+                }
                 return new Failed("nothing to climb at " + step.to() + " for " + step);
+            }
+            if (step.move() == Move.CLIMB_DOWN) {
+                for (Pos cell : List.of(step.from().offset(0, 1, 0), step.from(), step.to())) {
+                    if (vine(live, cell) && inReach(player, cell)) {
+                        return new Dig(cell);
+                    }
+                }
             }
             if (step.move().horizontal() && !climbs(next(index))) {
                 for (Pos cell : List.of(step.to(), step.to().offset(0, 1, 0))) {
@@ -457,7 +637,10 @@ public final class PathExecutor {
                     }
                 }
             }
-            for (Pos cell : step.clears()) {
+            List<Pos> toClear = step.move() == Move.PILLAR
+                ? PillarHeadroom.cellsToClear(live, step.from())
+                : step.clears();
+            for (Pos cell : toClear) {
                 int traits = traits(live, cell);
                 if (has(traits, PASSABLE)) {
                     continue;
@@ -469,18 +652,45 @@ public final class PathExecutor {
                     }
                     continue;
                 }
-                if (has(traits, HARMFUL | UNKNOWN) || ++digs > MAX_DIGS) {
-                    refused.add(cell);
+                int digLimit = step.move() == Move.DESCEND ? StairMiningPolicy.BLOCKS_PER_DESCEND_STEP : MAX_DIGS;
+                if (has(traits, HARMFUL | UNKNOWN) || ++digs > digLimit) {
+                    legRefused.add(cell);
+                    if (routeMemory != null) {
+                        routeMemory.refuse(cell);
+                    }
                     return new Failed("cannot clear " + cell + " for " + step);
+                }
+                if (!inReach(player, cell)) {
+                    legRefused.add(cell);
+                    return new Failed("cannot clear out of reach " + cell + " for " + step);
                 }
                 return new Dig(cell);
             }
             Pos floor = step.floor();
+            if (step.move() == Move.PILLAR) {
+                Pos underfoot = step.from().offset(0, -1, 0);
+                if (!FakePlayer.grounded(player)) {
+                    return GO;
+                }
+                if (!has(traits(live, underfoot), STANDABLE)) {
+                    blockPillarsNow();
+                    return new Failed("pillar needs solid ground underfoot at " + underfoot + " ("
+                        + name(live, underfoot) + "), not air for " + step);
+                }
+                String headroom = PillarHeadroom.blockReason(live, step.from());
+                if (headroom != null && PillarHeadroom.cellsToClear(live, step.from()).isEmpty()) {
+                    blockPillarsNow();
+                    return new Failed("pillar " + headroom + " at " + step.from() + " for " + step);
+                }
+            }
             if (atStart && floor != null && step.move() != Move.PILLAR && missingFloor(live, step, floor)) {
                 if (!FakePlayer.grounded(player)) {
                     return GO;
                 }
                 if (!placer.placeAt(floor)) {
+                    if (steps.stream().anyMatch(s -> s.move() == Move.PILLAR)) {
+                        blockPillarsNow();
+                    }
                     return new Failed("could not place a block at " + floor);
                 }
             }
@@ -518,8 +728,9 @@ public final class PathExecutor {
             } else if (stop && distance < SLOW_DOWN) {
                 press = CREEP;
             }
-            boolean sprint = press == 1f && step.move().horizontal();
-            boolean jump = wet;
+            boolean ledge = grounded && cautiousLedge(step, body.live(), at);
+            boolean sprint = press == 1f && step.move().horizontal() && !ledge;
+            boolean jump = shouldJumpInWater(step, at.getY(), wet);
             switch (step.move()) {
                 case TRAVERSE, DIAGONAL -> jump |= grounded && (runway(step, toward, at) || bump(player, at));
                 case SWIM, DESCEND, FALL -> jump |= grounded && bump(player, at);
@@ -533,7 +744,8 @@ public final class PathExecutor {
                     press = grounded && distance > CENTERED ? CREEP : 0;
                     jump |= press == 0 && grounded;
                     Pos cell = step.from();
-                    if (!grounded && at.getY() >= cell.y() + PILLAR_PLACE && has(traits(body.live(), cell), REPLACEABLE)) {
+                    if (!grounded && at.getY() >= cell.y() + PILLAR_PLACE && has(traits(body.live(), cell), REPLACEABLE)
+                        && PillarHeadroom.canPlaceAfterClear(body.live(), step.from())) {
                         placer.placeAt(cell);
                     }
                 }
@@ -541,12 +753,27 @@ public final class PathExecutor {
                     press = distance > CENTERED ? CREEP : 0;
                     jump = true;
                 }
-                // On a ladder or vine, pressing into anything climbs up instead.
-                case CLIMB_DOWN, DOWNWARD -> press = distance > CENTERED && !FakePlayer.climbing(player) ? CREEP : 0;
+                case CLIMB_DOWN -> {
+                    BlockReader live = body.live();
+                    if (vine(live, step.to()) || vine(live, step.from())) {
+                        press = 0;
+                        jump = false;
+                    } else {
+                        press = distance > CENTERED && !FakePlayer.climbing(player) ? CREEP : 0;
+                    }
+                }
+                case DOWNWARD -> press = distance > CENTERED && !FakePlayer.climbing(player) ? CREEP : 0;
             }
-            // Sneaking keeps a hanging body on the vine, but on the ground it also stops the body at the edge it is leaving.
-            boolean hold = !grounded && FakePlayer.climbing(player) && step.move().horizontal()
-                && step.to().y() >= step.from().y() && !jump;
+            if (ledge && press > 0) {
+                press = CREEP;
+            }
+            // Sneaking guards horizontal edges; never on DESCEND/FALL or the body won't step off the block.
+            boolean bridging = bridgeStep(step);
+            boolean hold = sneakHold(step, ledge || bridging, grounded, player, jump);
+            if (bridging && !bridgeSupportReady(body.live(), step)) {
+                hold = true;
+                press = Math.min(press, CREEP);
+            }
             double x = toward.x() + 0.5 - at.getX();
             double z = toward.z() + 0.5 - at.getZ();
             // Rising beside the column, the shoulder catches whatever stands next to the step. Square up to its line first.
@@ -784,13 +1011,156 @@ public final class PathExecutor {
         return Traits.of(live.type(cell.x(), cell.y(), cell.z()));
     }
 
+  /** Slow approach when a step runs beside a steep drop or lava. */
+    /** In water, swimming up makes a descending route stall on the surface. */
+    static boolean shouldJumpInWater(Step step, double bodyY, boolean wet) {
+        if (!wet) {
+            return false;
+        }
+        int feetY = (int) Math.floor(bodyY);
+        return step.to().y() >= feetY;
+    }
+
+    static boolean sneakHold(Step step, boolean ledge, boolean grounded, Player player, boolean jump) {
+        if (bridgeStep(step) && step.move() != Move.FALL && step.move() != Move.DOWNWARD) {
+            return true;
+        }
+        if (ledge && sneakableMove(step.move())) {
+            return true;
+        }
+        return !grounded && FakePlayer.climbing(player) && step.move().horizontal()
+            && step.to().y() >= step.from().y() && !jump;
+    }
+
+    static boolean sneakableMove(Move move) {
+        return move == Move.TRAVERSE || move == Move.DIAGONAL || move == Move.DOWNWARD;
+    }
+
+    static boolean bridgeStep(Step step) {
+        return step.places() && (step.move() == Move.TRAVERSE || step.move() == Move.DIAGONAL);
+    }
+
+    static boolean bridgeSupportReady(BlockReader live, Step step) {
+        if (!step.places()) {
+            return true;
+        }
+        Pos floor = step.floor();
+        if (floor == null) {
+            return true;
+        }
+        return has(traits(live, floor), STANDABLE);
+    }
+
+    private boolean cautiousLedge(Step step, BlockReader live, Location at) {
+        return switch (step.move()) {
+            case TRAVERSE, DIAGONAL, DESCEND, FALL, DOWNWARD -> ledgeNear(step, live, at);
+            default -> false;
+        };
+    }
+
+    private boolean ledgeNear(Step step, BlockReader live, Location at) {
+        for (Pos check : new Pos[] {step.from(), step.to()}) {
+            if (chasmBesideCell(live, check, step)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean chasmBesideCell(BlockReader live, Pos check, Step step) {
+        int y = check.y();
+        if (openDrop(live, check.x(), y, check.z()) >= CaveSafety.GUARD_DROP) {
+            return true;
+        }
+        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            int drop = openDrop(live, check.x() + d[0], y, check.z() + d[1]);
+            if (drop >= CaveSafety.CHASM_SNEAK) {
+                return true;
+            }
+            if (drop >= CaveSafety.SHEER_RIM && step.move() == Move.DIAGONAL) {
+                return true;
+            }
+        }
+        return lavaBeside(live, check.x(), y, check.z());
+    }
+
+    static boolean shaftHazard(BlockReader live, Pos feet) {
+        return nearLethalRim(live, feet) || openDrop(live, feet.x(), feet.y(), feet.z()) >= CaveSafety.LETHAL_DROP;
+    }
+
+    static double lateralDrift(Step step, double x, double z) {
+        double colX = step.from().x() + 0.5;
+        double colZ = step.from().z() + 0.5;
+        return Math.hypot(x - colX, z - colZ);
+    }
+
+    private static boolean nearLethalRim(BlockReader live, Pos feet) {
+        int x = feet.x();
+        int y = feet.y();
+        int z = feet.z();
+        if (openDrop(live, x, y, z) >= CaveSafety.SHEER_RIM) {
+            return true;
+        }
+        for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            if (openDrop(live, x + d[0], y, z + d[1]) >= CaveSafety.SHEER_RIM) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int openDrop(BlockReader live, int x, int y, int z) {
+        int depth = 0;
+        for (int f = y - 1; f >= y - 16; f--) {
+            int cell = traits(live, new Pos(x, f, z));
+            if (has(cell, STANDABLE)) {
+                return depth;
+            }
+            if (has(cell, WATER)) {
+                return depth;
+            }
+            if (!has(cell, PASSABLE)) {
+                return depth;
+            }
+            depth++;
+        }
+        return depth;
+    }
+
+    private static boolean lavaBeside(BlockReader live, int x, int y, int z) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (has(traits(live, new Pos(x + dx, y + dy, z + dz)), LAVA | HARMFUL)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     /** Vines and the like: passable, so a route walks into them, but pressing a key climbs. Ladders are not replaceable. */
+    private static boolean solidGroundNearFeet(BlockReader live, Pos feetCell) {
+        for (int dy = 1; dy <= 2; dy++) {
+            int below = traits(live, feetCell.offset(0, -dy, 0));
+            if (has(below, STANDABLE) && !vine(below)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean vine(BlockReader live, Pos cell) {
         return vine(traits(live, cell));
     }
 
     private static boolean vine(int traits) {
         return has(traits, CLIMBABLE) && has(traits, REPLACEABLE);
+    }
+
+    private static boolean vineOnStep(BlockReader live, Step step) {
+        return vine(live, step.from()) || vine(live, step.to()) || vine(live, step.from().offset(0, 1, 0));
     }
 
     private static boolean inReach(Player player, Pos cell) {

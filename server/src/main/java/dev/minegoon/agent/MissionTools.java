@@ -7,6 +7,7 @@ import dev.minegoon.chat.Commands;
 import dev.minegoon.jobs.Foreman;
 import dev.minegoon.jobs.Inspector;
 import dev.minegoon.jobs.Mission;
+import dev.minegoon.jobs.MissionDepthRules;
 import dev.minegoon.memory.Landmark;
 import dev.minegoon.memory.Notebook;
 import dev.minegoon.jobs.MissionBoard;
@@ -16,6 +17,7 @@ import dev.minegoon.jobs.Task;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.Knowledge.Way;
 import dev.minegoon.knowledge.RoutePlans;
+import dev.minegoon.planner.Cookbook;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.harness.HarnessMarks;
 import dev.minegoon.spawn.Helper;
@@ -101,12 +103,13 @@ public final class MissionTools {
     private final Interactor interactor;
     private final EntitySight entities;
     private final CropPlot cropPlot;
+    private final SkillProgress skillProgress;
 
     public MissionTools(Foreman foreman, RoutePlans routePlans, Foreman.Crew crew, MissionBoard missions,
                         Inspector inspector, Vision vision, Senses senses, Helper helper, Questions questions,
                         Reactions reactions, Predicate<String> knownBiome, Notebook notebook,
                         WorldTravel worldTravel, Builder builder, Interactor interactor, EntitySight entities,
-                        CropPlot cropPlot) {
+                        CropPlot cropPlot, SkillProgress skillProgress) {
         this.foreman = foreman;
         this.routePlans = routePlans;
         this.crew = crew;
@@ -124,11 +127,12 @@ public final class MissionTools {
         this.interactor = interactor;
         this.entities = entities;
         this.cropPlot = cropPlot;
+        this.skillProgress = skillProgress == null ? new SkillProgress() : skillProgress;
     }
 
     public List<Tool<Mission>> all() {
-        List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), bringBack(), give(), comeTo(), recover(), sleep(),
-            fight(), buildMobFarm(), planPreview(), buildNetherPortal(), followEnderEye(), activateEndPortal(),
+        List<Tool<Mission>> tools = new ArrayList<>(List.of(getItems(), goToDepth(), bringBack(), give(), comeTo(), recover(), sleep(),
+            fight(), defendZone(), buildMobFarm(), planPreview(), buildNetherPortal(), followEnderEye(), activateEndPortal(),
             placeBlock(), bridgeGap(), fillBox(), buildHollowBox(), setupCropPlot(), useItemOnBlock(), tillSoil(),
             plantCrop(), useBucket(),
             nearbyEntities(), followEntity(), senses.lookAroundTool(), senses.inventoryTool(), senses.spawnerProfilerTool(),
@@ -174,18 +178,23 @@ public final class MissionTools {
                 .map(check -> ItemSet.resolve(check.item()).orElse(null))
                 .filter(Objects::nonNull)
                 .toList();
-            if (!primary.isEmpty() && primary.stream().noneMatch(goals::intersects)) {
+            if (!primary.isEmpty() && primary.stream().noneMatch(goals::intersects) && !buildingSupplyAllowed(mission, goals)
+                && !MissionRecipeIngredients.allowed(goals, primary, foreman.cookbook())) {
                 throw new Args.Refused("the mission is for "
                     + primary.stream().map(ItemSet::name).collect(Collectors.joining(", "))
                     + ", not " + goals.name() + "; finish or amend the mission instead");
             }
         }
         String request = mission.request().toLowerCase(Locale.ROOT);
-        if (request.contains("back to spawn") || request.contains("return home")) {
+        if ((request.contains("back to spawn") || request.contains("return home"))
+            && goals.members().contains(Material.DIAMOND) && holding >= count) {
             throw new Args.Refused("already holding the diamonds; use come_to to walk back to spawn, not get_items");
         }
         boolean depthMission = mission.plan() != null && mission.plan().doneWhen().stream()
             .anyMatch(check -> check.kind() == Mission.Check.Kind.Y_AT_MOST);
+        if (depthOnlyMission(mission) && !travelSupply(goals)) {
+            throw new Args.Refused("use go_to_depth to reach mining depth — not get_items for " + goals.name());
+        }
         if (depthMission && orders.none()) {
             orders = new SearchOrders(List.of(Way.CAVE, Way.PEAK), List.of());
         }
@@ -223,7 +232,7 @@ public final class MissionTools {
         if (carrying == null) {
             missions.fetching(mission.id(), taskId);
         }
-        Task task = foreman.fetch(taskId);
+        Task task = foreman.fetchWhenReady(taskId, goals, count);
         String status = task.status().name().toLowerCase(Locale.ROOT);
         String observed = (task.reason() == null ? status : status + ": " + task.reason()) + ". Holding "
             + inspector.have(goals) + " " + goals.name() + "."
@@ -244,6 +253,42 @@ public final class MissionTools {
             }
         }
         return new SearchOrders(ways, biomes);
+    }
+
+    private Tool<Mission> goToDepth() {
+        return Tool.of("go_to_depth", """
+            Descends until the helper's feet are at or below a target y. Uses open cave passages downward first; \
+            when a cave ends or plateaus, mines short stair legs (about 10 blocks), never long blind drops. Takes \
+            minutes underground. Does not gather ore — use get_items diamond after depth is reached.""", """
+            {"type": "object", "properties": {
+              "y": {"type": "integer", "minimum": -64, "maximum": 320, "description": "Target maximum feet y, such as -54"}
+            }, "required": ["y"]}""", (args, mission) -> {
+            int targetY = args.number("y", -64, 320, -54);
+            int feetY = bodyFeetY();
+            if (feetY <= targetY) {
+                return Receipt.confirmed("go_to_depth", "Already at feet y=" + feetY + " (target y<=" + targetY + ").");
+            }
+            crew.prospector().reachDepth(targetY, crew.retreat());
+            feetY = bodyFeetY();
+            boolean ok = feetY <= targetY;
+            return new Receipt("go_to_depth", ok, ok ? "Feet now at y=" + feetY + "."
+                : "Stopped at feet y=" + feetY + ", still above target y<=" + targetY + ".");
+        });
+    }
+
+    private int bodyFeetY() {
+        return helper.online() ? helper.player().getLocation().getBlockY() : 0;
+    }
+
+    private static boolean depthOnlyMission(Mission mission) {
+        return MissionDepthRules.depthOnly(mission.plan());
+    }
+
+    /** Supplies that are fine to fetch during a depth-only mission (not ore decoys). */
+    private static boolean travelSupply(ItemSet goals) {
+        Set<Material> allowed = Set.of(Material.TORCH, Material.COBBLESTONE, Material.COBBLED_DEEPSLATE,
+            Material.OAK_PLANKS, Material.LADDER, Material.COOKED_BEEF, Material.BREAD, Material.WATER_BUCKET);
+        return goals.members().stream().allMatch(allowed::contains);
     }
 
     private Tool<Mission> bringBack() {
@@ -294,6 +339,9 @@ public final class MissionTools {
             nothing to eat, never ones in a base, named or bred, then stays put until health is full, running from anything that comes. Takes a minute or \
             two, longer where animals are few.""", (args, mission) -> {
                 crew.gatherer().forage();
+                if (crew.gatherer().recoverSatisfied()) {
+                    return Receipt.confirmed("recover", "Well fed enough to continue.");
+                }
                 return crew.retreat().mend() ? Receipt.confirmed("recover", "Fed and healed.")
                     : Receipt.refused("recover", "Health is not full yet.");
             });
@@ -314,9 +362,13 @@ public final class MissionTools {
     private Tool<Mission> fight() {
         return Tool.of("fight", """
             Fights the nearest creature of a kind in sight until one of them is dead. Only when the player asked \
-            for it or a hunt needs it: on its own the helper runs from monsters, which keeps it alive.""", """
+            for it or a hunt needs it: on its own the helper runs from monsters, which keeps it alive. For hostiles \
+            near the trip start use defend_zone or fight with leash_radius; never follow_entity on monsters.""", """
             {"type": "object", "properties": {
-              "creature": {"type": "string", "description": "An entity id, such as zombie or cow"}
+              "creature": {"type": "string", "description": "An entity id, such as zombie or cow"},
+              "leash_radius": {"type": "integer", "minimum": 4, "maximum": 48,
+                "description": "Stay within this many blocks of trip start while fighting (defend-zone style)"},
+              "max_distance": {"type": "integer", "minimum": 4, "maximum": 48, "description": "Alias for leash_radius"}
             }, "required": ["creature"]}""", (args, mission) -> {
                 String name = args.text("creature");
                 NamespacedKey key = NamespacedKey.fromString(name.toLowerCase(Locale.ROOT));
@@ -328,18 +380,74 @@ public final class MissionTools {
                 if (kind == EntityType.ENDER_DRAGON && HarnessMarks.emitted("ender_dragon")) {
                     return Receipt.confirmed("fight", "The ender dragon is already dead.");
                 }
-                List<UUID> seen = kind == EntityType.ENDER_DRAGON
-                    ? vision.creaturesWithin(kind, 128, creature -> true, 1)
-                    : vision.creatures(Set.of(kind), creature -> true, 1);
-                if (seen.isEmpty()) {
-                    return Receipt.refused("fight", "No " + name + " in sight.");
+                int leashRadius = args.number("leash_radius", 0, 48, 0);
+                if (leashRadius == 0) {
+                    leashRadius = args.number("max_distance", 0, 48, 0);
                 }
-                Fighter.Tally tally = crew.fighter().fight(seen.getFirst());
+                final int leash = leashRadius;
+                var anchor = helper.spawnPoint();
+                Predicate<org.bukkit.entity.Entity> inLeash = creature -> leash <= 0 || anchor == null
+                    || anchor.getWorld() == null || !(creature instanceof org.bukkit.entity.LivingEntity living)
+                    || !anchor.getWorld().equals(living.getWorld())
+                    || living.getLocation().distance(anchor) <= leash;
+                List<UUID> seen = kind == EntityType.ENDER_DRAGON
+                    ? vision.creaturesWithin(kind, 128, inLeash, 1)
+                    : vision.creatures(Set.of(kind), inLeash, 1);
+                if (seen.isEmpty()) {
+                    return Receipt.refused("fight", leash > 0
+                        ? "No " + name + " in sight within " + leash + " blocks of trip start."
+                        : "No " + name + " in sight.");
+                }
+                Fighter fighter = crew.fighter();
+                if (leash > 0) {
+                    fighter.setZoneLeash(leash);
+                }
+                Fighter.Tally tally;
+                try {
+                    tally = fighter.fight(seen.getFirst());
+                    if (leash > 0) {
+                        fighter.returnNearDefendAnchor(8, checkpoint());
+                    }
+                } finally {
+                    if (leash > 0) {
+                        fighter.clearZoneLeash();
+                    }
+                }
                 if (tally.won()) {
                     return Receipt.confirmed("fight", "Killed the " + name + ".");
                 }
+                if (leash > 0 && fighter.zoneHostilesClear()) {
+                    return Receipt.confirmed("fight", "No " + name + " left in the defended area.");
+                }
+                if (vision.creatures(Set.of(kind), inLeash, 1).isEmpty()) {
+                    return Receipt.confirmed("fight", "The " + name + " is gone.");
+                }
                 return Receipt.refused("fight", tally.died() ? "Died fighting the " + name + "."
-                    : tally.fled() ? "Backed off from the " + name + " to stay alive." : "The " + name + " got away.");
+                    : tally.fled() ? "Backed off from the " + name + " to stay in the defend zone."
+                        : "The " + name + " got away.");
+            });
+    }
+
+    private Tool<Mission> defendZone() {
+        return Tool.of("defend_zone", """
+            Clears nearby hostiles while staying within a radius of where the trip started. Prefer this over \
+            follow_entity on monsters or repeated fight calls when the player asked to defend an area.""", """
+            {"type": "object", "properties": {
+              "radius": {"type": "integer", "minimum": 6, "maximum": 32,
+                "description": "Stay within this many blocks of trip start (default 16)"}
+            }}""", (args, mission) -> {
+                int radius = args.number("radius", 6, 32, 16);
+                Fighter fighter = crew.fighter();
+                fighter.setZoneLeash(radius);
+                try {
+                    fighter.defend();
+                    fighter.returnNearDefendAnchor(Math.min(8, radius / 2 + 4), checkpoint());
+                } catch (ActionFailed failed) {
+                    return Receipt.refused("defend_zone", ToolFailures.message(failed));
+                } finally {
+                    fighter.clearZoneLeash();
+                }
+                return Receipt.confirmed("defend_zone", "Defended within " + radius + " blocks of trip start.");
             });
     }
 
@@ -372,10 +480,12 @@ public final class MissionTools {
                 String axis = args.text("axis", "");
                 int length = args.number("length", 1, 16);
                 try {
-                    int placed = builder.bridgeGap(axis, length, block, checkpoint());
-                    return Receipt.confirmed("bridge_gap", "Bridged " + placed + " blocks along " + axis + ".");
+                    Builder.BridgeResult result = builder.bridgeGap(axis, length, block, checkpoint());
+                    skillProgress.recordBridge(result.spansOverAir());
+                    return Receipt.confirmed("bridge_gap", "Bridged " + result.spansOverAir() + " blocks along "
+                        + result.direction() + ".");
                 } catch (ActionFailed failed) {
-                    return Receipt.refused("bridge_gap", failed.getMessage());
+                    return Receipt.refused("bridge_gap", ToolFailures.message(failed));
                 }
             });
     }
@@ -446,10 +556,11 @@ public final class MissionTools {
                 Pos center = homeFeet(mission);
                 try {
                     int placed = builder.buildHollowBox(center, radius, height, block, checkpoint());
+                    skillProgress.recordHollowShelterBuilt();
                     return Receipt.confirmed("build_hollow_box", "Built hollow shelter with " + placed + " "
                         + ItemSet.key(block) + " blocks around " + center + ".");
                 } catch (ActionFailed failed) {
-                    return Receipt.refused("build_hollow_box", failed.getMessage());
+                    return Receipt.refused("build_hollow_box", ToolFailures.message(failed));
                 }
             });
     }
@@ -457,7 +568,8 @@ public final class MissionTools {
     private Tool<Mission> setupCropPlot() {
         return Tool.of("setup_crop_plot", """
             Within a few blocks of where the trip started: place or use water, till farmland, and plant crops on each \
-            plot. Prefer this over roaming for distant natural water.""", """
+            plot. Prefer this over roaming for distant natural water. Refuses until every plot is moist farmland — \
+            never call finish after setup_crop_plot is refused; retry until it confirms success.""", """
             {"type": "object", "properties": {
               "seed": {"type": "string", "description": "Such as wheat_seeds"},
               "plots": {"type": "integer", "minimum": 1, "maximum": 9},
@@ -469,10 +581,11 @@ public final class MissionTools {
                 Pos anchor = homeFeet(mission);
                 try {
                     int planted = cropPlot.setup(anchor, plots, radius, seed, checkpoint());
+                    skillProgress.recordCropPlot(planted);
                     return Receipt.confirmed("setup_crop_plot", "Planted " + planted + " " + ItemSet.key(seed)
                         + " within " + radius + " blocks of " + anchor + ".");
                 } catch (ActionFailed failed) {
-                    return Receipt.refused("setup_crop_plot", failed.getMessage());
+                    return Receipt.refused("setup_crop_plot", ToolFailures.message(failed));
                 }
             });
     }
@@ -547,10 +660,10 @@ public final class MissionTools {
 
     private Tool<Mission> followEntity() {
         return Tool.of("follow_entity", """
-            Follows any entity (player, armor stand, mob, …) matched by short id, custom name, or type, staying \
+            Follows any entity (player, armor stand, …) matched by short id, custom name, or type, staying \
             within range while it moves. For escorts and moving markers, omit seconds so the follow runs continuously \
             until the mission ends — do not pass a time limit. Use nearby_entities first when unsure of the target. \
-            Not for players you can name in come_to — either works for players.""", """
+            Not for hostiles: use fight or defend_zone on monsters. Not for players you can name in come_to.""", """
             {"type": "object", "properties": {
               "entity": {"type": "string", "description": "Name, type id, or uuid prefix from nearby_entities"},
               "within": {"type": "integer", "minimum": 2, "maximum": 16},
@@ -561,13 +674,16 @@ public final class MissionTools {
                 int within = args.number("within", 2, 16, 8);
                 int seconds = args.number("seconds", 0, 600, 0);
                 UUID id = entities.resolve(token).orElseThrow(() -> new Args.Refused("no entity matches " + token));
+                if (entities.isHostile(id)) {
+                    throw new Args.Refused("use fight or defend_zone on hostiles, not follow_entity");
+                }
                 try {
                     crew.homecoming().followEntity(id, within, seconds, () -> mission.status() == Task.Status.ACTIVE,
                         checkpoint());
                     return Receipt.confirmed("follow_entity", "Followed " + token + " within " + within
                         + " blocks while the mission stayed active.");
                 } catch (ActionFailed failed) {
-                    return Receipt.refused("follow_entity", failed.getMessage());
+                    return Receipt.refused("follow_entity", ToolFailures.message(failed));
                 }
             });
     }
@@ -710,7 +826,11 @@ public final class MissionTools {
         return Tool.of("say", "Says something in chat. Keep it short; the helper reports most things itself.", """
             {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}""",
             (args, mission) -> {
-                helper.say(args.text("text"));
+                String text = args.text("text");
+                if (text.contains(HarnessMarks.CHECK_PREFIX)) {
+                    throw new Args.Refused("harness checks are emitted by the server, not the say tool");
+                }
+                helper.say(text);
                 return Receipt.confirmed("say", "Said it.");
             });
     }
@@ -789,9 +909,32 @@ public final class MissionTools {
         return mission.owner();
     }
 
+    private static boolean buildingSupplyAllowed(Mission mission, ItemSet goals) {
+        if (goals.members().stream().noneMatch(org.bukkit.Tag.PLANKS::isTagged)
+            && !goals.members().contains(Material.OAK_LOG)) {
+            return false;
+        }
+        String request = mission.request() == null ? "" : mission.request().toLowerCase(Locale.ROOT);
+        return request.contains("shelter") || request.contains("plank") || request.contains("build")
+            || request.contains("enclosed") || request.contains("hollow") || request.contains("bridge")
+            || request.contains("crop") || request.contains("farmland");
+    }
+
     private static Receipt handed(int handed, Material item, String to) {
+        String dest = recipientLabel(to);
         return handed == 0
             ? Receipt.refused("hand over", "Had no " + ItemSet.key(item) + " to hand over.")
-            : Receipt.confirmed("hand over", "Handed " + handed + " " + ItemSet.key(item) + " to " + to + ".");
+            : Receipt.confirmed("hand over", "Handed " + handed + " " + ItemSet.key(item) + " to " + dest + ".");
+    }
+
+    private static String recipientLabel(String to) {
+        if (to == null || to.isBlank()) {
+            return "you";
+        }
+        String lower = to.toLowerCase(Locale.ROOT);
+        if (lower.equals("rcon") || lower.equals("console") || lower.startsWith("rcon@")) {
+            return "you";
+        }
+        return to;
     }
 }

@@ -16,6 +16,11 @@ public interface Goal {
     /** The point the search aims its world snapshot at. */
     Pos focus();
 
+    /** When false, routes avoid pillar-up moves (e.g. following a marker over flat terrain). */
+    default boolean allowPillar() {
+        return true;
+    }
+
     static Goal near(Pos target, double range) {
         return new Goal() {
             @Override
@@ -31,6 +36,56 @@ public interface Goal {
             @Override
             public Pos focus() {
                 return target;
+            }
+        };
+    }
+
+    /** Like {@link #near} but routes avoid pillar jumps (still allows normal steps). */
+    static Goal nearWithoutPillar(Pos target, double range) {
+        return new Goal() {
+            @Override
+            public boolean reached(BlockReader world, Pos feet) {
+                return feet.distanceSquared(target) <= range * range;
+            }
+
+            @Override
+            public double estimate(Pos feet) {
+                return Costs.estimate(feet, target);
+            }
+
+            @Override
+            public Pos focus() {
+                return target;
+            }
+
+            @Override
+            public boolean allowPillar() {
+                return false;
+            }
+        };
+    }
+
+    /** Like {@link #near} but keeps to walking paths without pillar steps. */
+    static Goal horizontalNear(Pos target, double range) {
+        return new Goal() {
+            @Override
+            public boolean reached(BlockReader world, Pos feet) {
+                return feet.distanceSquared(target) <= range * range;
+            }
+
+            @Override
+            public double estimate(Pos feet) {
+                return Costs.estimate(feet, target);
+            }
+
+            @Override
+            public Pos focus() {
+                return target;
+            }
+
+            @Override
+            public boolean allowPillar() {
+                return false;
             }
         };
     }
@@ -65,12 +120,7 @@ public interface Goal {
                 double ex = feet.x() + 0.5;
                 double ey = feet.y() + EYE_HEIGHT;
                 double ez = feet.z() + 0.5;
-                double tx = block.x() + 0.5;
-                double ty = block.y() + 0.5;
-                double tz = block.z() + 0.5;
-                double distance = Math.sqrt((tx - ex) * (tx - ex) + (ty - ey) * (ty - ey) + (tz - ez) * (tz - ez));
-                return distance <= REACH
-                    && Sight.clearIgnoring(world, ex, ey, ez, tx, ty, tz, block.x(), block.y(), block.z());
+                return Sight.canReachCell(world, ex, ey, ez, block.x(), block.y(), block.z(), REACH);
             }
 
             @Override

@@ -60,7 +60,7 @@ class NotebookTest {
             calls.add(Mission.Line.call("get_items", new com.google.gson.JsonObject()));
         }
         Mission mission = new Mission(1, null, "Steve", "get iron", dev.minegoon.jobs.Task.Status.ACTIVE, null,
-            "world", 0, 64, 0, null, calls, 0, 0, 0, clock.get());
+            "world", 0, 64, 0, null, calls, 0, 0, 0, 0, clock.get());
         String folded = notebook.foldedMissionLog(mission);
         assertTrue(folded.contains("Earlier chapters:"), folded);
         assertTrue(folded.contains("Recent calls:"), folded);

@@ -47,6 +47,10 @@ public final class Planner {
         this.book = book;
     }
 
+    public Cookbook cookbook() {
+        return book;
+    }
+
     public static final class Unplannable extends Exception {
         private final ItemSet unknown;
 
@@ -107,6 +111,19 @@ public final class Planner {
         return steps;
     }
 
+    public record Need(ItemSet items, int amount) {
+    }
+
+    /** One session for multi-item kit planning; steps only (no deliver). */
+    public List<Step> planOrderedNeeds(List<Need> needs, Map<Material, Integer> inventory, Set<String> avoid)
+            throws Unplannable {
+        Session session = new Session(inventory, avoid);
+        for (Need need : needs) {
+            session.need(need.items(), need.amount(), 0);
+        }
+        return new ArrayList<>(session.steps());
+    }
+
     /**
      * One planning attempt. Ways are tried best first; a way that fails, for
      * example because it needs the very tool being made (diamonds for a diamond
@@ -118,16 +135,20 @@ public final class Planner {
         private final Map<String, Pending> steps = new LinkedHashMap<>();
         private Stock stock;
         private int tries;
+        private final PlannerCobbleDeferState cobbleDefer = new PlannerCobbleDeferState();
 
         Session(Map<Material, Integer> inventory, Set<String> avoid) {
             this.stock = new Stock(inventory);
             this.avoid = avoid;
         }
 
-        private record Saved(Stock stock, Map<String, Integer> amounts) {
+        private record Saved(Stock stock, Map<String, Integer> amounts, PlannerCobbleDeferState cobbleDefer) {
         }
 
         void need(ItemSet items, int amount, int depth) throws Unplannable {
+            if (IronBeforeBulkCobblePolicy.itemSetPlansIronGear(items)) {
+                cobbleDefer.planningIronGear = true;
+            }
             int missing = amount - stock.take(items, amount);
             if (missing > 0) {
                 produce(items, missing, depth);
@@ -178,13 +199,14 @@ public final class Planner {
         private Saved save() {
             Map<String, Integer> amounts = new LinkedHashMap<>();
             steps.forEach((key, pending) -> amounts.put(key, pending.amount));
-            return new Saved(stock.copy(), amounts);
+            return new Saved(stock.copy(), amounts, cobbleDefer.copy());
         }
 
         private void restore(Saved saved) {
             stock = saved.stock();
             steps.keySet().retainAll(saved.amounts().keySet());
             saved.amounts().forEach((key, amount) -> steps.get(key).amount = amount);
+            cobbleDefer.restoreFrom(saved.cobbleDefer());
         }
 
         private void use(Way way, int amount, int next) throws Unplannable {
@@ -193,9 +215,7 @@ public final class Planner {
                     if (mine.tools() != null) {
                         ensure(mine.tools(), next);
                     }
-                    add("gather", mine.output(), amount,
-                        count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
-                    stock.add(mine.output(), amount);
+                    addCobbleGather(mine, amount, next);
                 }
                 case Hunt hunt -> {
                     if (Cookbook.hostile(hunt.mobs())) {
@@ -254,8 +274,53 @@ public final class Planner {
             steps.computeIfAbsent(kind + items, key -> new Pending(make)).amount += amount;
         }
 
+        private boolean sessionPlansFurnace() {
+            return steps.keySet().stream().anyMatch(key -> key.contains("FURNACE"));
+        }
+
+        private void addCobbleGather(Mine mine, int amount, int next) throws Unplannable {
+            int total = CobbleGatherStaging.gatherTotalIncludingFurnace(amount, sessionPlansFurnace());
+            if (!CobbleGatherStaging.isCobbleProduct(mine.output())
+                || !CobbleGatherStaging.shouldBootstrapBeforeBulk(total,
+                stock.count(CobbleGatherStaging.stonePick()) > 0)) {
+                add("gather", mine.output(), total,
+                    count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+                stock.add(mine.output(), total);
+                return;
+            }
+            int boot = CobbleGatherStaging.bootstrapCount(total);
+            add("gather:boot", mine.output(), boot,
+                count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+            stock.add(mine.output(), boot);
+            ensure(CobbleGatherStaging.stonePick(), next);
+            int rest = CobbleGatherStaging.bulkAfterBootstrap(amount, sessionPlansFurnace());
+            if (rest > 0) {
+                if (IronBeforeBulkCobblePolicy.deferMissionBulkToAfterIron(cobbleDefer.planningIronGear, amount)) {
+                    int preIron = IronBeforeBulkCobblePolicy.preIronSurfaceCobbleWhenDeferringBulk(
+                        cobbleDefer.planningIronGear);
+                    if (preIron > 0) {
+                        add("gather:iron-prep-cobble", mine.output(), preIron,
+                            count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+                        stock.add(mine.output(), preIron);
+                    }
+                    cobbleDefer.deferredBulkMine = mine;
+                    cobbleDefer.deferredBulkAmount = amount;
+                } else {
+                    add("gather", mine.output(), rest,
+                        count -> new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+                    stock.add(mine.output(), rest);
+                }
+            }
+        }
+
         List<Step> steps() {
-            return steps.values().stream().map(Pending::build).toList();
+            List<Step> built = new ArrayList<>(steps.values().stream().map(Pending::build).toList());
+            if (cobbleDefer.deferredBulkAmount > 0 && cobbleDefer.deferredBulkMine != null) {
+                Mine mine = cobbleDefer.deferredBulkMine;
+                int count = cobbleDefer.deferredBulkAmount;
+                built.add(new Step.Gather(mine.output(), mine.blocks(), count, mine.ripe()));
+            }
+            return built;
         }
 
         /**

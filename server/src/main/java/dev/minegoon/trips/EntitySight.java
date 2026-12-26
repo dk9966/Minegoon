@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
@@ -53,6 +54,13 @@ public final class EntitySight {
         });
     }
 
+    public boolean isHostile(UUID id) {
+        return main.call(() -> {
+            Entity entity = Bukkit.getEntity(id);
+            return entity instanceof Enemy;
+        });
+    }
+
     /** Resolves a UUID prefix, online player name, custom name, or entity type id. */
     public Optional<UUID> resolve(String token) {
         if (token == null || token.isBlank()) {
@@ -92,6 +100,9 @@ public final class EntitySight {
                     || (custom != null && custom.equalsIgnoreCase(token))
                     || (custom != null && custom.toLowerCase(Locale.ROOT).contains(lower));
                 if (!matches) {
+                    continue;
+                }
+                if (!dev.minegoon.world.WorldLocations.sameWorld(player.getLocation(), entity.getLocation())) {
                     continue;
                 }
                 double distance = entity.getLocation().distanceSquared(player.getLocation());

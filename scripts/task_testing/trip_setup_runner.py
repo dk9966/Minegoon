@@ -17,6 +17,21 @@ def _place_on_ground(lt, lane, x: int, z: int) -> tuple[bool, str, dict[str, flo
         return False, str(error), {}
 
 
+def sync_trip_setup_position(lane, lt) -> None:
+    """After carve moves the helper, keep trip-setup anchor Y in sync for harness verify."""
+    spec_path = lt.state_dir(lane.data, lane.name) / "trip-setup.json"
+    if not spec_path.exists():
+        return
+    import json
+
+    x, y, z = lt.position(lane.helper)
+    spec = json.loads(spec_path.read_text())
+    pos = dict(spec.get("position") or {})
+    pos.update({"x": x + 0.5, "y": float(y), "z": z + 0.5})
+    spec["position"] = pos
+    write_trip_setup(spec_path, spec)
+
+
 def apply_trip_setup(lane, isolate: dict[str, Any], spot: tuple[int, int], lt) -> tuple[bool, str]:
     """Reset lane, place helper, apply plan setup via plugin; verify before the trip clock."""
     try:

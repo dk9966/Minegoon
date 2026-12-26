@@ -38,7 +38,7 @@ fi
 
 mkdir -p "$plugin_dir"
 cp "$root"/server/build/libs/minegoon-*.jar "$data/plugins/minegoon.jar"
-[[ -f "$plugin_dir/config.yml" ]] || cp "$root/infra/lab-config.yml" "$plugin_dir/config.yml"
+cp "$root/infra/lab-config.yml" "$plugin_dir/config.yml"
 
 echo "Starting the practice server"
 "${compose[@]}" up -d

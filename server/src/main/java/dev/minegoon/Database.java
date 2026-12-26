@@ -139,7 +139,8 @@ public final class Database implements AutoCloseable {
         new Added("tasks", "search", "TEXT"),
         new Added("tasks", "mission_id", "INTEGER"),
         new Added("events", "mission_id", "INTEGER"),
-        new Added("placed_blocks", "material", "TEXT"));
+        new Added("placed_blocks", "material", "TEXT"),
+        new Added("missions", "deaths", "INTEGER NOT NULL DEFAULT 0"));
 
     private final Connection connection;
 

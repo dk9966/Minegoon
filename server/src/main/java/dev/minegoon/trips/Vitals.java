@@ -69,6 +69,17 @@ public record Vitals(double health, double maxHealth, int food, int carried) {
         return food >= REGENERATES_AT && !outOfFood();
     }
 
+    /**
+     * Done hunting during {@code recover} / {@link Gatherer#forage}: the bar can
+     * regenerate health, or the body is already safe without carrying food.
+     */
+    public boolean forageComplete() {
+        if (fed()) {
+            return true;
+        }
+        return food >= REGENERATES_AT && health >= 8;
+    }
+
     public String describe() {
         return "health %.0f/%.0f, food %d/%d, carrying %d food points".formatted(health, maxHealth, food, FULL,
             carried);

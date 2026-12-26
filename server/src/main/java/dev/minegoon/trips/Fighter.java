@@ -1,5 +1,6 @@
 package dev.minegoon.trips;
 
+import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
 import dev.minegoon.actions.Checkpoint;
 import dev.minegoon.actions.Hands;
@@ -78,6 +79,8 @@ public final class Fighter {
     private static final int MAX_TICKS = 20 * 90;
     private static final int STALLED_TICKS = 20 * 10;
     private static final double LOST = 32;
+    /** Default stay-near-anchor radius while {@link #defend()} is clearing hostiles. */
+    private static final int DEFAULT_DEFEND_LEASH = 16;
     /** Getaways and fights in one defence before the trip carries on. */
     private static final int MAX_ROUNDS = 8;
     /** Walks round to a monster the fight cannot reach straight on, before letting it go. */
@@ -114,10 +117,24 @@ public final class Fighter {
     private volatile int escapes;
     /** How many getaways each mob still in the world has been run from. */
     private final Map<UUID, Integer> shaken = new ConcurrentHashMap<>();
+    /** Blocks from trip spawn hostiles may be chased during {@link #defend()}; 0 means no zone leash. */
+    private int zoneLeashRadius;
 
     public Fighter(Body body, Mover mover) {
         this.body = body;
         this.mover = mover;
+    }
+
+    /**
+     * Limits how far {@link #defend()} and zone fights chase hostiles from {@link Helper#spawnPoint()}.
+     * {@link #defend()} uses {@link #DEFAULT_DEFEND_LEASH} when this is still zero.
+     */
+    public void setZoneLeash(int blocks) {
+        zoneLeashRadius = Math.max(0, blocks);
+    }
+
+    public void clearZoneLeash() {
+        zoneLeashRadius = 0;
     }
 
     /** True while a fight has the helper's body. Reflexes stay out of the way. */
@@ -150,12 +167,37 @@ public final class Fighter {
      * Worker thread.
      */
     public void defend() {
+        int savedLeash = zoneLeashRadius;
+        if (zoneLeashRadius <= 0) {
+            zoneLeashRadius = DEFAULT_DEFEND_LEASH;
+        }
+        try {
+            defendRounds();
+        } finally {
+            zoneLeashRadius = savedLeash;
+        }
+    }
+
+    private void defendRounds() {
         for (int round = 0; round < MAX_ROUNDS; round++) {
             Odds odds = body.main().call(this::sizeUp);
             if (odds == null) {
                 return;
             }
-            UUID foe = odds.wins() && odds.persistent() ? odds.first() : getaway(odds);
+            boolean engage = (odds.wins() && odds.persistent())
+                || body.main().call(() -> {
+                    Player self = body.helper().player();
+                    if (self == null) {
+                        return false;
+                    }
+                    List<LivingEntity> hostiles = odds.foes().stream()
+                        .map(Bukkit::getEntity)
+                        .filter(entity -> entity instanceof LivingEntity living && !living.isDead())
+                        .map(LivingEntity.class::cast)
+                        .toList();
+                    return DefendUnderFirePolicy.mustEngageNotFlee(self, hostiles);
+                });
+            UUID foe = engage ? odds.first() : getaway(odds);
             if (foe == null) {
                 continue;
             }
@@ -164,10 +206,21 @@ public final class Fighter {
                 return;
             }
             Tally tally = fight(foe);
-            if (tally.died() || tally.fled() || !tally.won() && tally.hits() == 0) {
+            if (tally.died() || tally.fled()) {
                 return;
             }
+            if (!tally.won()) {
+                Odds again = body.main().call(this::sizeUp);
+                if (again == null) {
+                    return;
+                }
+            }
         }
+    }
+
+    /** True when no hostile worth defending against remains inside the zone leash. */
+    public boolean zoneHostilesClear() {
+        return body.main().call(() -> sizeUp() == null);
     }
 
     /**
@@ -187,11 +240,18 @@ public final class Fighter {
             return null;
         }
         Location at = self.getLocation();
-        List<LivingEntity> foes = self.getNearbyEntities(GROUP, GROUP / 2, GROUP).stream()
+        Location guard = defendAnchor();
+        org.bukkit.World world = at.getWorld();
+        List<LivingEntity> foes = self.getNearbyEntities(GROUP, 12, GROUP).stream()
             .filter(entity -> entity instanceof LivingEntity living && !living.isDead())
             .map(LivingEntity.class::cast)
+            .filter(foe -> foe.getWorld().equals(world))
             .filter(foe -> Bestiary.hostileTo(self, foe)
-                && (huntingMe(self, foe) || foe.getLocation().distance(at) <= CLOSE))
+                && (huntingMe(self, foe)
+                || dev.minegoon.world.WorldLocations.distanceOrInfinite(at, foe.getLocation()) <= CLOSE))
+            .filter(foe -> !guardZoneActive() || guard == null || guard.getWorld() == null
+                || !foe.getWorld().equals(guard.getWorld())
+                || dev.minegoon.world.WorldLocations.distanceOrInfinite(foe.getLocation(), guard) <= zoneLeashRadius)
             .filter(self::hasLineOfSight)
             .toList();
         if (foes.isEmpty()) {
@@ -201,8 +261,12 @@ public final class Fighter {
         boolean shield = self.getInventory().contains(Material.SHIELD)
             || self.getInventory().getItemInOffHand().getType() == Material.SHIELD;
         boolean easy = self.getWorld().getDifficulty() == Difficulty.EASY;
-        boolean wins = Bestiary.wins(Bestiary.strength(self),
+        boolean armed = Arms.carryingMelee(self);
+        boolean wins = armed && Bestiary.wins(Bestiary.strength(self),
             ordered.stream().map(Bestiary.Foe::of).toList(), shield, easy);
+        if (!wins && DefendCloseQuartersPolicy.standAndFight(self, ordered, armed)) {
+            wins = true;
+        }
         boolean pillar = Placer.throwaways(self) >= 2 && !self.isInWater() && ordered.stream().noneMatch(foe -> {
             Bestiary.Kind kind = Bestiary.of(foe);
             return kind.climbs() || kind.tactic() != Bestiary.Tactic.MELEE;
@@ -212,7 +276,7 @@ public final class Fighter {
             away.add(at.toVector().subtract(foe.getLocation().toVector()).setY(0).normalize());
         }
         // A getaway must not run into a creeper the group left out, unseen or not yet after the helper.
-        self.getNearbyEntities(GROUP, GROUP / 2, GROUP).stream()
+        self.getNearbyEntities(GROUP, 12, GROUP).stream()
             .filter(entity -> entity instanceof Creeper creeper && !creeper.isDead() && !ordered.contains(creeper))
             .forEach(creeper -> away.add(at.toVector().subtract(creeper.getLocation().toVector()).setY(0)
                 .normalize().multiply(2)));
@@ -241,10 +305,11 @@ public final class Fighter {
         if (dirX == 0 && dirZ == 0) {
             dirX = 1;
         }
+        int run = guardZoneActive() ? leashRun(feet, dirX, dirZ, RUN) : RUN;
         int started = body.main().call(Bukkit::getCurrentTick);
         running = true;
         try {
-            boolean ran = mover.walk(Goal.away(feet, dirX, dirZ, RUN), () -> {
+            boolean ran = mover.walk(Goal.away(feet, dirX, dirZ, run), () -> {
                 Ended ended = body.main().call(() -> ended(started));
                 if (ended != null) {
                     throw ended;
@@ -469,6 +534,67 @@ public final class Fighter {
             && mob.getTarget().getUniqueId().equals(self.getUniqueId());
     }
 
+    private Location defendAnchor() {
+        return body.helper().spawnPoint();
+    }
+
+    private int leashRun(Pos feet, int dirX, int dirZ, int want) {
+        Location anchor = defendAnchor();
+        if (anchor == null || anchor.getWorld() == null) {
+            return want;
+        }
+        double max = leashStayDistance();
+        double dx = dirX;
+        double dz = dirZ;
+        double len = Math.hypot(dx, dz);
+        if (len < 1e-6) {
+            return want;
+        }
+        dx /= len;
+        dz /= len;
+        double ax = anchor.getX();
+        double az = anchor.getZ();
+        double fx = feet.x() + 0.5;
+        double fz = feet.z() + 0.5;
+        double dist = Math.hypot(fx - ax, fz - az);
+        int allowed = (int) Math.floor(Math.max(0, max - dist));
+        return Math.min(want, Math.max(1, allowed));
+    }
+
+    private boolean beyondLeash(Player self) {
+        if (!guardZoneActive()) {
+            return false;
+        }
+        Location anchor = defendAnchor();
+        return anchor != null && anchor.getWorld() != null && anchor.getWorld().equals(self.getWorld())
+            && self.getLocation().distance(anchor) > zoneLeashRadius;
+    }
+
+    private double leashStayDistance() {
+        return Math.max(4, zoneLeashRadius - 2);
+    }
+
+    /** Walks back within {@code within} blocks of the defend anchor when a zone leash is active. */
+    public void returnNearDefendAnchor(double within, Checkpoint checkpoint) {
+        if (!guardZoneActive()) {
+            return;
+        }
+        Location anchor = defendAnchor();
+        if (anchor == null || anchor.getWorld() == null) {
+            return;
+        }
+        Pos goal = Pos.of(anchor);
+        if (mover.feet().distanceSquared(goal) > within * within) {
+            if (!mover.walk(Goal.near(goal, within), checkpoint)) {
+                throw new ActionFailed("could not return within " + within + " blocks of the defend anchor");
+            }
+        }
+    }
+
+    private boolean guardZoneActive() {
+        return zoneLeashRadius > 0 && defendAnchor() != null;
+    }
+
     /** One fight's state. Every method runs on the main thread. */
     private final class Duel {
         private final UUID target;
@@ -505,6 +631,10 @@ public final class Fighter {
             Player self = body.helper().player();
             if (self == null || self.isDead()) {
                 died = true;
+                return Beat.OVER;
+            }
+            if (beyondLeash(self)) {
+                fled = true;
                 return Beat.OVER;
             }
             taken += Math.max(0, lastHealth - self.getHealth());
@@ -649,13 +779,50 @@ public final class Fighter {
 
         /** Drops the parts of a move that would take the helper off a ledge or into lava; strafes the other way instead. */
         private Controls steer(Player self, Controls wanted) {
+            wanted = clampLeash(self, wanted);
             float side = wanted.strafe();
-            if (side != 0 && !safe(self, 0, side)) {
-                side = safe(self, 0, -side) ? -side : 0;
+            if (side != 0 && !CombatMoves.safeStep(self, 0, side)) {
+                side = CombatMoves.safeStep(self, 0, -side) ? -side : 0;
                 strafe = side > 0 ? 1 : side < 0 ? -1 : strafe;
             }
-            float forward = wanted.forward() != 0 && !safe(self, wanted.forward(), 0) ? 0 : wanted.forward();
+            float forward = wanted.forward() != 0 && !CombatMoves.safeStep(self, wanted.forward(), 0) ? 0
+                : wanted.forward();
             return new Controls(forward, side, wanted.jump(), wanted.sprint() && forward > 0);
+        }
+
+        private Controls clampLeash(Player self, Controls wanted) {
+            if (!guardZoneActive()) {
+                return wanted;
+            }
+            Location anchor = defendAnchor();
+            if (anchor == null || !anchor.getWorld().equals(self.getWorld())) {
+                return wanted;
+            }
+            double max = leashStayDistance();
+            double dist = horizontalDistance(self, anchor);
+            if (dist > max) {
+                return towardAnchor(self, anchor);
+            }
+            if (dist >= max && wanted.forward() < 0) {
+                return towardAnchor(self, anchor);
+            }
+            return wanted;
+        }
+
+        private Controls towardAnchor(Player self, Location anchor) {
+            Vector to = anchor.toVector().subtract(self.getLocation().toVector()).setY(0);
+            if (to.lengthSquared() < 1e-6) {
+                return new Controls(0, 0, false, false);
+            }
+            float yaw = (float) Math.toDegrees(Math.atan2(-to.getX(), to.getZ()));
+            FakePlayer.face(self, yaw, 0);
+            return new Controls(1, 0, false, true);
+        }
+
+        private static double horizontalDistance(Player self, Location anchor) {
+            double dx = self.getLocation().getX() - anchor.getX();
+            double dz = self.getLocation().getZ() - anchor.getZ();
+            return Math.hypot(dx, dz);
         }
 
         /** A crit when falling; otherwise a sprinting hit for knockback. */
@@ -775,14 +942,13 @@ public final class Fighter {
     }
 
     /**
-     * The best sword or axe for a fight, into the main hand. With neither, the
-     * best tool for a hunt, so a swing is never a bare hand while a pickaxe is
-     * sitting in the inventory. False when it carries nothing that hits. Main thread.
+     * The best sword or axe for a fight, into the main hand. With neither, bare
+     * hands — never a pickaxe, shovel, or hoe, which only wear out for tiny damage.
+     * Main thread.
      */
     public static boolean wield(Player self) {
         if (Arms.carryingMelee(self)) {
-            Arms.holdBestMelee(self);
-            return true;
+            return Arms.holdBestMelee(self);
         }
         return Arms.holdForHunt(self);
     }
@@ -793,6 +959,13 @@ public final class Fighter {
         PlayerInventory inventory = self.getInventory();
         if (inventory.getItemInOffHand().getType() == Material.SHIELD) {
             return;
+        }
+        if (Tag.ITEMS_PICKAXES.isTagged(inventory.getItemInOffHand().getType())) {
+            int empty = inventory.firstEmpty();
+            if (empty >= 0) {
+                inventory.setItem(empty, inventory.getItemInOffHand());
+                inventory.setItemInOffHand(null);
+            }
         }
         int slot = inventory.first(Material.SHIELD);
         if (slot >= 0) {
@@ -814,7 +987,7 @@ public final class Fighter {
         return true;
     }
 
-    static void lowerShield(Player self) {
+    public static void lowerShield(Player self) {
         if (self.isHandRaised()) {
             self.clearActiveItem();
         }
@@ -854,7 +1027,11 @@ public final class Fighter {
         int x = (int) Math.floor(at.getX() + dx / length * PROBE);
         int z = (int) Math.floor(at.getZ() + dz / length * PROBE);
         int y = at.getBlockY();
-        if (Blocks.harmful(world.getType(x, y, z)) || Blocks.harmful(world.getType(x, y + 1, z))) {
+        dev.minegoon.world.BlockReader live = dev.minegoon.world.BlockReader.live(world);
+        if (!CombatMoves.combatStepClearOfLava(live, at.getBlockX(), y, at.getBlockZ(), x, y, z)) {
+            return false;
+        }
+        if (!CombatMoves.combatDropSafe(live, x, y, z)) {
             return false;
         }
         for (int down = 1; down <= FIGHT_DROP + 1; down++) {

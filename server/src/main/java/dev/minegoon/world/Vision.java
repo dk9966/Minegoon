@@ -54,6 +54,8 @@ public final class Vision {
     private static final int CLIFF = 5;
     /** Animals make noise: this close, one is found without being seen. */
     private static final int HEARD = 32;
+    /** Vertical half-extent when scanning for creatures at ground level. */
+    private static final int CREATURE_VERT = 12;
     private static final int CAVE_DEPTH = 40;
     private static final int SHAFT_WALL = 6;
     private static final int[][] AROUND = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -275,7 +277,9 @@ public final class Vision {
         return main.call(() -> {
             Player self = player.get();
             Location at = self.getLocation();
-            return self.getWorld().getNearbyEntities(at, radius, radius, radius).stream()
+            World world = self.getWorld();
+            return world.getNearbyEntities(at, radius, CREATURE_VERT, radius).stream()
+                .filter(entity -> entity.getWorld().equals(world))
                 .filter(entity -> kinds.contains(entity.getType()) && entity instanceof LivingEntity && !entity.isDead())
                 .filter(entity -> !(entity instanceof Ageable ageable) || ageable.isAdult())
                 .filter(entity -> entity.getLocation().distanceSquared(at) <= HEARD * HEARD
@@ -298,7 +302,10 @@ public final class Vision {
             Player self = player.get();
             Location at = self.getLocation();
             double reach = range * range;
-            return self.getWorld().getNearbyEntities(at, range, range, range).stream()
+            double vert = kind == EntityType.ENDER_DRAGON ? range : CREATURE_VERT;
+            World world = self.getWorld();
+            return world.getNearbyEntities(at, range, vert, range).stream()
+                .filter(entity -> entity.getWorld().equals(world))
                 .filter(entity -> entity.getType() == kind && entity instanceof LivingEntity living && !living.isDead())
                 .filter(entity -> !(entity instanceof Ageable ageable) || ageable.isAdult())
                 .filter(entity -> entity.getLocation().distanceSquared(at) <= reach)

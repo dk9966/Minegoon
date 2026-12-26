@@ -9,7 +9,9 @@ import dev.minegoon.spawn.FakePlayer;
 import dev.minegoon.trips.Tunneler;
 import dev.minegoon.world.BlockReader;
 import dev.minegoon.world.Blocks;
+import dev.minegoon.world.BuildingBlocks;
 import dev.minegoon.world.Goal;
+import dev.minegoon.world.LedgeGuard;
 import dev.minegoon.world.Pos;
 import dev.minegoon.world.VoidEdge;
 import dev.minegoon.world.Terrain;
@@ -19,6 +21,7 @@ import dev.minegoon.world.path.Costs;
 import dev.minegoon.world.path.Kit;
 import dev.minegoon.world.path.Move;
 import dev.minegoon.world.path.Path;
+import dev.minegoon.world.path.PillarPolicy;
 import dev.minegoon.world.path.Pathfinder;
 import dev.minegoon.world.path.Step;
 import java.util.HashSet;
@@ -42,6 +45,8 @@ import org.bukkit.entity.Player;
  */
 public final class Mover {
 
+    private static final int SAFE_FALL = 3;
+
     private static final Logger LOG = Logger.getLogger("Minegoon");
     private static final long SEARCH_MILLIS = 500;
     private static final int LEG = 80;
@@ -56,23 +61,89 @@ public final class Mover {
 
     private final Body body;
     private final Miner miner;
+    private final Placer placer;
     private final Boating boating;
     private final PathExecutor executor;
     private Tunneler tunneler;
     private Boatwright boatwright = Boatwright.NONE;
     /** Making a boat failed on this walk, so its routes go without one. */
     private volatile boolean boatless;
+    /** {@link dev.minegoon.trips.Gatherer} local trips: no boat craft or ROW detours. */
+    private volatile boolean forbidBoatCrossing;
+    /** A pillar step stalled; replan without pillars for the rest of this walk. */
+    private boolean avoidPillar;
+    private int controlledPillarMisses;
+    /** {@link dev.minegoon.trips.Gatherer} stone runs: routes must not dig through rock. */
+    private boolean fragileStoneGatherWalk;
+    private Set<Material> reservedPlaceMaterials = Set.of();
+    private final RouteMemory routeMemory = new RouteMemory();
 
     public Mover(Body body, Miner miner, Placer placer) {
         this.body = body;
         this.miner = miner;
+        this.placer = placer;
         this.boating = new Boating(body);
         this.executor = new PathExecutor(body, miner, placer, boating);
+        executor.bindRouteMemory(routeMemory);
+    }
+
+    public void clearRouteMemory() {
+        routeMemory.clear();
+        avoidPillar = false;
+        controlledPillarMisses = 0;
+    }
+
+    public void setCrafter(Crafter crafter) {
+        executor.bindCrafter(crafter);
+    }
+
+    /** Clears pillar-avoid after stock is back, for deliberate 1×1 climbs. */
+    public void clearPlacementPillarAvoid() {
+        avoidPillar = false;
+        routeMemory.setAvoidPillar(false);
+        controlledPillarMisses = 0;
+    }
+
+    /** Pillars are off for this skill after a pillar step failed on the way. */
+    public boolean avoidingPillars() {
+        return avoidPillar || routeMemory.avoidPillar();
+    }
+
+  /** While true, {@link #walk} uses gentle break rules so a wooden pick is not spent clearing paths. */
+    public void setFragileStoneGatherWalk(boolean fragileStoneGatherWalk) {
+        this.fragileStoneGatherWalk = fragileStoneGatherWalk;
+    }
+
+    /** Blocks gathered on this trip are not spent on bridges or pillars. */
+    public void setReservedPlaceMaterials(Set<Material> reserved) {
+        reservedPlaceMaterials = reserved == null || reserved.isEmpty() ? Set.of() : Set.copyOf(reserved);
+        placer.setReservedFromRoutes(reservedPlaceMaterials);
+    }
+
+    public void mergeReservedPlaceMaterials(Set<Material> extra) {
+        if (extra == null || extra.isEmpty()) {
+            return;
+        }
+        Set<Material> merged = new HashSet<>(reservedPlaceMaterials);
+        merged.addAll(extra);
+        setReservedPlaceMaterials(merged);
+    }
+
+    public Set<Material> reservedPlaceMaterials() {
+        return reservedPlaceMaterials;
     }
 
     /** From now on a route may take a boat made on the way. */
     public void craftBoatsWith(Boatwright boatwright) {
         this.boatwright = boatwright;
+    }
+
+    public void setForbidBoatCrossing(boolean forbid) {
+        this.forbidBoatCrossing = forbid;
+    }
+
+    public boolean forbidBoatCrossing() {
+        return forbidBoatCrossing;
     }
 
   /** Optional tunnel digger for emergency upward egress when a walk stalls. */
@@ -87,16 +158,47 @@ public final class Mover {
      * again without boats. The walk ends out of the boat.
      */
     public boolean walk(Goal goal, Checkpoint checkpoint) {
-        executor.reopen();
+        return walkLegs(goal, checkpoint);
+    }
+
+    private boolean walkLegs(Goal goal, Checkpoint checkpoint) {
         boatless = false;
+        avoidPillar = routeMemory.avoidPillar();
         Lookahead ahead = new Lookahead(goal);
         Set<Pos> favored = Set.of();
         int setbacks = 0;
         double closest = goal.estimate(feet());
+        long walkDeadline = System.currentTimeMillis() + WalkBudget.DEFAULT_WALK_MS;
+        Pos paceCenter = settle();
+        long lastPaceEscape = System.currentTimeMillis();
+        if (reached(goal, paceCenter)) {
+            ashore();
+            return true;
+        }
         while (setbacks < MAX_SETBACKS) {
+            long now = System.currentTimeMillis();
+            if (now > walkDeadline) {
+                LOG.info(body.helper().name() + " walk: time budget at " + settle() + " going to " + goal.focus());
+                ashore();
+                return reached(goal, settle());
+            }
+            Pos here = settle();
+            if (here.distanceSquared(paceCenter) > WalkBudget.POCKET_RADIUS_SQ) {
+                paceCenter = here;
+                lastPaceEscape = now;
+            } else if (now - lastPaceEscape >= WalkBudget.POCKET_STALL_MS) {
+                LOG.info(body.helper().name() + " walk: pacing budget at " + here + " going to " + goal.focus());
+                ashore();
+                return reached(goal, settle());
+            }
+            Pos start = settle();
+            if (reached(goal, start)) {
+                ashore();
+                return true;
+            }
             surface(checkpoint);
             checkpoint.check();
-            Pos start = settle();
+            start = settle();
             if (reached(goal, start)) {
                 ashore();
                 return true;
@@ -104,16 +206,28 @@ public final class Mover {
             Path path = ahead.take(start);
             if (path == null) {
                 path = plan(start, goal, favored, body.main().call(() -> Boating.ridden(body.player()) != null));
+            } else if (pathUsesBlockedPillars(path)) {
+                path = plan(start, goal, favored, body.main().call(() -> Boating.ridden(body.player()) != null));
             }
             if (path != null && rows(path) && !body.main().call(this::boatToHand)) {
-                boatless = !boatwright.make() || !body.main().call(this::boatToHand);
+                if (forbidBoatCrossing) {
+                    boatless = true;
+                } else {
+                    boatless = !boatwright.make() || !body.main().call(this::boatToHand);
+                }
                 continue;
             }
             if (path != null) {
                 Path walking = path;
+                boolean hadPillar = walking.steps().stream().anyMatch(step -> step.move() == Move.PILLAR);
                 Runnable planNext = walking.complete() ? null
                     : () -> ahead.begin(walking.end(), cells(walking), endsAfloat(walking));
                 if (!executor.follow(walking, checkpoint, planNext)) {
+                    if (hadPillar || executor.pillarsBlockedForWalk()) {
+                        avoidPillar = true;
+                        routeMemory.setAvoidPillar(true);
+                        ahead.invalidate();
+                    }
                     favored = cells(walking);
                 }
             }
@@ -121,8 +235,15 @@ public final class Mover {
             if (left < closest - PROGRESS) {
                 closest = left;
                 setbacks = 0;
+                paceCenter = here;
+                lastPaceEscape = now;
             } else {
                 if (recoverFromStall(goal, checkpoint, setbacks)) {
+                    setbacks = 0;
+                    closest = Math.min(closest, goal.estimate(feet()));
+                    continue;
+                }
+                if (escapeWaterStall(goal, checkpoint)) {
                     setbacks = 0;
                     closest = Math.min(closest, goal.estimate(feet()));
                     continue;
@@ -166,19 +287,107 @@ public final class Mover {
         Pos under = feet.offset(0, -1, 0);
         boolean diggable = body.main().call(() -> {
             BlockReader live = body.live();
-            return !has(traits(live, under), PASSABLE) && has(traits(live, feet.offset(0, -2, 0)), STANDABLE);
+            if (has(traits(live, under), PASSABLE)) {
+                return false;
+            }
+            Pos land = feet.offset(0, -2, 0);
+            if (!has(traits(live, land), STANDABLE)) {
+                return false;
+            }
+            return dev.minegoon.world.FallProbe.openFallBelow(live, land.x(), land.y(), land.z()) <= SAFE_FALL;
         });
         return diggable && follow(new Step(Move.DOWNWARD, feet, under, Costs.fall(1), false)) && settle().y() < feet.y();
     }
 
     /** Jumps and puts a throwaway block underfoot. False when the helper ends up no higher. */
     public boolean pillar() {
-        Pos feet = settle();
-        if (body.main().call(() -> VoidEdge.exposed(body.live(), body.world(), feet))) {
+        return attemptPillar(true);
+    }
+
+    /**
+     * One jump-place for {@link dev.minegoon.trips.VerticalPillarAscent}: does not
+     * permanently disable pillars after a single transient miss while blocks remain.
+     */
+    public boolean pillarStep() {
+        if (avoidingPillars()) {
+            int blocks = body.main()
+                .call(() -> BuildingBlocks.countInInventory(body.player(), reservedPlaceMaterials));
+            if (blocks >= PillarPolicy.MIN_PLACE_BLOCKS) {
+                clearPlacementPillarAvoid();
+            } else {
+                LOG.info("pillarStep: avoiding (no place blocks)");
+                return false;
+            }
+        }
+        return attemptPillar(false);
+    }
+
+    private boolean attemptPillar(boolean walkPillar) {
+        if (walkPillar && avoidingPillars()) {
             return false;
         }
-        return follow(new Step(Move.PILLAR, feet, feet.offset(0, 1, 0), Costs.JUMP + Costs.PLACE, true))
-            && settle().y() > feet.y();
+        Pos feet = settle();
+        String notReady = body.main().call(() -> pillarNotReadyReason(walkPillar, feet));
+        if (notReady != null) {
+            if (!walkPillar) {
+                LOG.info("pillarStep: " + notReady);
+            }
+            return false;
+        }
+        boolean followed = follow(new Step(Move.PILLAR, feet, feet.offset(0, 1, 0), Costs.JUMP + Costs.PLACE, true));
+        if (!followed) {
+            if (!walkPillar) {
+                LOG.info("pillarStep: followFailed at " + feet);
+            }
+            noteControlledPillarMiss(walkPillar);
+            return false;
+        }
+        boolean rose = settle().y() > feet.y();
+        if (!rose) {
+            if (!walkPillar) {
+                LOG.info("pillarStep: didNotRise at " + feet);
+            }
+            noteControlledPillarMiss(walkPillar);
+        } else {
+            controlledPillarMisses = 0;
+        }
+        return rose;
+    }
+
+    private String pillarNotReadyReason(boolean walkPillar, Pos feet) {
+        if (walkPillar && avoidingPillars()) {
+            return "avoiding";
+        }
+        if (VoidEdge.exposed(body.live(), body.world(), feet)) {
+            return "voidEdge";
+        }
+        Player player = body.player();
+        Pos underfoot = feet.offset(0, -1, 0);
+        boolean standable = has(traits(body.live(), underfoot), STANDABLE);
+        if (!standable) {
+            return "notStandable";
+        }
+        if (!EmergencyPillar.canAttempt(player, reservedPlaceMaterials, avoidingPillars(), standable)) {
+            if (BuildingBlocks.countInInventory(player, reservedPlaceMaterials) < PillarPolicy.MIN_PLACE_BLOCKS) {
+                lockPillarAvoid();
+                return "noBlocks";
+            }
+            return "notStandable";
+        }
+        return null;
+    }
+
+    private void noteControlledPillarMiss(boolean walkPillar) {
+        int blocks = body.main()
+            .call(() -> BuildingBlocks.countInInventory(body.player(), reservedPlaceMaterials));
+        if (walkPillar || PillarAvoidPolicy.lockAfterControlledMiss(++controlledPillarMisses, blocks)) {
+            lockPillarAvoid();
+        }
+    }
+
+    private void lockPillarAvoid() {
+        routeMemory.setAvoidPillar(true);
+        avoidPillar = true;
     }
 
     public Pos feet() {
@@ -226,6 +435,10 @@ public final class Mover {
         return executor.follow(new Path(step.from(), List.of(step), true), Checkpoint.NONE, null);
     }
 
+    public boolean lastRouteLiquidBehind() {
+        return executor.lastFailureLiquidBehind();
+    }
+
     private boolean reached(Goal goal, Pos feet) {
         return body.main().call(() -> goal.reached(body.live(), feet));
     }
@@ -234,6 +447,27 @@ public final class Mover {
      * Local recovery before counting a no-progress leg: emergency upward dig,
      * pillar, step back, or a single block down when boxed in.
      */
+    private boolean escapeWaterStall(Goal goal, Checkpoint checkpoint) {
+        if (!body.main().call(() -> body.player().isInWater() || body.player().isUnderWater())) {
+            return false;
+        }
+        surface(checkpoint);
+        Pos feet = settle();
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : dirs) {
+            for (int dy = 0; dy <= 2; dy++) {
+                Pos tryFeet = feet.offset(d[0], dy, d[1]);
+                if (body.main().call(() -> safeToStand(body.live(), tryFeet))
+                    && !has(traits(body.live(), tryFeet), WATER)) {
+                    if (stepTo(tryFeet)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean recoverFromStall(Goal goal, Checkpoint checkpoint, int setbacks) {
         checkpoint.check();
         if (tunneler != null && tunneler.armed() && goal.focus().y() > feet().y() + 2) {
@@ -243,7 +477,8 @@ public final class Mover {
             }
         }
         Pos before = feet();
-        if (goal.focus().y() > before.y() + 1 && pillar() && feet().y() > before.y()) {
+        if (goal.allowPillar() && !avoidingPillars() && goal.focus().y() > before.y() + 1 && pillar()
+            && feet().y() > before.y()) {
             return true;
         }
         if (digDown() && feet().y() < before.y()) {
@@ -274,11 +509,15 @@ public final class Mover {
         Means means = body.main().call(() -> {
             Player player = body.player();
             boolean gentle = body.policy().isGentle();
-            double boat = gentle || boatless ? Kit.NO_BOAT : Boating.carried(player) ? 0 : boatwright.ticks(player);
-            Kit kit = new Kit(gentle ? 0 : Placer.throwaways(player),
+            double boat = gentle || boatless || forbidBoatCrossing ? Kit.NO_BOAT
+                : Boating.carried(player) ? 0 : boatwright.ticks(player);
+            int blocks = gentle ? 0 : BuildingBlocks.countInInventory(player, reservedPlaceMaterials);
+            boolean avoiding = avoidPillar || routeMemory.avoidPillar() || executor.pillarsBlockedForWalk();
+            boolean pillars = PillarPolicy.allowPillars(blocks, goal.allowPillar(), avoiding);
+            Kit kit = new Kit(blocks,
                 !gentle && player.getInventory().contains(Material.WATER_BUCKET), true, boat, aboard,
-                player.getRemainingAir());
-            return new Means(Digging.of(player, body.policy()), kit);
+                player.getRemainingAir(), pillars);
+            return new Means(Digging.of(player, body.policy(), fragileStoneGatherWalk), kit);
         });
         return Pathfinder.find(executor.untrusting(Terrain.of(view, executor.closing(means.digging()))), means.kit(), start, goal, favored,
             SEARCH_MILLIS);
@@ -349,7 +588,7 @@ public final class Mover {
         if (at == Material.LAVA || under == Material.LAVA || Blocks.harmful(at) || Blocks.harmful(under)) {
             return false;
         }
-        if (steepDrop(live, feet)) {
+        if (LedgeGuard.steepDrop(live, feet)) {
             return false;
         }
         int floor = traits(live, feet.offset(0, -1, 0));
@@ -357,27 +596,15 @@ public final class Mover {
         return (has(floor, STANDABLE) || wet) && !has(traits(live, feet.offset(0, 1, 0)), WATER);
     }
 
-    /** False when stepping onto {@code feet} would walk off a drop of four or more blocks. */
-    private static boolean steepDrop(BlockReader live, Pos feet) {
-        int x = feet.x();
-        int z = feet.z();
-        int y = feet.y();
-        if (!Blocks.passable(live.type(x, y, z))) {
-            return false;
-        }
-        int drop = 0;
-        for (int dy = 1; dy <= 6; dy++) {
-            Material below = live.type(x, y - dy, z);
-            if (!Blocks.passable(below) && !Blocks.water(below)) {
-                break;
-            }
-            drop++;
-        }
-        return drop >= 4;
-    }
-
     private static int traits(BlockReader live, Pos cell) {
         return Traits.of(live.type(cell.x(), cell.y(), cell.z()));
+    }
+
+    private boolean pathUsesBlockedPillars(Path path) {
+        if (path == null || !avoidingPillars()) {
+            return false;
+        }
+        return path.steps().stream().anyMatch(step -> step.move() == Move.PILLAR);
     }
 
     /** The next leg, planned on its own thread while this one is walked. */
@@ -391,9 +618,19 @@ public final class Mover {
         }
 
         void begin(Pos from, Set<Pos> favored, boolean aboard) {
+            if (avoidingPillars()) {
+                return;
+            }
             this.from = from;
             this.next = CompletableFuture.supplyAsync(() -> plan(from, goal, favored, aboard),
                 task -> Thread.ofVirtual().start(task));
+        }
+
+        void invalidate() {
+            if (next != null) {
+                next.cancel(true);
+                next = null;
+            }
         }
 
         /** The leg planned from {@code at}, or null when none was planned from there. */
@@ -404,7 +641,11 @@ public final class Mover {
                 return null;
             }
             try {
-                return planned.join();
+                Path path = planned.join();
+                if (pathUsesBlockedPillars(path)) {
+                    return null;
+                }
+                return path;
             } catch (CompletionException e) {
                 return null;
             }

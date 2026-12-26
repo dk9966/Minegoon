@@ -5,6 +5,7 @@ import dev.minegoon.ItemSet;
 import dev.minegoon.MainThread.Cancelled;
 import dev.minegoon.actions.ActionFailed;
 import dev.minegoon.actions.Body;
+import dev.minegoon.actions.Mover;
 import dev.minegoon.actions.Crafter;
 import dev.minegoon.actions.Hands;
 import dev.minegoon.jobs.Gate.Option;
@@ -12,8 +13,11 @@ import dev.minegoon.jobs.Gate.Proposal;
 import dev.minegoon.knowledge.Knowledge.SearchOrders;
 import dev.minegoon.knowledge.RoutePlans;
 import dev.minegoon.knowledge.Notices;
+import dev.minegoon.agent.PlayerMessages;
 import dev.minegoon.models.Advisor;
+import dev.minegoon.planner.CobbleGatherStaging;
 import dev.minegoon.planner.Cookbook;
+import dev.minegoon.planner.IronBeforeBulkCobblePolicy;
 import dev.minegoon.planner.Planner;
 import dev.minegoon.safety.Zones;
 import dev.minegoon.trips.Bestiary;
@@ -24,13 +28,16 @@ import dev.minegoon.trips.Fighter;
 import dev.minegoon.trips.Filler;
 import dev.minegoon.trips.Food;
 import dev.minegoon.trips.Gatherer;
+import dev.minegoon.trips.PickaxeUpgradePolicy;
 import dev.minegoon.trips.Homecoming;
 import dev.minegoon.trips.Lender;
 import dev.minegoon.trips.Prospector;
 import dev.minegoon.trips.Reflexes;
 import dev.minegoon.trips.Retreat;
 import dev.minegoon.trips.Sleeper;
+import dev.minegoon.trips.StonePickaxeGatherPolicy;
 import dev.minegoon.trips.Vitals;
+import dev.minegoon.harness.HarnessVerifier;
 import dev.minegoon.harness.SnapshotExporter;
 import dev.minegoon.memory.Notebook;
 import dev.minegoon.world.Pos;
@@ -38,6 +45,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -88,8 +96,7 @@ public final class Foreman {
 
     private static final int SETTLE_AFTER = 4;
     private static final int SETTLE_TICKS = 20;
-    private static final long RECOVER_WINDOW_MS = 4 * 60_000;
-    private static final int MAX_RECOVER_TRIES = 3;
+    private static final long RECOVER_WINDOW_MS = 55_000;
     private static final int RESPAWN_WAIT_TICKS = 100;
     private static final int OPEN_SKY = 12;
     /**
@@ -120,6 +127,7 @@ public final class Foreman {
         Material.NETHERITE_SWORD, Material.DIAMOND_SWORD);
     /** A sword or an axe: the fighter swings either. */
     private static final ItemSet AXES = ItemSet.of(Tag.ITEMS_AXES.getValues());
+    private static final ItemSet PICKAXES = ItemSet.of(Tag.ITEMS_PICKAXES.getValues());
     private static final ItemSet WEAPONS = ItemSet.of(Tag.ITEMS_SWORDS.getValues()).union(AXES);
     /** Logs enough that making an axe first saves time over chopping them all by hand. */
     private static final int AXE_WORTH = 16;
@@ -129,6 +137,7 @@ public final class Foreman {
         Lender.Kind.CHESTPLATE, Lender.Kind.LEGGINGS, Lender.Kind.BOOTS);
 
     private final Body body;
+    private final Mover mover;
     private final JobBoard board;
     private final MissionBoard missions;
     private final Inspector inspector;
@@ -167,10 +176,11 @@ public final class Foreman {
     private String lastKit;
     private final boolean lab;
 
-    public Foreman(Body body, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner,
+    public Foreman(Body body, Mover mover, JobBoard board, MissionBoard missions, Inspector inspector, Planner planner,
                    RoutePlans routePlans, Crew crew, Gate gate, Tutor tutor, Zones zones, Results results, Database db,
                    Notebook notebook, Logger log, boolean lab) {
         this.body = body;
+        this.mover = mover;
         this.board = board;
         this.missions = missions;
         this.inspector = inspector;
@@ -221,6 +231,21 @@ public final class Foreman {
      * it has no plan yet, otherwise from where it stopped. A paused task carries
      * on. Returns the task as it ended, or as it was paused again.
      */
+    /**
+     * Ends the task immediately when the goal is already in the bag (for example
+     * a craft step finished while a get_items call was waiting), otherwise runs it.
+     */
+    public Task fetchWhenReady(long taskId, ItemSet goals, int count) {
+        if (inspector.have(goals) >= count) {
+            Task task = board.task(taskId).orElseThrow();
+            if (!task.status().finished()) {
+                finish(taskId, Task.Status.DONE, null);
+            }
+            return board.task(taskId).orElseThrow();
+        }
+        return fetch(taskId);
+    }
+
     public Task fetch(long taskId) {
         Task task = board.task(taskId).orElseThrow();
         if (task.status().finished()) {
@@ -243,7 +268,9 @@ public final class Foreman {
                 work(taskId);
                 return board.task(taskId).orElseThrow();
             }
-            say("On it: " + task.describe() + ".");
+            if (task.missionId() == null) {
+                say("On it: " + task.describe() + ".");
+            }
             if (!feasible(taskId) || !replan(taskId, Set.of())) {
                 return board.task(taskId).orElseThrow();
             }
@@ -343,13 +370,48 @@ public final class Foreman {
 
     public synchronized void stop(String reason) {
         String why = reason == null || reason.isBlank() ? "stopped by a player" : reason.trim();
+        boolean finishedOk = missions.current().map(m -> m.status() == Task.Status.DONE).orElse(false)
+            || board.current().map(t -> t.status() == Task.Status.DONE).orElse(false);
         halt();
+        if (finishedOk && harnessTimeoutReason(why)) {
+            endMission(Task.Status.CANCELLED, why);
+            board.current().ifPresent(stopped -> finish(stopped.id(), Task.Status.CANCELLED, why));
+            return;
+        }
+        if (harnessTimeoutReason(why) && followEntityMetHarnessGoal()) {
+            endMission(Task.Status.CANCELLED, why);
+            board.current().ifPresent(stopped -> finish(stopped.id(), Task.Status.CANCELLED, why));
+            return;
+        }
         Optional<String> mission = endMission(Task.Status.CANCELLED, why);
         Optional<Task> task = board.current();
         task.ifPresent(stopped -> finish(stopped.id(), Task.Status.CANCELLED, why));
         mission.or(() -> task.map(Task::describe)).ifPresentOrElse(
-            what -> say("Stopped working on " + what + "."),
+            what -> say(PlayerMessages.workStopped(what, why)),
             () -> say("I'm not working on anything."));
+    }
+
+    private static boolean harnessTimeoutReason(String why) {
+        if (why == null) {
+            return false;
+        }
+        String lower = why.toLowerCase(Locale.ROOT);
+        return (lower.contains("harness") && lower.contains("timeout")) || lower.contains("trip timeout");
+    }
+
+    private boolean followEntityMetHarnessGoal() {
+        Optional<Mission> mission = missions.current();
+        if (mission.isEmpty()) {
+            return false;
+        }
+        boolean following = mission.get().pending().map(line -> "follow_entity".equals(line.tool())).orElse(false);
+        if (!following) {
+            following = mission.get().log().stream().anyMatch(line -> "follow_entity".equals(line.tool()));
+        }
+        if (!following) {
+            return false;
+        }
+        return body.main().call(() -> HarnessVerifier.followAnchorMet(body.player()));
     }
 
     public synchronized void pause() {
@@ -520,8 +582,11 @@ public final class Foreman {
             return;
         }
         Optional<Mission> mission = missions.current().filter(running -> running.status() == Task.Status.ACTIVE);
-        mission.ifPresent(running -> missions.append(running.id(), Mission.Line.note(
-            "died at " + spot.getBlockX() + " " + spot.getBlockY() + " " + spot.getBlockZ())));
+        mission.ifPresent(running -> {
+            missions.countDeath(running.id());
+            missions.append(running.id(), Mission.Line.note(
+                "died at " + spot.getBlockX() + " " + spot.getBlockY() + " " + spot.getBlockZ()));
+        });
         launch("recover", () -> {
             awaitStanding();
             try {
@@ -545,6 +610,26 @@ public final class Foreman {
     }
 
     /** What the helper would do for this request, given what it holds now. */
+    public Cookbook cookbook() {
+        return planner.cookbook();
+    }
+
+    private boolean stoneOrBetterPickHeld() {
+        return body.main().call(() -> {
+            Player player = body.player();
+            if (player == null) {
+                return false;
+            }
+            for (Material type : List.of(Material.STONE_PICKAXE, Material.COPPER_PICKAXE, Material.IRON_PICKAXE,
+                Material.DIAMOND_PICKAXE, Material.NETHERITE_PICKAXE)) {
+                if (Hands.count(player, ItemSet.of(type)) > 0) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
     public List<Step> preview(String itemWords, int count) throws Planner.Unplannable {
         ItemSet goals = ItemSet.resolve(itemWords)
             .orElseThrow(() -> Planner.Unplannable.unknown("unknown item " + itemWords));
@@ -608,12 +693,42 @@ public final class Foreman {
         if (job.step() instanceof Step.Meal) {
             return false;
         }
-        if (task.goal() == Material.IRON_INGOT && inTheWorld(job.step())
-            && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
-            && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1
-            && job.step() instanceof Step.Gather) {
+        if (deferBeefUntilMiningReady(task, job)) {
+            return true;
+        }
+        if (deferBulkCobbleForIron(task, job)) {
+            return true;
+        }
+        List<Step> pending = board.jobs(task.id()).stream()
+            .filter(j -> j.status() != Job.Status.DONE)
+            .map(Job::step)
+            .toList();
+        if (IronGatherPreparePolicy.shouldPrependStonePickaxe(task.goal(), job.step(),
+            inspector.have(ItemSet.of(Material.STONE_PICKAXE)),
+            inspector.have(ItemSet.of(Material.IRON_PICKAXE)),
+            pending) && inTheWorld(job.step())) {
             return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
                 "I need a stone pickaxe before mining iron.");
+        }
+        if (job.step() instanceof Step.Gather gather) {
+            StonePickRuntime picks = stonePickRuntime();
+            if (IronGatherPreparePolicy.shouldPrependSpareStonePickaxe(task.goal(), job.step(), gather.count(),
+                picks.ironOrDiamondPick(), picks.stone().stonePickCount(),
+                picks.stone().totalRemainingDurability(), pending) && inTheWorld(job.step())) {
+                int held = inspector.have(ItemSet.of(Material.STONE_PICKAXE));
+                return prepend(task, ItemSet.of(Material.STONE_PICKAXE),
+                    IronGatherPreparePolicy.spareStonePickProvisionCount(held),
+                    "I need a spare stone pickaxe before descending for iron.");
+            }
+        }
+        if (task.goal() == Material.COBBLESTONE && job.step() instanceof Step.Gather gather
+            && gather.count() >= 12 && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.WOODEN_PICKAXE)) >= 1
+            && (inspector.have(ItemSet.of(Material.COBBLESTONE)) >= 3
+                || PickaxeUpgradePolicy.bulkCobbleNeedsStonePick(gather.count()))) {
+            return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
+                "Bulk cobble needs a stone pickaxe, not a wooden one.");
         }
         if (!crew.retreat().needsMeal()) {
             feeding = false;
@@ -654,19 +769,63 @@ public final class Foreman {
         return false;
     }
 
+    /** Wooden picks become stone once three cobble are held — do not craft a second wooden pick. */
+    private ItemSet pickaxeReplacement(Material worn) {
+        if (worn == Material.WOODEN_PICKAXE && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.COBBLESTONE)) >= 3) {
+            return ItemSet.of(Material.STONE_PICKAXE);
+        }
+        return ItemSet.of(worn);
+    }
+
+    private record StonePickRuntime(StonePickaxeGatherPolicy.StonePickState stone, boolean ironOrDiamondPick) {
+    }
+
+    private StonePickRuntime stonePickRuntime() {
+        return body.main().call(() -> {
+            org.bukkit.inventory.ItemStack[] storage = body.player().getInventory().getStorageContents();
+            return new StonePickRuntime(StonePickaxeGatherPolicy.fromInventory(storage),
+                StonePickaxeGatherPolicy.hasIronOrDiamondPick(storage));
+        });
+    }
+
     /** A replacement for a tool about to break: borrowed, or made if what is held can make one. */
     private boolean replace(Task task, Material worn) {
+        if (worn == Material.STONE_PICKAXE && task.goal() == Material.IRON_INGOT) {
+            List<Step> spare = provision(ItemSet.of(Material.STONE_PICKAXE), held(worn) + 1);
+            if (spare != null && !spare.isEmpty()) {
+                board.addAllFront(task.id(), spare);
+                say("My stone pick is nearly gone — making another before more iron.");
+                return true;
+            }
+        }
         String name = ItemSet.key(worn).replace('_', ' ');
         Set<Lender.Kind> kind = kinds(Set.of(worn));
         if (inspector.have(ItemSet.of(worn)) < 1 && Tag.ITEMS_PICKAXES.isTagged(worn)) {
-            List<Step> urgent = provision(ItemSet.of(worn), 1);
+            ItemSet replacement = pickaxeReplacement(worn);
+            List<Step> urgent = provision(replacement, 1);
             if (urgent != null && !urgent.isEmpty()) {
                 board.addAllFront(task.id(), urgent);
                 say("My " + name + " broke — making another before I dig again.");
                 return true;
             }
         }
-        List<Step> steps = provision(ItemSet.of(worn), held(worn) + 1);
+        ItemSet craft = Tag.ITEMS_PICKAXES.isTagged(worn) ? pickaxeReplacement(worn) : ItemSet.of(worn);
+        if (Tag.ITEMS_PICKAXES.isTagged(worn) && PickaxeUpgradePolicy.upgradeWoodenBeforeBreak(worn,
+            inspector.have(ItemSet.of(Material.COBBLESTONE)), inspector.have(ItemSet.of(Material.STICK)))) {
+            List<Step> stone = provision(ItemSet.of(Material.STONE_PICKAXE), 1);
+            if (stone != null && !stone.isEmpty()) {
+                board.addAllFront(task.id(), stone);
+                say("My wooden pick is nearly gone — making a stone pick before I dig more.");
+                return true;
+            }
+        }
+        List<Step> steps = provision(craft, held(worn) + 1);
+        if (steps != null && !steps.isEmpty() && worn == Material.STONE_PICKAXE && task.goal() == Material.IRON_INGOT) {
+            board.addAllFront(task.id(), steps);
+            say("My stone pick is nearly gone — making another before more iron.");
+            return true;
+        }
         if (steps == null && undecided(kind).isEmpty()) {
             say("My " + name + " is about to break and I can't make another yet, so I'll use it up.");
             return false;
@@ -718,10 +877,20 @@ public final class Foreman {
      * missing changes, or night falls.
      */
     private boolean kit(Task task, Job job) {
+        if (missionDepthOnly(task)) {
+            return false;
+        }
         if (job.step() instanceof Step.Craft || job.step() instanceof Step.Smelt) {
             return false;
         }
         if (!inTheWorld(job.step())) {
+            return false;
+        }
+        Mission.Plan missionPlan = task.missionId() == null ? null
+            : missions.mission(task.missionId()).map(Mission::plan).orElse(null);
+        boolean stoneOrIronPick = inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1
+            || inspector.have(ItemSet.of(Material.IRON_PICKAXE)) >= 1;
+        if (ForemanKitPolicy.skipStoneAxeKit(crew.sleeper().night(), missionPlan, job.step(), stoneOrIronPick)) {
             return false;
         }
         if (task.goal() == Material.ENDER_PEARL || task.goal() == Material.BLAZE_ROD
@@ -975,7 +1144,19 @@ public final class Foreman {
      * dangerous, as much as a trip after that many of the thing takes, so it
      * does not have to come back up for more halfway.
      */
+    /** Missions whose only goal is reaching depth should not trigger full ore-trip packing. */
+    boolean missionDepthOnly(Task task) {
+        Long missionId = task.missionId();
+        if (missionId == null) {
+            return false;
+        }
+        return missions.mission(missionId).map(Mission::plan).map(MissionDepthRules::depthOnly).orElse(false);
+    }
+
     private boolean supply(Task task, Job job) {
+        if (missionDepthOnly(task)) {
+            return false;
+        }
         if (job.step() instanceof Step.Craft || job.step() instanceof Step.Smelt) {
             return false;
         }
@@ -1000,23 +1181,21 @@ public final class Foreman {
         List<String> names = new ArrayList<>();
         List<String> needs = new ArrayList<>();
         Set<Lender.Kind> gear = EnumSet.noneOf(Lender.Kind.class);
-        for (Tutor.Shortfall shortfall : tutor.missingSupplies(trip(job.step()), later, packing,
+        Tutor.Trip thisTrip = trip(job.step());
+        for (Tutor.Shortfall shortfall : tutor.missingSupplies(thisTrip, later, packing,
                 body.main().call(this::inventory))) {
             ItemSet items = ItemSet.of(shortfall.items());
-            if (task.goal() == Material.IRON_INGOT) {
-                if (shortfall.optional() && !items.storageKey().contains("pickaxe")) {
-                    continue;
-                }
-                String key = items.storageKey();
-                if (key.contains("shovel") || key.contains("stone_axe") || key.contains("wooden_axe")) {
-                    continue;
-                }
-                if (key.contains("stone_pickaxe") && inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1) {
-                    continue;
-                }
-                if (key.contains("furnace") && inspector.have(ItemSet.of(Material.FURNACE)) >= 1) {
-                    continue;
-                }
+            if (TripSupplyRules.skipIronTripShortfall(task.goal(), thisTrip.subject(), items, shortfall,
+                inspector.have(PICKAXES),
+                inspector.have(ItemSet.of(Material.FURNACE)),
+                stoneOrBetterPickHeld())) {
+                continue;
+            }
+            if (TripSupplyRules.skipCobbleTripShortfall(thisTrip.subject(), items, stoneOrBetterPickHeld())) {
+                continue;
+            }
+            if (TripSupplyRules.skipEdibleGoalTripShortfall(task.goal(), items)) {
+                continue;
             }
             if (task.goal() == Material.STONE_PICKAXE && items.members().stream().anyMatch(Tag.ITEMS_AXES::isTagged)) {
                 continue;
@@ -1103,6 +1282,83 @@ public final class Foreman {
         return option.id();
     }
 
+    /**
+     * Iron gear before bulk surface cobble when both are queued — iron trips
+     * produce cobble while descending.
+     */
+    private boolean deferBulkCobbleForIron(Task task, Job job) {
+        if (!(job.step() instanceof Step.Gather gather)) {
+            return false;
+        }
+        if (!IronBeforeBulkCobblePolicy.isBulkMissionCobbleGather(job.step(), gather.count())) {
+            return false;
+        }
+        if (!ironPrepReadyForSmelt(task)) {
+            return false;
+        }
+        Optional<Job> ironJob = board.jobs(task.id()).stream()
+            .filter(j -> j.status() != Job.Status.DONE && j.status() != Job.Status.BLOCKED)
+            .filter(j -> IronBeforeBulkCobblePolicy.isIronPipelineStep(j.step()))
+            .filter(j -> IronBeforeBulkCobblePolicy.shouldPromoteIronBeforeBulkCobble(job.position(), j.position()))
+            .min(Comparator.comparingInt(Job::position));
+        if (ironJob.isEmpty()) {
+            return false;
+        }
+        board.promoteToFront(task.id(), ironJob.get().id());
+        say("I'll gather iron before more surface cobble — mining iron yields cobble underground.");
+        return true;
+    }
+
+    private boolean ironPrepReadyForSmelt(Task task) {
+        boolean stoneOrIronPick = inspector.have(ItemSet.of(Material.STONE_PICKAXE)) >= 1
+            || inspector.have(ItemSet.of(Material.IRON_PICKAXE)) >= 1;
+        if (!stoneOrIronPick && inspector.have(ItemSet.of(Material.COBBLESTONE)) < CobbleGatherStaging.STONE_PICK_COBBLE) {
+            return false;
+        }
+        boolean needsFurnaceCobble = board.jobs(task.id()).stream()
+            .filter(j -> j.status() != Job.Status.DONE)
+            .anyMatch(j -> j.step() instanceof Step.Craft craft && craft.output().contains(Material.FURNACE));
+        if (needsFurnaceCobble
+            && inspector.have(ItemSet.of(Material.COBBLESTONE)) < CobbleGatherStaging.FURNACE_COBBLE) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Starter-kit plans sometimes hunt beef before bulk cobble; mine and tool
+     * stages still open on the board must finish first.
+     */
+    private boolean deferBeefUntilMiningReady(Task task, Job job) {
+        if (!(job.step() instanceof Step.Hunt hunt)) {
+            return false;
+        }
+        if (!hunt.item().contains(Material.BEEF) && !hunt.item().contains(Material.COOKED_BEEF)) {
+            return false;
+        }
+        int cobbleGoal = pendingGatherCount(task, Material.COBBLESTONE);
+        int haveCobble = inspector.have(ItemSet.of(Material.COBBLESTONE));
+        if (cobbleGoal >= 12 && haveCobble < cobbleGoal) {
+            return prepend(task, ItemSet.of(Material.COBBLESTONE), cobbleGoal,
+                "I'll gather cobblestone before hunting beef.");
+        }
+        boolean needsStonePick = inspector.have(ItemSet.of(Material.STONE_PICKAXE)) < 1
+            && inspector.have(ItemSet.of(Material.IRON_PICKAXE)) < 1;
+        if (needsStonePick && haveCobble >= 3) {
+            return prepend(task, ItemSet.of(Material.STONE_PICKAXE), 1,
+                "I'll make a stone pickaxe before hunting beef.");
+        }
+        return false;
+    }
+
+    private int pendingGatherCount(Task task, Material material) {
+        return board.jobs(task.id()).stream()
+            .filter(j -> j.status() != Job.Status.DONE)
+            .filter(j -> j.step() instanceof Step.Gather gather && gather.item().contains(material))
+            .mapToInt(j -> ((Step.Gather) j.step()).count())
+            .max().orElse(0);
+    }
+
     /** Queues the steps for {@code items}, without the final hand-over. */
     private boolean prepend(Task task, ItemSet items, int count, String because) {
         List<Step> steps = provision(items, count);
@@ -1116,8 +1372,10 @@ public final class Foreman {
 
     private List<Step> provision(ItemSet items, int count) {
         try {
-            List<Step> steps = new ArrayList<>(planner.plan(items, count, body.main().call(this::inventory), Set.of()));
+            Map<Material, Integer> held = body.main().call(this::inventory);
+            List<Step> steps = new ArrayList<>(planner.plan(items, count, held, Set.of()));
             steps.removeIf(step -> step instanceof Step.Deliver);
+            steps.removeIf(step -> ForemanKitPolicy.redundantProvisionStep(step, held));
             return steps.isEmpty() ? null : steps;
         } catch (Planner.Unplannable e) {
             return null;
@@ -1131,6 +1389,10 @@ public final class Foreman {
             if (task.status() != Task.Status.ACTIVE) {
                 return;
             }
+            if (inspector.have(task.goalItems()) >= task.count()) {
+                finish(taskId, Task.Status.DONE, null);
+                return;
+            }
             Optional<Job> next = board.next(taskId);
             if (next.isEmpty()) {
                 if (inspector.have(task.goalItems()) >= task.count()) {
@@ -1142,6 +1404,7 @@ public final class Foreman {
                 return;
             }
             Job job = next.get();
+            applyPlanRouteReserve(taskId);
             crew.retreat().keep(planItems(taskId));
             if (job.baseline() != null && inspector.done(job)) {
                 completed(task, job);
@@ -1155,7 +1418,7 @@ public final class Foreman {
             }
             try {
                 run(task, job);
-                if (inspector.done(job)) {
+                if (inspector.done(job) || goalHeld(task)) {
                     completed(task, job);
                     continue;
                 }
@@ -1542,15 +1805,11 @@ public final class Foreman {
             notebook.recordFailure(job.step().describe(), task.describe(), failureClass(problem), lessonFor(problem));
         }
         if (job.step() instanceof Step.Recover) {
-            if (attempts >= MAX_RECOVER_TRIES) {
-                db.log(task.id(), "retry", "giving up on dropped items after " + attempts + " tries");
-                say("I can't get back to where I died — leaving the drops.");
-                board.complete(job);
-                return true;
-            }
-            db.log(task.id(), "retry", "could not recover dropped items yet");
+            db.log(task.id(), "retry", "giving up on dropped items: " + problem);
+            say("I can't get back to where I died — leaving the drops.");
             board.block(job, problem);
-            board.addFront(task.id(), job.step());
+            board.complete(job);
+            replan(task.id(), recoverAvoid(task, job));
             return true;
         }
         String subject = crew.prospector().subject(job.step());
@@ -1685,6 +1944,7 @@ public final class Foreman {
     }
 
     private void finish(long taskId, Task.Status status, String reason) {
+        mover.setReservedPlaceMaterials(Set.of());
         crew.prospector().orders(SearchOrders.NONE);
         board.setStatus(taskId, status, reason);
         zones.endTask(taskId);
@@ -1734,7 +1994,7 @@ public final class Foreman {
                 say("I couldn't do that: " + failure.getMessage() + ".");
             } catch (RuntimeException e) {
                 log.log(Level.SEVERE, "Helper work failed", e);
-                say("Something went wrong on my side: " + e.getMessage());
+                say(PlayerMessages.unexpectedFailure());
             }
         });
     }
@@ -1758,6 +2018,11 @@ public final class Foreman {
 
     private Map<Material, Integer> inventory() {
         return Hands.counts(body.player());
+    }
+
+    private void applyPlanRouteReserve(long taskId) {
+        Set<Material> reserved = PlanRouteReserve.fromRemainingJobs(board.jobs(taskId), planner.cookbook());
+        mover.setReservedPlaceMaterials(reserved);
     }
 
     /** Everything the unfinished jobs make or use, so none of it is dropped as junk. */
@@ -1791,6 +2056,18 @@ public final class Foreman {
     private static boolean inTheWorld(Step step) {
         return step instanceof Step.Gather || step instanceof Step.Hunt || step instanceof Step.Grow
             || step instanceof Step.Fill;
+    }
+
+    private boolean goalHeld(Task task) {
+        return ForemanPolicies.goalSatisfied(inspector.have(task.goalItems()), task.count());
+    }
+
+    private Set<String> recoverAvoid(Task task, Job job) {
+        Set<String> avoid = new HashSet<>(task.avoid());
+        if (job.step() instanceof Step.Recover recover) {
+            avoid.add(recover.x() + " " + recover.y() + " " + recover.z());
+        }
+        return avoid;
     }
 
     private String progress(Job job) {
