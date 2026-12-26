@@ -1,0 +1,24 @@
+name: Server tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+          cache-dependency-path: |
+            server/build.gradle.kts
+            server/settings.gradle.kts
+
+      - name: Gradle test
+        working-directory: server
+        run: ./gradlew cleanTest test --no-daemon
